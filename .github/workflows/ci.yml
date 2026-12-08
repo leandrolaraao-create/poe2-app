@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  testes-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: npm run engine:setup
+      - run: npm run typecheck
+      - run: npm test
+
+  motor-windows:
+    # O luajit.exe é compilado aqui (MinGW) contra o lua51.dll que o próprio PoB distribui.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -y -q gcc-mingw-w64-x86-64
+      - run: bash scripts/setup-engine.sh
+      - run: bash scripts/build-luajit-exe.sh
+      - run: node scripts/stage-engine.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: motor-windows
+          path: build/engine
+
+  windows:
+    # Testes com o motor real no Windows (o mesmo que vai no instalador) e o instalador.
+    needs: motor-windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: motor-windows
+          path: build/engine
+      - run: npm ci
+      - run: npx vitest run
+        env:
+          POE2APP_ENGINE_DIR: build/engine
+      - run: npx electron-vite build
+      - run: npx electron-builder --win --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instalador-windows
+          path: dist/*.exe

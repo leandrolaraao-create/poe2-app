@@ -4,6 +4,8 @@ import type { AppSettings, EngineStatus, EvaluationRecord, ImportResult, Result 
 import { sealContent } from '@shared/sealFormat'
 import { EngineProcess } from './engine/EngineProcess'
 import { resolveEnginePaths } from './engine/paths'
+import { EngineUpdater } from './engine/EngineUpdater'
+import { existsSync, readFileSync } from 'node:fs'
 import { BuildService } from './build/BuildService'
 import { ItemEvaluator } from './item/ItemEvaluator'
 import { Overlay } from './overlay/Overlay'
@@ -54,12 +56,31 @@ async function startEngine(): Promise<void> {
     return
   }
   engineStatus = { state: 'iniciando' }
-  engine = new EngineProcess(paths)
+  // App instalado: usa o motor atualizado (se houver um que passou no autoteste) e procura versão nova.
+  let updater: EngineUpdater | undefined
+  const selfTest = join(process.resourcesPath, 'engine', 'selftest.xml')
+  if (app.isPackaged && existsSync(selfTest)) {
+    updater = new EngineUpdater({
+      userDir: app.getPath('userData'),
+      bundled: paths,
+      selfTestXml: readFileSync(selfTest, 'utf8'),
+      userAgent: `poe2-app/${app.getVersion()}`
+    })
+  }
+  engine = new EngineProcess(updater ? updater.currentPaths() : paths)
   builds = new BuildService(engine)
   evaluator = new ItemEvaluator(engine, dataDir())
   try {
     const ready = await engine.start()
     engineStatus = { state: 'pronto', pobVersion: ready.pobVersion }
+    if (updater) {
+      void updater.checkAndUpdate().then((r) => {
+        engineStatus.update =
+          r.status === 'atualizado' ? `motor do PoB atualizado para ${r.to}; vale na próxima vez que o app abrir`
+          : r.status === 'ja-na-ultima' ? 'motor do PoB na versão mais nova'
+          : `não deu para procurar versão nova do PoB: ${r.error}`
+      })
+    }
   } catch (err) {
     engineStatus = { state: 'erro', message: (err as Error).message }
   }

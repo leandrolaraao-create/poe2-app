@@ -1,0 +1,26 @@
+appId: com.leandro.poe2app
+productName: PoE2 App
+directories:
+  output: dist
+  buildResources: build-resources
+files:
+  - out/**
+  - package.json
+extraResources:
+  - from: build/engine
+    to: engine
+  - from: data/trade2
+    to: data/trade2
+asarUnpack:
+  - node_modules/uiohook-napi/**
+  - node_modules/electron-overlay-window/**
+npmRebuild: false
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  language: '1046'

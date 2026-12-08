@@ -1,3 +1,5 @@
+import { hasTestEngine, testEnginePaths } from './enginePaths'
+const paths = testEnginePaths()
 import { readFileSync, existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -88,15 +90,8 @@ describe('avaliação do item (sem motor)', () => {
   })
 })
 
-const root = resolve(__dirname, '..')
-const paths = {
-  luajit: resolve(root, 'vendor/luajit/src/luajit'),
-  pobSrc: resolve(root, 'vendor/pob/src'),
-  bridge: resolve(root, 'engine/bridge.lua'),
-  luaCPath: resolve(root, 'vendor/luamods/?.so')
-}
 
-describe.skipIf(!existsSync(paths.luajit))('avaliação com o motor real', () => {
+describe.skipIf(!hasTestEngine())('avaliação com o motor real', () => {
   const engine = new EngineProcess(paths)
   beforeAll(async () => {
     await engine.request('load_xml', { xml: readFileSync(resolve(__dirname, 'fixtures/build-a.xml'), 'utf8') })

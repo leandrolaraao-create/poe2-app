@@ -21,9 +21,12 @@ async function evaluatePasted(): Promise<void> {
   itemText.value = ''
 }
 
+let polls = 0
 async function refreshStatus(): Promise<void> {
   status.value = await window.app.getEngineStatus()
-  if (status.value.state === 'iniciando' || status.value.state === 'parado') setTimeout(refreshStatus, 500)
+  const waiting = status.value.state === 'iniciando' || status.value.state === 'parado' || (status.value.state === 'pronto' && !status.value.update)
+  // O resultado da procura por versão nova do PoB chega depois; para de perguntar depois de ~2 minutos.
+  if (waiting && polls++ < 120) setTimeout(refreshStatus, 1000)
 }
 
 async function importCode(): Promise<void> {
@@ -68,6 +71,7 @@ onMounted(async () => {
       <span class="muted">
         Motor: {{ status.state }}<span v-if="status.pobVersion"> · Path of Building {{ status.pobVersion }}</span>
         <span v-if="status.message"> · {{ status.message }}</span>
+        <span v-if="status.update"> · {{ status.update }}</span>
       </span>
     </header>
 
