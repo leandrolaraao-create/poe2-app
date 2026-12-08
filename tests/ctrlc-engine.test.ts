@@ -27,6 +27,48 @@ describe('nomes de base pt -> inglês (lista de itens do trade)', () => {
   })
 })
 
+describe('base sem par em inglês', () => {
+  it('nome de item mágico com base sem par devolve a base pt e os candidatos do trecho', () => {
+    expect(bases.findIn('Besta Pintada Flamejante')).toEqual({ pt: 'Besta Pintada', en: undefined })
+    expect(bases.candidates('Besta Pintada')).toContain('Painted Crossbow')
+  })
+})
+
+// Reconstruído do print do Leandro (08/12/2026): só as linhas visíveis no print.
+describe.skipIf(!hasTestEngine())('besta mágica do print: base reconhecida pelas propriedades', () => {
+  const engine = new EngineProcess(paths)
+  beforeAll(async () => {
+    await engine.request('load_xml', { xml: readFileSync(resolve(__dirname, 'fixtures/build-a.xml'), 'utf8') })
+  })
+  afterAll(() => engine.stop())
+  const besta = () => readFileSync(resolve(__dirname, 'fixtures/ctrlc-ptbr-print/14-magico-besta.txt'), 'utf8')
+  it('só com as linhas do print: 3 bestas têm crítico 5%, 1,6 ataques/s e recarga 0,8 -> sem dado', async () => {
+    const { resolveBaseByProps } = await import('../src/main/item/ItemEvaluator')
+    const p = parseCtrlC(besta(), dict, bases)
+    expect(p.basePt).toBe('Besta Pintada')
+    expect(p.attrReq).toEqual({ str: 50, dex: 50 })
+    expect(p.warnings).toEqual([])
+    const r = await resolveBaseByProps(engine, p, bases.candidates('Besta Pintada'))
+    expect(r.en).toBeUndefined()
+    expect(r.why).toMatch(/3 bases possíveis/)
+  })
+  it('com a linha de dano físico sem mod, só a Painted Crossbow sobra', async () => {
+    // Linha de teste: valor de base da Painted Crossbow no PoB. O texto real do item ainda não chegou.
+    const { resolveBaseByProps } = await import('../src/main/item/ItemEvaluator')
+    const p = parseCtrlC(besta().replace('Dano de Fogo:', 'Dano Físico: 23-92\nDano de Fogo:'), dict, bases)
+    const r = await resolveBaseByProps(engine, p, bases.candidates('Besta Pintada'))
+    expect(r).toEqual({ en: 'Painted Crossbow' })
+  })
+  it('sem propriedade limpa não escolhe nada', async () => {
+    const { resolveBaseByProps } = await import('../src/main/item/ItemEvaluator')
+    const text = readFileSync(resolve(__dirname, 'fixtures/ctrlc-ptbr-print/14-magico-besta.txt'), 'utf8')
+      .replace(/^(Chance de Golpe Crítico|Ataques por Segundo|Tempo de Recarregamento): .*$/gm, '$& (augmented)')
+    const p = parseCtrlC(text, dict, bases)
+    const r = await resolveBaseByProps(engine, p, bases.candidates('Besta Pintada'))
+    expect(r.en).toBeUndefined()
+  })
+})
+
 describe.skipIf(!hasTestEngine())('13 itens reais no motor do PoB', () => {
   const engine = new EngineProcess(paths)
   beforeAll(async () => {

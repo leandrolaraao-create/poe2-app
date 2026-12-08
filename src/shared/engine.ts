@@ -106,4 +106,20 @@ export interface EngineCommands {
   set_main_skill: { params: { group: number; active?: number }; result: BuildSummary }
   equipped: { params: Record<string, never>; result: EquippedSlot[] }
   compare: { params: { raw: string; slots?: Record<string, true> }; result: CompareResult }
+  base_info: { params: { names: string[] }; result: BaseInfo[] | Record<string, never> }
+}
+
+/** Valores de base do PoB (sem mods nem qualidade). */
+export interface BaseInfo {
+  name: string
+  type: string
+  physMin?: number
+  physMax?: number
+  attackRate?: number
+  critChance?: number
+  reloadTime?: number
+  armour?: number
+  evasion?: number
+  energyShield?: number
+  spirit?: number
 }

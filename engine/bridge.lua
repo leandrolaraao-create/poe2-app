@@ -281,6 +281,27 @@ function commands.equipped()
 	return list
 end
 
+-- Valores de base (sem mods, sem qualidade) para reconhecer uma base pelas propriedades do Ctrl+C.
+function commands.base_info(p)
+	local out = {}
+	for _, name in ipairs(p.names or {}) do
+		local b = data.itemBases[name]
+		if b then
+			local e = { name = name, type = b.type }
+			if b.weapon then
+				e.physMin, e.physMax = b.weapon.PhysicalMin, b.weapon.PhysicalMax
+				e.attackRate, e.critChance, e.reloadTime = b.weapon.AttackRateBase, b.weapon.CritChanceBase, b.weapon.ReloadTimeBase
+			end
+			if b.armour then
+				e.armour, e.evasion, e.energyShield = b.armour.Armour, b.armour.Evasion, b.armour.EnergyShield
+			end
+			e.spirit = b.spirit
+			out[#out + 1] = e
+		end
+	end
+	return out
+end
+
 -- Compara um item (texto do Ctrl+C) com cada slot onde ele cabe.
 function commands.compare(p)
 	requireBuild()

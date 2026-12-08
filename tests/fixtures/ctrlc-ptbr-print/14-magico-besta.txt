@@ -1,0 +1,15 @@
+Classe do Item: Bestas
+Raridade: Mágico
+Besta Pintada Flamejante
+--------
+Dano de Fogo: 20-28 (augmented)
+Chance de Golpe Crítico: 5.00%
+Ataques por Segundo: 1.60
+Tempo de Recarregamento: 0.80
+--------
+Requer: Nível 51, 50 For, 50 Des
+--------
+Nível do Item: 60
+--------
+{ Modificador de Prefixo "Flamejante" (Nível 1) }
+Adiciona de 20(20-28) a 28(28-42) de dano de fogo

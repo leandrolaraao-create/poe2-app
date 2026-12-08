@@ -42,10 +42,10 @@ describe('Ctrl+C em português (amostras reais, modo avançado)', () => {
     expect(it.lines.filter((l) => l.kind === 'implicit').map((l) => l.en)).toEqual(['+138 to Armour'])
   })
 
-  it('sem a lista de bases, avisa em vez de chutar', () => {
+  it('sem a lista de bases, não inventa a base em inglês', () => {
     const it = parseCtrlC(sample('05-raro-luvas.txt'), dict)
+    expect(it.basePt).toBe('Luvas Intrincadas')
     expect(it.baseEn).toBeUndefined()
-    expect(it.warnings[0]).toMatch(/Luvas Intrincadas/)
   })
 
   it('todas as linhas de mod das 13 amostras: traduzidas ou marcadas, nunca inventadas', () => {
