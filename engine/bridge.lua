@@ -548,6 +548,138 @@ function commands.support_ranking(p)
 	return res
 end
 
+-- ===== Ranking de gemas pelo nível do personagem (fase 10 adiantada) =====
+-- Cenário declarado: cada gema no maior nível que o personagem pode usar (levelRequirement do PoB <= nível dele),
+-- qualidade 0. O app não sabe quais gemas a pessoa tem: mostra o possível, não o inventário.
+local function gemUseLevel(gd, charLevel)
+	local ge = gd.grantedEffect
+	if not ge or not ge.levels then return nil end
+	local maxL = gd.naturalMaxLevel or #ge.levels
+	if not ge.levels[maxL] then maxL = #ge.levels end
+	for l = maxL, 1, -1 do
+		local lv = ge.levels[l]
+		if lv and (lv.levelRequirement or 0) <= charLevel then return l, lv.levelRequirement or 0 end
+	end
+	return nil, ge.levels[1] and ge.levels[1].levelRequirement or nil
+end
+
+local function gemInfo(id, gd, charLevel, attrs)
+	local isSup = gd.grantedEffect and gd.grantedEffect.support and true or false
+	local lvl, reqLevel = gemUseLevel(gd, charLevel)
+	local useLvl = lvl or 1
+	local reqLv = gd.grantedEffect.levels[useLvl] and gd.grantedEffect.levels[useLvl].levelRequirement or 0
+	local req = {
+		str = calcLib.getGemStatRequirement(reqLv, gd.reqStr or 0, isSup),
+		dex = calcLib.getGemStatRequirement(reqLv, gd.reqDex or 0, isSup),
+		int = calcLib.getGemStatRequirement(reqLv, gd.reqInt or 0, isSup),
+	}
+	local missing = {}
+	if req.str > (attrs.Str or 0) then missing.str = req.str - (attrs.Str or 0) end
+	if req.dex > (attrs.Dex or 0) then missing.dex = req.dex - (attrs.Dex or 0) end
+	if req.int > (attrs.Int or 0) then missing.int = req.int - (attrs.Int or 0) end
+	return {
+		id = id, name = gd.name, support = isSup, level = lvl, needLevel = (not lvl) and reqLevel or nil,
+		req = req, missing = next(missing) and missing or nil, usable = lvl ~= nil and next(missing) == nil,
+		tags = gd.tagString, tier = gd.Tier,
+	}
+end
+
+function commands.gem_catalog()
+	requireBuild()
+	local env = runCalc()
+	local o = env.player.output
+	local attrs = { Str = o.Str, Dex = o.Dex, Int = o.Int }
+	local res = { level = build.characterLevel, attrs = attrs, actives = {}, supports = {}, maxSupports = 0, spiritFree = o.SpiritUnreserved, manaFree = o.ManaUnreserved }
+	for id, gd in pairs(data.gems) do
+		local ge = gd.grantedEffect
+		if ge and not ge.hidden and gd.name and gd.tags and (gd.tags.support or gd.tags.grants_active_skill) then
+			local info = gemInfo(id, gd, build.characterLevel or 1, attrs)
+			if info.support then res.supports[#res.supports + 1] = info else res.actives[#res.actives + 1] = info end
+		end
+	end
+	for _, g in ipairs(build.skillsTab.socketGroupList) do
+		local n = 0
+		for _, gem in ipairs(g.gemList or {}) do
+			if gem.gemData and gem.gemData.grantedEffect and gem.gemData.grantedEffect.support then n = n + 1 end
+		end
+		if n > res.maxSupports then res.maxSupports = n end
+	end
+	return res
+end
+
+-- Grupo temporário com a skill e os suportes; mede o DPS dela como skill principal e tira o grupo.
+local function evalGems(activeId, supportIds)
+	local charLevel = build.characterLevel or 1
+	local groups = build.skillsTab.socketGroupList
+	local function gem(id)
+		local gd = data.gems[id]
+		assert(gd, "gema desconhecida: " .. tostring(id))
+		local lvl = gemUseLevel(gd, charLevel) or 1
+		return { nameSpec = gd.name, gemId = id, skillId = gd.grantedEffectId, level = lvl, quality = 0, enabled = true, enableGlobal1 = true, enableGlobal2 = true, count = 1 }
+	end
+	local g = { enabled = true, label = "", gemList = { gem(activeId) }, mainActiveSkill = 1, mainActiveSkillCalcs = 1 }
+	for _, id in ipairs(supportIds or {}) do g.gemList[#g.gemList + 1] = gem(id) end
+	groups[#groups + 1] = g
+	local idx = #groups
+	local ok, a, b = pcall(function()
+		build.skillsTab:ProcessSocketGroup(g)
+		local env = runCalc({ mainSocketGroup = idx })
+		if not env.player.mainSkill then env = runCalc({ mainSocketGroup = idx }) end
+		return env
+	end)
+	table.remove(groups, idx)
+	if not ok then error(a) end
+	return a
+end
+
+local function comboResult(env)
+	local ms = mainSkillInfo(env) or {}
+	local o = env.player.output
+	return { dps = dpsOf(env), disableReason = ms.disableReason, manaCost = o.ManaCost, manaFree = o.ManaUnreserved, spiritFree = o.SpiritUnreserved }
+end
+
+-- DPS de cada skill sozinha (sem suporte)
+function commands.gem_actives(p)
+	requireBuild()
+	local out = {}
+	for i, id in ipairs(p.ids or {}) do
+		local ok, env = pcall(evalGems, id, {})
+		local r = ok and comboResult(env) or { error = tostring(env) }
+		r.id = id
+		out[i] = r
+	end
+	return out
+end
+
+-- Suportes que servem para a skill (pelas regras do PoB: tipos exigidos/excluídos) e o DPS com cada um sozinho
+function commands.gem_singles(p)
+	requireBuild()
+	local env = evalGems(p.active, {})
+	local ms = env.player.mainSkill
+	local out = { base = comboResult(env), singles = {} }
+	for _, id in ipairs(p.candidates or {}) do
+		local gd = data.gems[id]
+		if gd and ms and calcLib.canGrantedEffectSupportActiveSkill(gd.grantedEffect, ms) then
+			local ok, e2 = pcall(evalGems, p.active, { id })
+			local r = ok and comboResult(e2) or { error = tostring(e2) }
+			r.id = id
+			out.singles[#out.singles + 1] = r
+		end
+	end
+	return out
+end
+
+-- Várias combinações de suportes para uma skill (o app manda em lotes: progresso e cancelar)
+function commands.gem_combos(p)
+	requireBuild()
+	local out = {}
+	for i, combo in ipairs(p.combos or {}) do
+		local ok, env = pcall(evalGems, p.active, combo)
+		out[i] = ok and comboResult(env) or { error = tostring(env) }
+	end
+	return out
+end
+
 local function encode(t)
 	return json.encode(t, { exception = function() return "null" end })
 end

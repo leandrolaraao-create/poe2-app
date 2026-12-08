@@ -1,0 +1,130 @@
+<script setup lang="ts">
+// Ranking de gemas pelo nível do personagem (fase 10 adiantada). Tudo calculado pelo PoB num motor separado.
+import { computed, ref } from 'vue'
+import type { GemRankMode, GemRankProgress, GemRankResult } from '@shared/gemRank'
+
+const mode = ref<GemRankMode>('rapido')
+const slots = ref(3)
+const busy = ref(false)
+const cancelling = ref(false)
+const error = ref('')
+const result = ref<GemRankResult>()
+const prog = ref<GemRankProgress>()
+window.app.onGemsProgress((p) => { prog.value = p })
+
+const nf = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 })
+const pf = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1, signDisplay: 'always' })
+const num = (v?: number) => (v === undefined ? 'sem dado' : nf.format(v))
+const vs = (a?: number, b?: number) => (a === undefined || !b ? '' : pf.format(((a - b) / b) * 100).replace('-', '−') + '%')
+const eta = (s?: number) => (s === undefined ? 'calculando o tempo…' : s < 60 ? `faltam ~${s} s` : `faltam ~${Math.round(s / 60)} min`)
+const pct = computed(() => (prog.value && prog.value.total ? Math.min(100, (prog.value.done / prog.value.total) * 100) : 0))
+
+async function run(): Promise<void> {
+  busy.value = true
+  cancelling.value = false
+  error.value = ''
+  prog.value = undefined
+  const r = await window.app.rankGems(mode.value, slots.value)
+  busy.value = false
+  if (r.ok) result.value = r.value
+  else error.value = r.error
+}
+async function cancel(): Promise<void> {
+  cancelling.value = true
+  await window.app.cancelGems()
+}
+</script>
+
+<template>
+  <section class="gr">
+    <h2>Melhores gemas no seu nível</h2>
+    <p class="destaque">
+      Mostra o que é <b>possível no nível e nos atributos do seu personagem</b>, não as gemas que você tem (o app não
+      sabe quais estão na sua bolsa ou baú).
+    </p>
+    <p class="muted">
+      O PoB testa cada skill com os suportes que você pode usar e mostra a combinação que dá mais DPS, com os seus itens
+      e a sua árvore. Cenário: cada gema no maior nível que o seu personagem usa, qualidade 0. Gemas de linhagem e
+      skills que vêm de item ficam de fora. Skills sem DPS no PoB (auras, maldições) não entram. Roda num motor
+      separado: o Ctrl+C continua funcionando enquanto calcula.
+    </p>
+    <div class="opts">
+      <label><input v-model="mode" type="radio" value="rapido" :disabled="busy" /> <b>Rápido</b> (menos de 1 minuto)</label>
+      <label><input v-model="mode" type="radio" value="completo" :disabled="busy" /> <b>Completo</b> (alguns minutos)</label>
+      <label>Suportes por skill
+        <select v-model.number="slots" :disabled="busy"><option v-for="n in 5" :key="n" :value="n">{{ n }}</option></select>
+      </label>
+    </div>
+    <p v-if="mode === 'rapido'" class="aviso">
+      Rápido: escolhe um suporte de cada vez (o que mais aumenta o dano em cada passo). Pode não achar a melhor
+      combinação absoluta, porque dois suportes juntos às vezes valem mais que o melhor sozinho.
+    </p>
+    <p v-else class="muted">
+      Completo: testa todas as combinações entre os suportes que mais ajudam cada skill sozinhos (até 20; com 4 ou 5
+      suportes por skill, menos, para caber em alguns minutos). Dá para cancelar e continuar usando o app.
+    </p>
+    <div class="row">
+      <button :disabled="busy" @click="run">{{ busy ? 'Calculando…' : result ? 'Calcular de novo' : 'Calcular' }}</button>
+      <button v-if="busy" :disabled="cancelling" @click="cancel">{{ cancelling ? 'Cancelando…' : 'Cancelar' }}</button>
+    </div>
+    <div v-if="busy && prog" class="prog">
+      <div class="bar"><div :style="{ width: pct + '%' }"></div></div>
+      <div class="muted">{{ prog.phase }} · {{ eta(prog.etaSec) }}</div>
+    </div>
+    <p v-if="error" class="erro">{{ error }}</p>
+    <template v-if="result && !busy">
+      <p v-if="result.cancelled" class="aviso">Cancelado: a lista mostra só as skills testadas até ali.</p>
+      <p class="muted">
+        Nível {{ result.level ?? 'sem dado' }} · {{ result.supportsTested }} suportes testados (o tier mais alto de cada um que você pode usar) ·
+        modo {{ result.mode === 'rapido' ? 'rápido' : `completo (combinações entre os ${result.pool} melhores)` }}, {{ result.slots }} suporte(s) · {{ result.seconds.toFixed(0) }} s
+      </p>
+      <h3>Pode usar agora</h3>
+      <p class="muted">"Hoje na build" é a mesma skill como está na sua build (com o nível, a qualidade e os suportes que você usa).</p>
+      <table class="rank">
+        <thead><tr><th>#</th><th>Skill</th><th>Suportes</th><th class="n">DPS sozinha</th><th class="n">DPS com suportes</th><th class="n">Hoje na build</th></tr></thead>
+        <tbody>
+          <template v-for="(r, i) in result.usable" :key="r.name">
+            <tr>
+              <td>{{ i + 1 }}º</td>
+              <td>{{ r.name }} <span class="muted">nv {{ r.level ?? '?' }}</span></td>
+              <td>{{ r.supports.join(' + ') || 'nenhum ajuda' }}</td>
+              <td class="n">{{ num(r.baseDps) }}</td>
+              <td class="n"><b>{{ num(r.dps) }}</b></td>
+              <td class="n">
+                <template v-if="r.currentDps !== undefined">{{ num(r.currentDps) }} <span :class="(r.dps ?? 0) >= r.currentDps ? 'ganho' : 'perda'">{{ vs(r.dps, r.currentDps) }}</span></template>
+                <span v-else class="muted">não está</span>
+              </td>
+            </tr>
+            <tr v-for="b in r.breaks" :key="r.name + b"><td></td><td colspan="5" class="erro">⚠ {{ b }}</td></tr>
+          </template>
+        </tbody>
+      </table>
+      <h3>🔒 Upgrade futuro</h3>
+      <p class="muted">Skills que entrariam nesta lista mas que o seu personagem ainda não pode usar (DPS calculado como se pudesse).</p>
+      <p v-if="!result.future.length" class="muted">Nenhuma: no seu nível e atributos, as skills que mais dão dano já estão liberadas.</p>
+      <table v-else class="rank">
+        <thead><tr><th>Skill</th><th>Falta</th><th>Suportes</th><th class="n">DPS com suportes</th></tr></thead>
+        <tbody>
+          <tr v-for="r in result.future" :key="r.name">
+            <td>{{ r.name }}</td><td class="aviso">{{ r.missing || 'sem dado' }}</td><td>{{ r.supports.join(' + ') || 'nenhum ajuda' }}</td><td class="n">{{ num(r.dps) }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </template>
+  </section>
+</template>
+
+<style scoped>
+.destaque { border-left: 3px solid #c9a45c; padding-left: 0.6rem; }
+.opts { display: flex; gap: 1.2rem; align-items: center; flex-wrap: wrap; margin: 0.4rem 0; }
+.row { display: flex; gap: 0.5rem; }
+.prog { margin: 0.6rem 0; max-width: 36rem; }
+.bar { height: 8px; background: #2c241c; border-radius: 4px; overflow: hidden; }
+.bar > div { height: 100%; background: #c9a45c; transition: width 0.3s; }
+.rank { border-collapse: collapse; margin: 0.5rem 0; }
+.rank td, .rank th { padding: 2px 12px 2px 0; text-align: left; vertical-align: top; }
+.rank .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ganho { color: #5fd3b5; }
+.perda { color: #f2884b; }
+.aviso { color: #e8cd8e; }
+</style>

@@ -126,6 +126,10 @@ export interface EngineCommands {
   skills: { params: Record<string, never>; result: SkillList }
   set_main_skill: { params: { group: number; active?: number }; result: BuildSummary }
   equipped: { params: Record<string, never>; result: EquippedSlot[] }
+  gem_catalog: { params: Record<string, never>; result: GemCatalog }
+  gem_actives: { params: { ids: string[] }; result: ComboResult[] | Record<string, never> }
+  gem_singles: { params: { active: string; candidates: string[] }; result: { base: ComboResult; singles: ComboResult[] | Record<string, never> } }
+  gem_combos: { params: { active: string; combos: string[][] }; result: ComboResult[] | Record<string, never> }
   support_ranking: { params: { seconds?: number }; result: SupportRanking }
   compare: { params: { raw: string; slots?: Record<string, true>; track?: { group: number; active: number }[] }; result: CompareResult }
   set_config: { params: { name: 'resistancePenalty'; value: number | null }; result: BuildSummary }
@@ -189,4 +193,42 @@ export interface SupportRanking {
   partial: boolean
   seconds?: number
   before: ReqStats
+}
+
+/** Gema do banco do PoB, no maior nível que o personagem pode usar (cenário declarado). */
+export interface GemInfo {
+  id: string
+  name: string
+  support: boolean
+  /** nível da gema que o personagem pode usar; ausente = nível do personagem ainda não libera */
+  level?: number
+  /** nível de personagem que libera a gema (quando ainda não libera) */
+  needLevel?: number
+  req: { str: number; dex: number; int: number }
+  missing?: { str?: number; dex?: number; int?: number }
+  usable: boolean
+  tags?: string
+  /** tier da gema no jogo (0 = não cai como gema comum: linhagem, skill de item, antiga) */
+  tier?: number
+}
+
+export interface GemCatalog {
+  level?: number
+  attrs: { Str?: number; Dex?: number; Int?: number }
+  actives: GemInfo[] | Record<string, never>
+  supports: GemInfo[] | Record<string, never>
+  /** maior número de suportes numa skill da build hoje */
+  maxSupports: number
+  spiritFree?: number
+  manaFree?: number
+}
+
+export interface ComboResult {
+  id?: string
+  dps?: number
+  disableReason?: string
+  manaCost?: number
+  manaFree?: number
+  spiritFree?: number
+  error?: string
 }

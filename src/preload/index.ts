@@ -9,6 +9,11 @@ const api: AppApi = {
   refreshPobFile: () => ipcRenderer.invoke('build:refreshPobFile'),
   getSkills: () => ipcRenderer.invoke('build:skills'),
   supportRanking: () => ipcRenderer.invoke('build:supportRanking'),
+  rankGems: (mode, slots) => ipcRenderer.invoke('gems:run', mode, slots),
+  cancelGems: () => ipcRenderer.invoke('gems:cancel'),
+  onGemsProgress: (cb) => {
+    ipcRenderer.on('gems:progress', (_e, p) => cb(p))
+  },
   setMainSkill: (group, active) => ipcRenderer.invoke('build:setMainSkill', group, active),
   trackSkill: (name, on) => ipcRenderer.invoke('build:trackSkill', name, on),
   setResistPenalty: (value) => ipcRenderer.invoke('build:setResistPenalty', value),

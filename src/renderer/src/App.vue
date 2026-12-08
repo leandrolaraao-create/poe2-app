@@ -7,6 +7,7 @@ import type { SkillList } from '@shared/engine'
 import { formatSource, formatStat } from './format'
 import EvaluationCard from './EvaluationCard.vue'
 import SupportRanking from './SupportRanking.vue'
+import GemRanking from './GemRanking.vue'
 
 const status = ref<EngineStatus>({ state: 'parado' })
 const code = ref('')
@@ -245,6 +246,7 @@ onMounted(async () => {
     </section>
 
     <SupportRanking v-if="build" />
+    <GemRanking v-if="build" />
 
     <section v-if="build">
       <h2>Ganho por nó da árvore</h2>

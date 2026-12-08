@@ -6,6 +6,8 @@ import { decodePobCode } from './pobCode'
 /** Guarda a build atual e de onde ela veio (a tela sempre mostra a origem). */
 export class BuildService {
   private source?: BuildSource
+  /** XML da última build importada (para carregar num motor separado, ex.: ranking de gemas) */
+  lastXml?: string
 
   constructor(private readonly engine: EngineProcess) {}
 
@@ -13,6 +15,7 @@ export class BuildService {
   async importPobCode(code: string): Promise<{ summary: BuildSummary; source: BuildSource }> {
     const xml = decodePobCode(code)
     const summary = await this.engine.request('load_xml', { xml, name: 'importada' })
+    this.lastXml = xml
     this.source = { kind: 'codigo-pob', importedAt: new Date().toISOString() }
     return { summary, source: this.source }
   }
@@ -20,6 +23,7 @@ export class BuildService {
   /** Arquivo .xml que o próprio PoB salvou (Ctrl+S): mesmo conteúdo do código, sem copiar e colar. */
   async importPobFile(xml: string, file: string): Promise<{ summary: BuildSummary; source: BuildSource }> {
     const summary = await this.engine.request('load_xml', { xml, name: 'arquivo' })
+    this.lastXml = xml
     this.source = { kind: 'arquivo-pob', file, importedAt: new Date().toISOString() }
     return { summary, source: this.source }
   }

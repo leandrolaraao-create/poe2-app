@@ -12,6 +12,8 @@ import type { GameWindowState } from './overlay/attach'
 import { sealContent } from '@shared/sealFormat'
 import { nodeGainRows } from '@shared/nodeGains'
 import { supportView } from '@shared/supportRanking'
+import { rankGems } from './build/GemRanker'
+import type { GemRankMode } from '@shared/gemRank'
 import { EngineProcess } from './engine/EngineProcess'
 import { resolveEnginePaths } from './engine/paths'
 import { EngineUpdater } from './engine/EngineUpdater'
@@ -30,6 +32,8 @@ import type { KeyGate } from './input/KeyGate'
 
 let engineStatus: EngineStatus = { state: 'parado' }
 let engine: EngineProcess | undefined
+/** caminhos do motor em uso (o ranking de gemas liga um segundo motor igual) */
+let enginePaths: ReturnType<typeof resolveEnginePaths>
 let builds: BuildService | undefined
 let evaluator: ItemEvaluator | undefined
 let buildLoaded = false
@@ -96,7 +100,8 @@ async function startEngine(): Promise<void> {
       userAgent: `poe2-app/${app.getVersion()}`
     })
   }
-  engine = new EngineProcess(updater ? updater.currentPaths() : paths)
+  enginePaths = updater ? updater.currentPaths() : paths
+  engine = new EngineProcess(enginePaths)
   builds = new BuildService(engine)
   evaluator = new ItemEvaluator(engine, dataDir())
   try {
@@ -472,6 +477,36 @@ if (firstInstance) app.whenReady().then(() => {
       return { ok: true, value: supportView(r) }
     } catch (err) { return { ok: false, error: (err as Error).message } }
   })
+  // Ranking de gemas pelo nível: roda num motor SEPARADO (o Ctrl+C não espera) que é desligado no fim (memória).
+  let gemRun: { cancel: boolean } | undefined
+  ipcMain.handle('gems:run', async (_e, mode: unknown, slots: unknown) => {
+    if (!builds || !buildLoaded || !builds.lastXml || !enginePaths) return { ok: false, error: 'importe a build primeiro' }
+    if (gemRun) return { ok: false, error: 'já está calculando' }
+    const m: GemRankMode = mode === 'completo' ? 'completo' : 'rapido'
+    const n = typeof slots === 'number' && slots >= 1 && slots <= 5 ? Math.floor(slots) : 3
+    const run = (gemRun = { cancel: false })
+    const worker = new EngineProcess(enginePaths)
+    const send = (p: unknown) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('gems:progress', p) }
+    try {
+      send({ phase: 'ligando um motor separado', done: 0, total: 1 })
+      await worker.start()
+      await worker.request('load_xml', { xml: builds.lastXml })
+      const pen = settings.get().resistPenalty
+      if (pen !== null) await worker.request('set_config', { name: 'resistancePenalty', value: pen })
+      const list = await worker.request('skills', {})
+      const current = list.groups.flatMap((g) => g.actives.filter((a) => a.name).map((a) => ({ name: a.name!, dps: a.CombinedDPS })))
+      const t0 = Date.now()
+      const r = await rankGems((c, p) => worker.request(c, p), { mode: m, slots: n, current, onProgress: send, cancelled: () => run.cancel })
+      log(`ranking de gemas (${m}, ${n} suportes) em ${Date.now() - t0} ms${r.cancelled ? ' (cancelado)' : ''}`)
+      return { ok: true, value: r }
+    } catch (err) {
+      return { ok: false, error: (err as Error).message }
+    } finally {
+      gemRun = undefined
+      worker.stop()
+    }
+  })
+  ipcMain.handle('gems:cancel', () => { if (gemRun) gemRun.cancel = true })
   ipcMain.handle('build:skills', async () => {
     if (!builds || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     try { return { ok: true, value: await builds.skills() } } catch (err) { return { ok: false, error: (err as Error).message } }
