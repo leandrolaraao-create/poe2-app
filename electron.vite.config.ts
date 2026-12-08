@@ -4,6 +4,8 @@ import vue from '@vitejs/plugin-vue'
 
 export default defineConfig({
   main: {
+    // hookChild = processo separado da escuta do teclado (religar = processo novo)
+    build: { rollupOptions: { input: { index: resolve('src/main/index.ts'), hookChild: resolve('src/main/input/hookChild.ts') } } },
     resolve: { alias: { '@shared': resolve('src/shared') } },
     // Qual build é este: número da execução da CI e commit (fora da CI: "local").
     define: {

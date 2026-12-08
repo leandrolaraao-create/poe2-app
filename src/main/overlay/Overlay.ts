@@ -8,6 +8,9 @@ import { rankBySlot, type RankInput } from '@shared/ranking'
  * Janela transparente por cima do jogo. Nunca recebe foco nem clique (o clique passa para o jogo)
  * e nunca envia nada ao jogo: só desenha o selo perto do mouse.
  */
+/** área da janela (px CSS = DIP) que pega o clique */
+interface HitRect { x: number; y: number; w: number; h: number }
+
 export class Overlay {
   private win?: BrowserWindow
   private gameBounds = { x: 0, y: 0, width: 0, height: 0 }
@@ -32,10 +35,15 @@ export class Overlay {
     // (o resto da tela continua passando o clique para o jogo). A janela nunca recebe foco (focusable: false).
     // Fora do modo de ajuste, só os botões da janela pegam o clique (enquanto o mouse está em cima deles);
     // o resto da tela continua passando o clique para o jogo. A janela nunca recebe foco (focusable: false).
-    ipcMain.on('overlay:interactive', (_e, on: boolean) => {
-      this.interactive = !!on
-      win.setIgnoreMouseEvents(!on, { forward: true })
+    // Onde a janela pega o clique: o renderer diz onde estão os botões (ou a janela inteira no modo de ajuste);
+    // o app olha a posição do mouse (GetCursorPos, sem escuta nenhuma) e liga o clique só com o mouse em cima.
+    // Antes isso dependia do repasse de movimento do mouse do Windows, que morre junto com a escuta.
+    ipcMain.on('overlay:hit', (_e, rects: unknown, dragging: unknown) => {
+      this.hitRects = Array.isArray(rects) ? rects.filter((r): r is HitRect => !!r && typeof r.x === 'number' && typeof r.y === 'number' && typeof r.w === 'number' && typeof r.h === 'number') : []
+      this.dragging = dragging === true
+      this.hitTest()
     })
+    setInterval(() => this.hitTest(), 40).unref()
     ipcMain.on('overlay:rect', (_e, r: PanelRect) => this.onRectChanged?.(r))
     // trocar a skill só vale no modo interativo (o clique só chega à janela nesse modo)
     // botão "limpar" da janela (só no modo interativo)
@@ -57,6 +65,29 @@ export class Overlay {
   onSkillTracked?: (name: string, on: boolean) => void
 
   private interactive = false
+  private hitRects: HitRect[] = []
+  private dragging = false
+  private lastCursor = { x: -1, y: -1 }
+  private cursorMovedAt = 0
+  /** última vez que o mouse se mexeu (pela posição do cursor, sem escuta): serve para saber se a escuta morreu */
+  msSinceCursorMoved(): number { return Date.now() - this.cursorMovedAt }
+
+  private hitTest(): void {
+    const win = this.win
+    if (!win || win.isDestroyed()) return
+    const p = screen.getCursorScreenPoint()
+    if (p.x !== this.lastCursor.x || p.y !== this.lastCursor.y) { this.lastCursor = p; this.cursorMovedAt = Date.now() }
+    let inside = false
+    if (win.isVisible()) {
+      const b = win.getBounds()
+      const x = p.x - b.x, y = p.y - b.y
+      inside = this.dragging || this.hitRects.some((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)
+    }
+    if (inside !== this.interactive) {
+      this.interactive = inside
+      win.setIgnoreMouseEvents(!inside, { forward: true })
+    }
+  }
   /** o mouse está sobre os botões da janela (ela pega o clique agora) */
   isInteractive(): boolean { return this.interactive }
 

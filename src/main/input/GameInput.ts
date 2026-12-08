@@ -3,6 +3,7 @@ import { clipboard, screen } from 'electron'
 import { KeyGate, type Combo } from './KeyGate'
 import { captureItem } from './ItemCapture'
 import type { CopyKeyOutcome, CopyKeyTrace } from '@shared/ipc'
+import type { HookLike } from './ChildHook'
 
 const KEY_C = 46 // código da tecla C no uiohook
 
@@ -23,6 +24,8 @@ export interface GameInputDeps {
   onItemText(text: string, fresh: boolean, cursor: { x: number; y: number }): void
   /** registro: o que aconteceu com cada aperto de atalho (sem guardar outras teclas) */
   log?(msg: string): void
+  /** escuta a usar (padrão: uiohook neste processo; no app: processo separado) */
+  hook?: HookLike
 }
 
 /** Atalho do app (janela de análise, limpar números, modo de ajuste): só mostra/esconde coisas no overlay. */
@@ -38,7 +41,7 @@ export async function startGameInput(
   combos: Combo[] = DEFAULT_COMBOS,
   hotkeys: AppHotkey[] = []
 ): Promise<{ stop(): void; restart(why: string): void; idleMs(): number; takeEventCount(): number; gate: KeyGate; hotkeyGates: KeyGate[]; lastCopyKey(): CopyKeyTrace | undefined; keysSeen(): { total: number; withGameFocus: number } }> {
-  const { uIOhook } = await import('uiohook-napi')
+  const uIOhook: HookLike = deps.hook ?? (await import('uiohook-napi')).uIOhook as unknown as HookLike
   const gate = new KeyGate(combos)
   const hotkeyGates = hotkeys.map((h) => new KeyGate(h.combos))
   let busy = false

@@ -323,6 +323,7 @@ onMounted(async () => {
         <tr><th>Janela do jogo encontrada</th><td>{{ diag.gameAttached ? 'sim' : 'não' }}</td></tr>
         <tr><th>Jogo em tela cheia exclusiva</th><td>{{ diag.gameFullscreen === undefined ? 'sem dado' : diag.gameFullscreen ? 'sim' : 'não' }}</td></tr>
         <tr><th>Escuta do teclado</th><td>{{ diag.keyboardHook ? 'ligada' : 'desligada' }}</td></tr>
+        <tr v-if="diag.hookProblem"><th>Teclas do app</th><td class="erro">{{ diag.hookProblem }}</td></tr>
         <tr v-if="diag.overlayError"><th>Erro ao ligar overlay/teclado</th><td class="erro">{{ diag.overlayError }}</td></tr>
         <tr><th>Teclas recebidas pela escuta (com o jogo em foco)</th><td>{{ diag.keysSeen ? `${diag.keysSeen.total} (${diag.keysSeen.withGameFocus})` : 'sem dado' }}</td></tr>
         <tr><th>Última tecla de copiar</th><td>{{ diag.lastCopyKey ? `${diag.lastCopyKey.key} às ${new Date(diag.lastCopyKey.at).toLocaleTimeString()}: ${diag.lastCopyKey.outcome}` : 'nenhuma desde que o app abriu' }}</td></tr>

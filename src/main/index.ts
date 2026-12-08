@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, screen, shell } from 'electron'
 import { readFile } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { initLog, log } from './log'
@@ -20,6 +20,9 @@ import { ItemEvaluator } from './item/ItemEvaluator'
 import { Overlay } from './overlay/Overlay'
 import { attachToGame } from './overlay/attach'
 import { combosFor, startGameInput } from './input/GameInput'
+import { ChildHook } from './input/ChildHook'
+import { looksLikeItem } from './input/ItemCapture'
+import { gameElevation } from './instance'
 import { panelCombos } from './input/panelKey'
 import { Settings, sanitizeRect } from './settings/Settings'
 import type { KeyGate } from './input/KeyGate'
@@ -40,6 +43,8 @@ let refreshGate: KeyGate | undefined
 /** chamado quando o jogo ganha o foco (vigia da escuta do teclado) */
 let onGameFocus: (() => void) | undefined
 let overlayError: string | undefined
+/** problema da escuta do teclado, explicado para a pessoa (Diagnóstico) */
+let hookProblem: string | undefined
 let keysSeen: (() => { total: number; withGameFocus: number }) | undefined
 let lastCopyKey: (() => CopyKeyTrace | undefined) | undefined
 let gameState: GameWindowState | undefined
@@ -124,7 +129,11 @@ function showAndRemember(text: string, seal: SealContent): void {
   overlay.showSeal(seal)
 }
 
+// A mesma cópia pode chegar por dois caminhos (tecla vista pela escuta e área de transferência): vale a primeira.
+let lastCopy = { text: '', at: 0 }
 function onGameCopy(text: string, fresh: boolean, cursor: { x: number; y: number }): void {
+  if (fresh && lastCopy.text === text && Date.now() - lastCopy.at < 2000) return
+  lastCopy = { text, at: Date.now() }
   if (!fresh && lastSeal && lastSeal.text === text) {
     overlay.showSeal({ ...lastSeal.seal, lines: [...lastSeal.seal.lines, SAME_TEXT_LINE], ttlMs: sealTtl() })
     return
@@ -273,6 +282,28 @@ async function refreshFromKey(): Promise<void> {
     : { verdict: 'erro', lines: [r.error], ttlMs: sealTtl() })
 }
 
+/**
+ * Ctrl+C sem depender da escuta do teclado: com o jogo em foco, quando a área de transferência passa a ter o texto
+ * de um item, avalia. É o mesmo texto que o jogo copia quando a PESSOA aperta Ctrl+C; o app não simula tecla nenhuma.
+ * Limite: copiar o MESMO item de novo não muda a área de transferência; isso só a escuta vê.
+ */
+function watchClipboard(hasFocus: () => boolean): void {
+  let last: string | undefined
+  void Promise.resolve(clipboard.readText()).then((t) => { last = t })
+  let reading = false
+  setInterval(async () => {
+    if (reading) return
+    reading = true
+    const t = await Promise.resolve(clipboard.readText()).finally(() => { reading = false })
+    if (last === undefined || t === last) { last = t; return }
+    last = t
+    if (!hasFocus() || !looksLikeItem(t)) return
+    if (lastCopy.text === t && Date.now() - lastCopy.at < 2000) return
+    log('item copiado visto pela área de transferência')
+    onGameCopy(t, true, screen.getCursorScreenPoint())
+  }, 150).unref()
+}
+
 async function startOverlay(): Promise<void> {
   const win = overlay.create(process.env['ELECTRON_RENDERER_URL'], join(__dirname, '../renderer'))
   overlay.setPanelRect(settings.get().panelRect)
@@ -280,8 +311,9 @@ async function startOverlay(): Promise<void> {
     let gates: { reset(): void }[] = []
     const game = await attachToGame(win, (b) => overlay.setGameBounds(b), () => gates.forEach((g) => g.reset()), settings.get().gameWindowTitle, () => onGameFocus?.())
     const s = settings.get()
+    watchClipboard(() => game.hasFocus())
     const input = await startGameInput(
-      { gameHasFocus: () => game.hasFocus(), onItemText: onGameCopy, log },
+      { gameHasFocus: () => game.hasFocus(), onItemText: onGameCopy, log, hook: new ChildHook(log) },
       combosFor(s.copyKeys),
       [
         { name: 'janela de análise', combos: panelCombos(s.panelKey), onPress: () => overlay.togglePanel() },
@@ -297,21 +329,36 @@ async function startOverlay(): Promise<void> {
     ;[panelGate, clearGate, editGate, refreshGate] = input.hotkeyGates
     gameState = game
     app.on('before-quit', () => input.stop())
-    // Vigia da escuta: com o jogo em foco, quem joga mexe o mouse ou aperta tecla o tempo todo. 30 s sem NENHUM
-    // evento (nem movimento do mouse) = o Windows tirou a escuta; religa. Não religa com o mouse sobre os botões
-    // da janela de análise. Se religar não trouxe eventos, espera cada vez mais antes de tentar de novo (até 4 min).
+    // Vigia da escuta. A escuta roda num processo separado; religar = processo novo.
+    // Escuta morta com certeza: o cursor se mexe (o app vê a posição dele sem escuta) e a escuta não recebe nada.
+    // Também religa depois de 30 s sem nenhum evento. Se religar não resolve, espera cada vez mais (até 2 min)
+    // e confere uma vez se o jogo está rodando como administrador (aí o Windows não deixa a escuta ver as teclas).
     let lastRestart = 0
     let backoff = 0
+    let elevationChecked = false
     const HOOK_IDLE_MS = 30_000
     setInterval(() => {
-      if (input.idleMs() < HOOK_IDLE_MS) { backoff = 0; return }
+      const idle = input.idleMs()
+      if (idle < 3000) { backoff = 0; return }
       if (!game.hasFocus() || overlay.isInteractive()) return
-      const wait = Math.min(HOOK_IDLE_MS * 2 ** backoff, 240_000)
+      const mouseMovedNoEvents = overlay.msSinceCursorMoved() < 2000 && idle > 4000
+      if (!mouseMovedNoEvents && idle < HOOK_IDLE_MS) return
+      const wait = Math.min(10_000 * 2 ** backoff, 120_000)
       if (Date.now() - lastRestart < wait) return
       lastRestart = Date.now()
       backoff++
-      input.restart(`${Math.round(input.idleMs() / 1000)} s sem nenhum evento com o jogo em foco${backoff > 1 ? `, tentativa ${backoff}` : ''}`)
-    }, 5000).unref()
+      input.restart(`${mouseMovedNoEvents ? 'o mouse se mexe e a escuta não recebe nada' : `${Math.round(idle / 1000)} s sem nenhum evento`} com o jogo em foco${backoff > 1 ? `, tentativa ${backoff}` : ''}`)
+      if (backoff >= 2 && !elevationChecked) {
+        elevationChecked = true
+        void gameElevation().then((e) => {
+          hookProblem = e === 'elevado'
+            ? 'o jogo está rodando como administrador: o Windows não deixa o app ver as teclas. Feche o jogo e abra de novo normalmente (sem "Executar como administrador"), ou abra o app como administrador.'
+            : 'a escuta do teclado parou e não voltou ao religar.'
+          log(`escuta morta; jogo como administrador: ${e}`)
+          overlay.showSeal({ verdict: 'erro', title: 'Teclas do app sem resposta', lines: [hookProblem, 'Ctrl+C continua funcionando (pela área de transferência).'], ttlMs: 12_000 })
+        })
+      }
+    }, 2000).unref()
     // Registro de saúde da escuta, a cada minuto em que o jogo esteve em foco (só a contagem; nenhuma tecla é guardada).
     let focusedThisMinute = false
     setInterval(() => { if (game.hasFocus()) focusedThisMinute = true }, 5000).unref()
@@ -393,6 +440,7 @@ if (firstInstance) app.whenReady().then(() => {
     keyboardHook: keyGate !== undefined,
     lastCopyKey: lastCopyKey?.(),
     overlayError,
+    hookProblem,
     keysSeen: keysSeen?.()
     }
   })

@@ -56,3 +56,18 @@ export async function killIfNamed(pid: number | undefined, names: RegExp, log: (
 
 export const APP_EXE = /^PoE2 App\.exe$/i
 export const ENGINE_EXE = /^luajit\.exe$/i
+
+/**
+ * O jogo está rodando como administrador? Um programa comum não consegue ler o caminho do executável de um processo
+ * de administrador: Get-Process devolve o caminho vazio. 'nenhum' = jogo não achado; undefined = não deu para saber.
+ */
+export function gameElevation(): Promise<'elevado' | 'normal' | 'nenhum' | undefined> {
+  return new Promise((done) => {
+    if (process.platform !== 'win32') return done(undefined)
+    const cmd = "$p = Get-Process | Where-Object { $_.ProcessName -like 'PathOfExile*' } | Select-Object -First 1; if (-not $p) { 'nenhum' } elseif ($p.Path) { 'normal' } else { 'elevado' }"
+    execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', cmd], { windowsHide: true, timeout: 10_000 }, (err, out) => {
+      const v = String(out ?? '').trim()
+      done(err ? undefined : v === 'elevado' || v === 'normal' || v === 'nenhum' ? v : undefined)
+    })
+  })
+}

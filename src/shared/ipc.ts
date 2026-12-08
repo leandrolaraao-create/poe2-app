@@ -150,6 +150,8 @@ export interface Diagnostics {
   lastCopyKey?: CopyKeyTrace
   /** por que o overlay/escuta do teclado não ligou (mensagem do erro) */
   overlayError?: string
+  /** escuta do teclado parada, explicada para a pessoa */
+  hookProblem?: string
   /** quantas teclas a escuta recebeu desde que o app abriu, e quantas com o jogo em foco (só conta; não guarda quais) */
   keysSeen?: { total: number; withGameFocus: number }
 }
@@ -219,8 +221,8 @@ export interface SealPayload {
 export interface OverlayApi {
   onSeal(cb: (p: SealPayload) => void): void
   onPanel(cb: (p: PanelPayload) => void): void
-  /** modo de ajuste: receber clique só sobre a janela de análise */
-  setInteractive(on: boolean): void
+  /** onde a janela pega o clique (px da janela) e se um arrasto está em andamento; o app liga o clique pela posição do mouse */
+  setHitAreas(rects: { x: number; y: number; w: number; h: number }[], dragging: boolean): void
   /** posição/tamanho novos da janela de análise (fim do arrasto) */
   saveRect(r: PanelRect): void
   /** modo interativo: trocar a skill principal (o ranking é recalculado com ela) */

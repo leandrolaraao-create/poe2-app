@@ -19,9 +19,8 @@ const panel = ref<PanelPayload>({ visible: false, editing: false, groups: [], er
 const live = ref<PanelRect>()
 window.overlay.onPanel((p) => {
   panel.value = p
-  // Antes: toda atualização (ex.: depois de um clique numa skill) desligava o clique da janela com o mouse ainda
-  // em cima dos botões, e o clique seguinte ia para o jogo. Agora mantém o estado do mouse.
-  if (!p.editing) { live.value = undefined; window.overlay.setInteractive(overTools) }
+  if (!p.editing) live.value = undefined
+  void nextTick(sendHitAreas)
 })
 const rect = computed(() => live.value ?? panel.value.rect)
 
@@ -37,18 +36,25 @@ const shownGroups = computed(() => panel.value.groups
   .filter((g) => !hidden.value.has(g.slot))
   .map((g) => ({ slot: g.slot, rows: panelRows(g.items) })))
 const slotName = (s: string) => SLOT_PT[s] ?? s
-// Fora do modo de ajuste, só a área dos botões pega o mouse, e só enquanto ele está em cima.
-// O jogo repassa o movimento do mouse para a janela (forward), então cada movimento diz se o mouse está nos botões.
-let overTools = false
-function setOver(v: boolean): void {
-  if (v === overTools) return
-  overTools = v
-  if (!panel.value.editing) window.overlay.setInteractive(v)
+// Onde a janela pega o clique: fora do modo de ajuste, só a área dos botões; no modo de ajuste, a janela inteira.
+// O app olha a posição do mouse e liga o clique só com ele em cima dessas áreas (o resto vai para o jogo).
+type Handle = 'move' | 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
+let drag: { h: Handle; x0: number; y0: number; r0: PanelRect } | undefined
+let lastHit = ''
+function sendHitAreas(): void {
+  const els = panel.value.editing ? Array.from(document.querySelectorAll('.panel')) : Array.from(document.querySelectorAll('.panel .tools'))
+  const rects = els.map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0)
+    .map((r) => ({ x: Math.floor(r.left) - 2, y: Math.floor(r.top) - 2, w: Math.ceil(r.width) + 4, h: Math.ceil(r.height) + 4 }))
+  const key = JSON.stringify([rects, !!drag])
+  if (key === lastHit) return
+  lastHit = key
+  window.overlay.setHitAreas(rects, !!drag)
 }
-window.addEventListener('mousemove', (e) => setOver(!!(e.target as Element | null)?.closest?.('.panel .tools')))
-document.documentElement.addEventListener('mouseleave', () => setOver(false))
-function btnEnter(): void { setOver(true) }
-function btnLeave(): void { setOver(false) }
+// o tamanho dos botões muda com o texto, a lista e a janela: confere sempre (barato)
+setInterval(sendHitAreas, 250)
+window.addEventListener('resize', sendHitAreas)
+function btnEnter(): void { /* o app decide pelo cursor */ }
+function btnLeave(): void { /* o app decide pelo cursor */ }
 
 // Rolar sem o modo de ajuste: botões ▲ ▼ (a roda do mouse só no modo de ajuste, para não prender o clique do jogo).
 const canScroll = computed(() => more.value || (list.value?.scrollTop ?? 0) > 0)
@@ -102,12 +108,10 @@ function measure(): void {
 }
 watch([panel, rect, hidden], () => void nextTick(measure), { deep: true })
 
-type Handle = 'move' | 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
 const HANDLES: Handle[] = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw']
-let drag: { h: Handle; x0: number; y0: number; r0: PanelRect } | undefined
 
-function enter(): void { if (panel.value.editing) window.overlay.setInteractive(true) }
-function leave(): void { if (panel.value.editing && !drag) window.overlay.setInteractive(false) }
+function enter(): void { /* o app decide pelo cursor */ }
+function leave(): void { /* o app decide pelo cursor */ }
 
 function start(h: Handle, ev: MouseEvent): void {
   if (!panel.value.editing) return
@@ -115,6 +119,7 @@ function start(h: Handle, ev: MouseEvent): void {
   drag = { h, x0: ev.clientX, y0: ev.clientY, r0: { ...rect.value } }
   window.addEventListener('mousemove', move)
   window.addEventListener('mouseup', stop)
+  sendHitAreas()
 }
 
 function move(ev: MouseEvent): void {
@@ -140,6 +145,7 @@ function stop(): void {
   window.removeEventListener('mousemove', move)
   window.removeEventListener('mouseup', stop)
   drag = undefined
+  sendHitAreas()
   if (live.value) window.overlay.saveRect({ ...live.value })
 }
 </script>

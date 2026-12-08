@@ -8,7 +8,7 @@ const api: OverlayApi = {
   onPanel: (cb) => {
     ipcRenderer.on('panel:update', (_e, p: PanelPayload) => cb(p))
   },
-  setInteractive: (on) => ipcRenderer.send('overlay:interactive', on),
+  setHitAreas: (rects, dragging) => ipcRenderer.send('overlay:hit', rects, dragging),
   saveRect: (r) => ipcRenderer.send('overlay:rect', r),
   setSkill: (group, active) => ipcRenderer.send('overlay:skill', group, active),
   trackSkill: (name, on) => ipcRenderer.send('overlay:track', name, on),
