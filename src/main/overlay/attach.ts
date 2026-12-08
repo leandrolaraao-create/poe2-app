@@ -15,7 +15,8 @@ export async function attachToGame(
   overlayWin: BrowserWindow,
   onBounds: (b: { x: number; y: number; width: number; height: number }) => void,
   onBlur: () => void,
-  title = DEFAULT_GAME_TITLE
+  title = DEFAULT_GAME_TITLE,
+  onFocus?: () => void
 ): Promise<GameWindowState> {
   const { OverlayController } = await import('electron-overlay-window')
   let attached = false
@@ -27,7 +28,7 @@ export async function attachToGame(
     onBounds(e)
   })
   OverlayController.events.on('detach', () => { attached = false; log('jogo fechado ou janela perdida') })
-  OverlayController.events.on('focus', () => log('jogo ganhou o foco'))
+  OverlayController.events.on('focus', () => { log('jogo ganhou o foco'); onFocus?.() })
   OverlayController.events.on('fullscreen', (e: { isFullscreen: boolean }) => { fullscreen = e.isFullscreen })
   OverlayController.events.on('moveresize', (e: { x: number; y: number; width: number; height: number }) => onBounds(e))
   OverlayController.events.on('blur', () => { log('jogo perdeu o foco'); onBlur() })

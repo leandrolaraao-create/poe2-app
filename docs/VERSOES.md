@@ -17,4 +17,5 @@ instalador** (todo push para o GitHub gera um).
 | 0.1.20 | 1250139 | importar/atualizar o personagem pelo perfil público do site da GGG (conta#número + lista de personagens), além do código do PoB; o usuário escolhe |
 | 0.1.21 | ca4a8ea | tira a importação pelo perfil público: o site da GGG não tem perfil de PoE2 e devolvia os personagens do PoE1 |
 | 0.1.22 | 81a0378 | importar pelo arquivo da build salvo no PoB; tecla (padrão F9) e botão "Atualizar personagem" que releem o arquivo e recalculam a janela de análise |
-| 0.1.23 | este commit | não precisa mais reiniciar o PC: cópia travada é encerrada ao abrir de novo, motor órfão é encerrado, instalador fecha o app antes de instalar |
+| 0.1.23 | 1ffe66e | não precisa mais reiniciar o PC: cópia travada é encerrada ao abrir de novo, motor órfão é encerrado, instalador fecha o app antes de instalar |
+| 0.1.24 | este commit | escuta do teclado tirada pelo Windows é religada sozinha (20 s sem tecla/clique com o jogo em foco, ou ao voltar ao jogo); fechar não trava mais no erro do hook |

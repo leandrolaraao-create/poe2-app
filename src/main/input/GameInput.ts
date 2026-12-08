@@ -37,7 +37,7 @@ export async function startGameInput(
   deps: GameInputDeps,
   combos: Combo[] = DEFAULT_COMBOS,
   hotkeys: AppHotkey[] = []
-): Promise<{ stop(): void; gate: KeyGate; hotkeyGates: KeyGate[]; lastCopyKey(): CopyKeyTrace | undefined; keysSeen(): { total: number; withGameFocus: number } }> {
+): Promise<{ stop(): void; restart(why: string): void; idleMs(): number; gate: KeyGate; hotkeyGates: KeyGate[]; lastCopyKey(): CopyKeyTrace | undefined; keysSeen(): { total: number; withGameFocus: number } }> {
   const { uIOhook } = await import('uiohook-napi')
   const gate = new KeyGate(combos)
   const hotkeyGates = hotkeys.map((h) => new KeyGate(h.combos))
@@ -46,12 +46,16 @@ export async function startGameInput(
   let trace: CopyKeyTrace | undefined
   let ignoredNoFocus = 0
   const seen = { total: 0, withGameFocus: 0 }
+  // última vez que a escuta recebeu qualquer tecla ou clique (só a hora; nada é guardado)
+  let lastEvent = Date.now()
   const note = (e: { ctrlKey: boolean; altKey: boolean }, outcome: CopyKeyOutcome): CopyKeyTrace => {
     trace = { at: new Date().toISOString(), key: e.altKey ? 'Ctrl+Alt+C' : 'Ctrl+C', outcome, ignoredNoFocus }
     if (outcome !== 'esperando o jogo copiar') deps.log?.(`tecla ${trace.key}: ${outcome}`)
     return trace
   }
+  uIOhook.on('mousedown', () => { lastEvent = Date.now() })
   uIOhook.on('keydown', (e) => {
+    lastEvent = Date.now()
     const isCopy = gate.matches(e)
     seen.total++
     const focused = deps.gameHasFocus()
@@ -77,8 +81,17 @@ export async function startGameInput(
       })
       .finally(() => { busy = false })
   })
-  uIOhook.on('keyup', (e) => { gate.up(e); hotkeyGates.forEach((g) => g.up(e)) })
+  uIOhook.on('keyup', (e) => { lastEvent = Date.now(); gate.up(e); hotkeyGates.forEach((g) => g.up(e)) })
   uIOhook.start()
   deps.log?.('escuta do teclado ligada')
-  return { stop: () => uIOhook.stop(), gate, hotkeyGates, lastCopyKey: () => trace, keysSeen: () => ({ ...seen }) }
+  // O Windows remove em silêncio a escuta de teclado de um programa quando ela demora a responder
+  // (ex.: PC carregado enquanto o jogo carrega). Daí nenhuma tecla chega e o stop dá "unknown hook error".
+  // restart: desliga (ignorando esse erro) e liga de novo, sem enviar nada ao jogo.
+  const stop = () => { try { uIOhook.stop() } catch (err) { deps.log?.(`escuta do teclado já estava desligada pelo Windows (${(err as Error).message})`) } }
+  const restart = (why: string) => {
+    stop()
+    gate.reset(); hotkeyGates.forEach((g) => g.reset())
+    try { uIOhook.start(); lastEvent = Date.now(); deps.log?.(`escuta do teclado religada (${why})`) } catch (err) { deps.log?.(`ERRO ao religar a escuta do teclado: ${(err as Error).message}`) }
+  }
+  return { stop, restart, idleMs: () => Date.now() - lastEvent, gate, hotkeyGates, lastCopyKey: () => trace, keysSeen: () => ({ ...seen }) }
 }

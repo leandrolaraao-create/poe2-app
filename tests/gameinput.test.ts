@@ -3,10 +3,11 @@ import { describe, expect, it, vi } from 'vitest'
 // Teclado e área de transferência falsos: o teste aperta as teclas como a pessoa e o jogo copia o item.
 const handlers: Record<string, ((e: unknown) => void)[]> = {}
 let clip = ''
+const hookState = { starts: 0, stops: 0, stopThrows: false }
 vi.mock('uiohook-napi', () => ({
   uIOhook: {
     on: (ev: string, cb: (e: unknown) => void) => { (handlers[ev] ??= []).push(cb) },
-    start: () => {}, stop: () => {}
+    start: () => { hookState.starts++ }, stop: () => { hookState.stops++; if (hookState.stopThrows) throw new Error('An unknown hook error occurred.') }
   }
 }))
 vi.mock('electron', () => ({
@@ -66,5 +67,21 @@ describe('tecla de copiar com os atalhos do app ligados', () => {
     expect(logged).toContain('atalho: painel')
     expect(logged).toContain('tecla Ctrl+C: jogo sem foco')
     expect(input.keysSeen().total).toBeGreaterThan(input.keysSeen().withGameFocus)
+  })
+})
+
+describe('escuta do teclado tirada pelo Windows', () => {
+  it('stop com "unknown hook error" não derruba o app e restart liga de novo', async () => {
+    const logged: string[] = []
+    const input = await startGameInput({ gameHasFocus: () => true, onItemText: () => {}, log: (m) => logged.push(m) }, combosFor({ ctrlC: true, ctrlAltC: false }), [])
+    const starts = hookState.starts
+    hookState.stopThrows = true
+    expect(() => input.stop()).not.toThrow()
+    input.restart('teste')
+    expect(hookState.starts).toBe(starts + 1)
+    expect(logged.some((m) => m.includes('já estava desligada pelo Windows'))).toBe(true)
+    expect(logged).toContain('escuta do teclado religada (teste)')
+    expect(input.idleMs()).toBeLessThan(1000)
+    hookState.stopThrows = false
   })
 })

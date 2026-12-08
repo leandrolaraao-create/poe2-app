@@ -36,6 +36,8 @@ let panelGate: KeyGate | undefined
 let clearGate: KeyGate | undefined
 let editGate: KeyGate | undefined
 let refreshGate: KeyGate | undefined
+/** chamado quando o jogo ganha o foco (vigia da escuta do teclado) */
+let onGameFocus: (() => void) | undefined
 let overlayError: string | undefined
 let keysSeen: (() => { total: number; withGameFocus: number }) | undefined
 let lastCopyKey: (() => CopyKeyTrace | undefined) | undefined
@@ -260,7 +262,7 @@ async function startOverlay(): Promise<void> {
   overlay.setPanelRect(settings.get().panelRect)
   try {
     let gates: { reset(): void }[] = []
-    const game = await attachToGame(win, (b) => overlay.setGameBounds(b), () => gates.forEach((g) => g.reset()), settings.get().gameWindowTitle)
+    const game = await attachToGame(win, (b) => overlay.setGameBounds(b), () => gates.forEach((g) => g.reset()), settings.get().gameWindowTitle, () => onGameFocus?.())
     const s = settings.get()
     const input = await startGameInput(
       { gameHasFocus: () => game.hasFocus(), onItemText: onGameCopy, log },
@@ -279,6 +281,20 @@ async function startOverlay(): Promise<void> {
     ;[panelGate, clearGate, editGate, refreshGate] = input.hotkeyGates
     gameState = game
     app.on('before-quit', () => input.stop())
+    // Vigia da escuta: com o jogo em foco, quem joga aperta tecla ou clica o tempo todo. 20 s sem nenhum evento
+    // = o Windows tirou a escuta; religa. Ao voltar para o jogo depois de um tempo fora, religa também.
+    let lastRestart = 0
+    const HOOK_IDLE_MS = 20_000
+    setInterval(() => {
+      if (!game.hasFocus() || input.idleMs() < HOOK_IDLE_MS || Date.now() - lastRestart < HOOK_IDLE_MS) return
+      lastRestart = Date.now()
+      input.restart(`${Math.round(input.idleMs() / 1000)} s sem tecla nem clique com o jogo em foco`)
+    }, 5000).unref()
+    onGameFocus = () => {
+      if (input.idleMs() < HOOK_IDLE_MS || Date.now() - lastRestart < 5000) return
+      lastRestart = Date.now()
+      input.restart('jogo voltou ao foco')
+    }
   } catch (err) {
     // Sem as libs nativas (ex.: ambiente de teste sem tela): o app segue sem overlay.
     overlayError = (err as Error).message
@@ -446,6 +462,8 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
   log('app encerrando')
+  // se algo prender o fechamento (ex.: escuta do teclado), encerra de vez em 3 s em vez de ficar escondido
+  setTimeout(() => { log('fechamento demorou: encerrando à força'); app.exit(0) }, 3000).unref()
   // saiu direito: sem sinal de vida, a próxima cópia não procura sobras
   if (firstInstance) try { unlinkSync(aliveFile) } catch { /* já não existe */ }
   void engine?.stop()
