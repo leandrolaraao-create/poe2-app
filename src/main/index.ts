@@ -30,6 +30,7 @@ let keyGate: KeyGate | undefined
 let panelGate: KeyGate | undefined
 let clearGate: KeyGate | undefined
 let editGate: KeyGate | undefined
+let overlayError: string | undefined
 let lastCopyKey: (() => CopyKeyTrace | undefined) | undefined
 let gameState: GameWindowState | undefined
 let engineBootMs: number | undefined
@@ -170,7 +171,8 @@ async function startOverlay(): Promise<void> {
     app.on('before-quit', () => input.stop())
   } catch (err) {
     // Sem as libs nativas (ex.: ambiente de teste sem tela): o app segue sem overlay.
-    console.error('overlay indisponível:', (err as Error).message)
+    overlayError = (err as Error).message
+    console.error('overlay indisponível:', overlayError)
   }
 }
 
@@ -192,7 +194,8 @@ app.whenReady().then(() => {
     gameAttached: gameState?.attached() ?? false,
     gameFullscreen: gameState?.fullscreen(),
     keyboardHook: keyGate !== undefined,
-    lastCopyKey: lastCopyKey?.()
+    lastCopyKey: lastCopyKey?.(),
+    overlayError
     }
   })
   ipcMain.handle('settings:set', (_e, s: AppSettings) => {

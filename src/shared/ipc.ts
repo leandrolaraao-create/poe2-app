@@ -127,6 +127,8 @@ export interface Diagnostics {
   keyboardHook: boolean
   /** última vez que a tecla de copiar foi apertada e o que o app fez com ela */
   lastCopyKey?: CopyKeyTrace
+  /** por que o overlay/escuta do teclado não ligou (mensagem do erro) */
+  overlayError?: string
 }
 
 export type CopyKeyOutcome =
