@@ -5,4 +5,4 @@ vendor/
 *.log
 .DS_Store
 *.tsbuildinfo
-build/
+/build/
