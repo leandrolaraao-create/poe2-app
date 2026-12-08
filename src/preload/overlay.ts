@@ -9,7 +9,8 @@ const api: OverlayApi = {
     ipcRenderer.on('panel:update', (_e, p: PanelPayload) => cb(p))
   },
   setInteractive: (on) => ipcRenderer.send('overlay:interactive', on),
-  saveRect: (r) => ipcRenderer.send('overlay:rect', r)
+  saveRect: (r) => ipcRenderer.send('overlay:rect', r),
+  setSkill: (group, active) => ipcRenderer.send('overlay:skill', group, active)
 }
 
 contextBridge.exposeInMainWorld('overlay', api)

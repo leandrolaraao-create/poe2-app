@@ -25,3 +25,14 @@ describe('ranking da janela de análise (quebra, DPS, vida, ES)', () => {
     expect(g.map((x) => x.slot)).toEqual(['Helmet', 'Ring 1', 'Ring 2'])
   })
 })
+
+import { panelRows, type RankedItem } from '../src/shared/ranking'
+
+describe('linhas da janela de análise', () => {
+  const it0 = (rank: number, unchanged: boolean): RankedItem =>
+    ({ rank, key: 'k' + rank, name: 'item ' + rank, at: '', verdict: unchanged ? 'neutro' : 'melhor', breaks: 0, seal: unchanged ? ['sem mudança'] : ['+1% DPS'], unchanged }) as RankedItem
+  it('junta os "sem mudança" seguidos numa linha e mantém os outros', () => {
+    const rows = panelRows([it0(1, false), it0(2, true), it0(3, true), it0(4, true), it0(5, false), it0(6, true)])
+    expect(rows.map((r) => (r.kind === 'item' ? r.item.rank : `${r.from}-${r.to}:${r.names.length}`))).toEqual([1, '2-4:3', 5, '6-6:1'])
+  })
+})

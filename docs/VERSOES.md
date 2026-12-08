@@ -11,4 +11,5 @@ instalador** (todo push para o GitHub gera um).
 | 0.1.14 | af9898a | teclas gravadas apertando (sem lista); janela de análise arrastável e redimensionável pelas bordas |
 | 0.1.15 | 116c449 | Diagnóstico mostra a última tecla de copiar e o que o app fez com ela; botão Salvar das configurações corrigido |
 | 0.1.16 | 00194bc | Diagnóstico conta as teclas recebidas pela escuta (e quantas com o jogo em foco) e mostra o erro se o overlay não ligar |
-| 0.1.17 | este commit | fechar a janela encerra o app de vez; só uma cópia do app por vez; registro (logs) em arquivo com botão no Diagnóstico |
+| 0.1.17 | 61800de | fechar a janela encerra o app de vez; só uma cópia do app por vez; registro (logs) em arquivo com botão no Diagnóstico |
+| 0.1.18 | este commit | janela de análise: modo interativo com rolagem, filtro de slots e troca de skill (ranking recalculado); DPS "de X para Y"; "sem mudança" agrupados |

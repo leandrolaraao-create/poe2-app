@@ -90,8 +90,19 @@ export interface PanelPayload {
   errors: PanelError[]
   markers: RankMarker[]
   rect: PanelRect
-  /** modo de ajuste: a janela pode ser arrastada e redimensionada com o mouse */
+  /** modo interativo: a janela recebe o mouse (arrastar, redimensionar, rolar, filtrar slots, trocar skill) */
   editing: boolean
+  /** skills da build para trocar no modo interativo; o DPS do ranking é da marcada */
+  skills: OverlaySkill[]
+  /** recalculando o ranking (ex.: trocou a skill) */
+  busy?: string
+}
+
+export interface OverlaySkill {
+  group: number
+  active: number
+  name: string
+  selected: boolean
 }
 
 /** Uma avaliação feita pela tecla, para o painel mostrar com todos os detalhes. */
@@ -167,6 +178,8 @@ export interface AppApi {
   getSettings(): Promise<AppSettings>
   setSettings(s: AppSettings): Promise<AppSettings>
   onEvaluation(cb: (r: EvaluationRecord) => void): void
+  /** a skill principal mudou pelo overlay: resumo novo da build */
+  onSummary(cb: (s: BuildSummary) => void): void
   evaluateText(text: string): Promise<void>
 }
 
@@ -190,4 +203,6 @@ export interface OverlayApi {
   setInteractive(on: boolean): void
   /** posição/tamanho novos da janela de análise (fim do arrasto) */
   saveRect(r: PanelRect): void
+  /** modo interativo: trocar a skill principal (o ranking é recalculado com ela) */
+  setSkill(group: number, active: number): void
 }

@@ -20,12 +20,20 @@ export interface RankedItem {
   verdict: SlotEvaluation['verdict']
   breaks: number
   seal: string[]
+  /** DPS da skill principal com o equipado e com este item (do PoB); ausente = sem dado */
+  dpsBefore?: number
+  dpsAfter?: number
+  /** a troca não muda nada que o app mostra (o selo diz "sem mudança") */
+  unchanged: boolean
 }
 
 export interface SlotGroup {
   slot: string
   items: RankedItem[]
 }
+
+/** linha do selo quando a troca não muda nada (evaluate.ts) */
+export const UNCHANGED = 'sem mudança'
 
 const SLOT_ORDER = ['Weapon 1', 'Weapon 2', 'Helmet', 'Body Armour', 'Gloves', 'Boots', 'Amulet', 'Ring 1', 'Ring 2', 'Ring 3', 'Belt', 'Flask 1', 'Flask 2', 'Charm 1', 'Charm 2', 'Charm 3']
 
@@ -60,6 +68,24 @@ export function rankBySlot(items: RankInput[]): SlotGroup[] {
       slot,
       items: list
         .sort((x, y) => compareSlot(x.ev, y.ev))
-        .map(({ item, ev }, i) => ({ rank: i + 1, key: item.key, name: item.name, at: item.at, verdict: ev.verdict, breaks: ev.breaks.length, seal: ev.seal }))
+        .map(({ item, ev }, i) => ({
+          rank: i + 1, key: item.key, name: item.name, at: item.at, verdict: ev.verdict, breaks: ev.breaks.length, seal: ev.seal,
+          dpsBefore: ev.dps.before, dpsAfter: ev.dps.after, unchanged: ev.seal.length === 1 && ev.seal[0] === UNCHANGED
+        }))
     }))
+}
+
+/** Pedaço da lista do slot para a janela: item normal, ou vários "sem mudança" seguidos juntos numa linha. */
+export type PanelRow =
+  | { kind: 'item'; item: RankedItem }
+  | { kind: 'unchanged'; from: number; to: number; names: string[] }
+
+export function panelRows(items: RankedItem[]): PanelRow[] {
+  const out: PanelRow[] = []
+  for (const it of items) {
+    const last = out[out.length - 1]
+    if (it.unchanged && last?.kind === 'unchanged') { last.to = it.rank; last.names.push(it.name); continue }
+    out.push(it.unchanged ? { kind: 'unchanged', from: it.rank, to: it.rank, names: [it.name] } : { kind: 'item', item: it })
+  }
+  return out
 }

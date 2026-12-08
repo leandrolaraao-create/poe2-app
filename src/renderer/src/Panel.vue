@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import type { PanelPayload, PanelRect } from '@shared/ipc'
 import { SLOT_PT } from '@shared/sealFormat'
+import { panelRows } from '@shared/ranking'
 
 // Janela de análise no overlay: itens avaliados na sessão, por slot, do 1 (melhor) ao pior.
 // Uso normal: só desenha, não recebe clique nem foco; a tecla mostra/esconde.
 // Modo de ajuste (tecla própria): arrastar pelo título e redimensionar pelas bordas e cantos, com o mouse.
 // Mesmo nesse modo a janela não recebe foco, e fora dela o clique continua indo para o jogo.
-const panel = ref<PanelPayload>({ visible: false, editing: false, groups: [], errors: [], markers: [], rect: { x: 76, y: 12, w: 22, h: 76 } })
+const panel = ref<PanelPayload>({ visible: false, editing: false, groups: [], errors: [], markers: [], rect: { x: 76, y: 12, w: 22, h: 76 }, skills: [] })
 /** retângulo durante o arrasto (antes de salvar) */
 const live = ref<PanelRect>()
 window.overlay.onPanel((p) => {
@@ -15,6 +16,36 @@ window.overlay.onPanel((p) => {
   if (!p.editing) { live.value = undefined; window.overlay.setInteractive(false) }
 })
 const rect = computed(() => live.value ?? panel.value.rect)
+
+// Slots escondidos pela pessoa (só nesta sessão). Os botões aparecem só para os slots já analisados.
+const hidden = ref(new Set<string>())
+function toggleSlot(slot: string): void {
+  const h = new Set(hidden.value)
+  if (h.has(slot)) h.delete(slot)
+  else h.add(slot)
+  hidden.value = h
+}
+const shownGroups = computed(() => panel.value.groups
+  .filter((g) => !hidden.value.has(g.slot))
+  .map((g) => ({ slot: g.slot, rows: panelRows(g.items) })))
+const slotName = (s: string) => SLOT_PT[s] ?? s
+function chooseSkill(sk: { group: number; active: number; selected: boolean }): void {
+  if (!sk.selected && !panel.value.busy) window.overlay.setSkill(sk.group, sk.active)
+}
+
+// "de X para Y" do DPS: número do PoB, em formato curto (12,3 mil)
+const compact = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 })
+const fmt = (n: number | undefined) => (n === undefined ? 'sem dado' : compact.format(n))
+const mainSkill = computed(() => panel.value.skills.find((s) => s.selected)?.name)
+
+// Fora do modo interativo a lista não rola (o mouse vai para o jogo): avisa quando tem mais itens escondidos embaixo.
+const list = ref<HTMLElement>()
+const more = ref(false)
+function measure(): void {
+  const el = list.value
+  more.value = !!el && el.scrollHeight - el.scrollTop - el.clientHeight > 4
+}
+watch([panel, rect, hidden], () => void nextTick(measure), { deep: true })
 
 type Handle = 'move' | 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
 const HANDLES: Handle[] = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw']
@@ -69,27 +100,50 @@ function stop(): void {
     @mouseenter="enter"
     @mouseleave="leave"
   >
-    <div class="head" @mousedown="start('move', $event)">Análises da sessão</div>
-    <div v-if="panel.editing" class="hint">Arraste pelo título para mover; puxe as bordas ou os cantos para mudar o tamanho. Aperte a tecla de ajuste de novo para terminar.</div>
+    <div class="head" @mousedown="start('move', $event)">Análises da sessão<span v-if="mainSkill" class="skillname"> · {{ mainSkill }}</span></div>
     <template v-if="panel.editing">
+      <div class="hint">Arraste pelo título para mover; puxe as bordas ou os cantos para mudar o tamanho; role a lista com a roda do mouse. Aperte a tecla de novo para terminar.</div>
       <div v-for="h in HANDLES" :key="h" class="handle" :class="h" @mousedown.stop="start(h, $event)"></div>
+      <div v-if="panel.groups.length" class="chips">
+        <span class="label">Slots:</span>
+        <button v-for="g in panel.groups" :key="g.slot" class="chip" :class="{ on: !hidden.has(g.slot) }" @click="toggleSlot(g.slot)">{{ slotName(g.slot) }}</button>
+      </div>
+      <div v-if="panel.skills.length > 1" class="chips">
+        <span class="label">Skill:</span>
+        <button v-for="sk in panel.skills" :key="sk.group + '.' + sk.active" class="chip" :class="{ on: sk.selected }" :disabled="!!panel.busy" @click="chooseSkill(sk)">{{ sk.name }}</button>
+      </div>
     </template>
-    <div v-if="panel.groups.length === 0 && panel.errors.length === 0" class="empty">Nenhum item avaliado ainda.</div>
-    <div v-for="g in panel.groups" :key="g.slot" class="group">
-      <div class="slot">{{ SLOT_PT[g.slot] ?? g.slot }}</div>
-      <div v-for="it in g.items" :key="it.key" class="entry" :class="it.verdict">
-        <span class="rank">{{ it.rank }}º</span>
-        <span class="name">{{ it.name }}</span>
-        <div class="line">{{ it.seal.join(' · ') }}</div>
+    <div v-if="panel.busy" class="busy">{{ panel.busy }}</div>
+    <div ref="list" class="list" @scroll="measure">
+      <div v-if="panel.groups.length === 0 && panel.errors.length === 0" class="empty">Nenhum item avaliado ainda.</div>
+      <div v-for="g in shownGroups" :key="g.slot" class="group">
+        <div class="slot">{{ slotName(g.slot) }}</div>
+        <template v-for="row in g.rows" :key="row.kind === 'item' ? row.item.key : 'u' + row.from">
+          <div v-if="row.kind === 'item'" class="entry" :class="row.item.verdict">
+            <span class="rank">{{ row.item.rank }}º</span>
+            <span class="name">{{ row.item.name }}</span>
+            <div class="line">{{ row.item.seal.join(' · ') }}</div>
+            <div v-if="row.item.dpsBefore !== undefined && row.item.dpsAfter !== undefined && row.item.dpsBefore !== row.item.dpsAfter" class="line dps">
+              dano: {{ fmt(row.item.dpsBefore) }} → {{ fmt(row.item.dpsAfter) }}
+            </div>
+          </div>
+          <div v-else class="entry unchanged" :title="row.names.join(', ')">
+            <span class="rank">{{ row.from === row.to ? row.from + 'º' : row.from + 'º–' + row.to + 'º' }}</span>
+            <span class="name">sem mudança ({{ row.names.length }} {{ row.names.length === 1 ? 'item' : 'itens' }})</span>
+            <div v-if="panel.editing" class="line">{{ row.names.join(' · ') }}</div>
+          </div>
+        </template>
+      </div>
+      <div v-if="hidden.size && shownGroups.length === 0 && panel.groups.length" class="empty">Todos os slots estão desmarcados.</div>
+      <div v-if="panel.errors.length" class="group">
+        <div class="slot">Sem avaliação</div>
+        <div v-for="e in panel.errors" :key="e.at" class="entry erro">
+          <span class="name">{{ e.name }}</span>
+          <div class="line">{{ e.error }}</div>
+        </div>
       </div>
     </div>
-    <div v-if="panel.errors.length" class="group">
-      <div class="slot">Sem avaliação</div>
-      <div v-for="e in panel.errors" :key="e.at" class="entry erro">
-        <span class="name">{{ e.name }}</span>
-        <div class="line">{{ e.error }}</div>
-      </div>
-    </div>
+    <div v-if="more && !panel.editing" class="more">▼ mais itens abaixo: use a tecla do modo interativo para rolar</div>
   </div>
 </template>
 
@@ -101,7 +155,7 @@ function stop(): void {
 .marker.melhor { background: rgba(40, 150, 80, 0.95); }
 .marker.pior, .marker.erro { background: rgba(190, 60, 60, 0.95); }
 .panel {
-  position: absolute; box-sizing: border-box; overflow: hidden; pointer-events: none;
+  position: absolute; box-sizing: border-box; overflow: hidden; pointer-events: none; display: flex; flex-direction: column;
   padding: 8px 10px; border-radius: 8px; background: rgba(24, 24, 30, 0.9); color: #fff; font: 13px system-ui, sans-serif;
 }
 .panel .head { font-weight: 700; margin-bottom: 6px; }
@@ -116,6 +170,21 @@ function stop(): void {
 .panel .handle.ne { top: 0; right: 0; cursor: nesw-resize; } .panel .handle.sw { bottom: 0; left: 0; cursor: nesw-resize; }
 .panel .handle.nw { top: 0; left: 0; cursor: nwse-resize; } .panel .handle.se { bottom: 0; right: 0; cursor: nwse-resize; }
 .panel .empty { opacity: 0.7; }
+.panel .skillname { font-weight: 400; opacity: 0.8; }
+.panel .list { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.panel.editing .list { overflow-y: auto; scrollbar-width: thin; scrollbar-color: #e0b84c rgba(255, 255, 255, 0.08); }
+.panel .list::-webkit-scrollbar { width: 8px; }
+.panel .list::-webkit-scrollbar-thumb { background: #e0b84c; border-radius: 4px; }
+.panel .list::-webkit-scrollbar-track { background: rgba(255, 255, 255, 0.08); }
+.panel .chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 6px; }
+.panel .chips .label { font-size: 11px; opacity: 0.7; margin-right: 2px; }
+.panel .chip { font: 11px system-ui, sans-serif; color: #ccc; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 10px; padding: 1px 8px; cursor: pointer; }
+.panel .chip.on { color: #fff; background: rgba(224, 184, 76, 0.35); border-color: #e0b84c; }
+.panel .chip:disabled { opacity: 0.5; cursor: wait; }
+.panel .busy { font-size: 12px; color: #e0b84c; margin-bottom: 4px; }
+.panel .more { font-size: 11px; opacity: 0.75; padding-top: 4px; border-top: 1px solid rgba(255, 255, 255, 0.15); }
+.panel .line.dps { opacity: 0.75; }
+.panel .entry.unchanged { border-left-color: #555; opacity: 0.75; }
 .panel .group { margin-bottom: 8px; }
 .panel .slot { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.7; margin-bottom: 3px; }
 .panel .entry { border-left: 4px solid #888; padding: 2px 8px; margin-bottom: 4px; }

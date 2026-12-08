@@ -50,6 +50,7 @@ async function chooseSkill(ev: Event): Promise<void> {
   const [g, a] = (ev.target as HTMLSelectElement).value.split('.').map(Number)
   const r = await window.app.setMainSkill(g!, a!)
   if (r.ok && build.value) build.value = { ...build.value, summary: r.value }
+  if (r.ok) { const s = await window.app.getSkills(); skills.value = s.ok ? s.value : undefined }
   else if (!r.ok) error.value = r.error
 }
 
@@ -89,6 +90,12 @@ async function saveSettings(): Promise<void> {
 onMounted(async () => {
   void refreshStatus()
   settings.value = await window.app.getSettings()
+  // skill trocada pela janela de análise no jogo: atualiza o resumo e o seletor daqui
+  window.app.onSummary(async (summary) => {
+    if (build.value) build.value = { ...build.value, summary }
+    const s = await window.app.getSkills()
+    skills.value = s.ok ? s.value : undefined
+  })
   window.app.onEvaluation((r) => {
     evaluations.value = [r, ...evaluations.value].slice(0, 30)
   })
@@ -222,12 +229,13 @@ onMounted(async () => {
         <HotkeyInput v-model="settings.panelKey" :others="[settings.clearKey, settings.editKey]" /></label>
       <label>Apagar os números de rank em cima dos itens:
         <HotkeyInput v-model="settings.clearKey" :others="[settings.panelKey, settings.editKey]" /></label>
-      <label>Mover e redimensionar a janela de análise com o mouse:
+      <label>Modo interativo da janela de análise (mover, redimensionar, rolar, escolher slots e skill):
         <HotkeyInput v-model="settings.editKey" :others="[settings.panelKey, settings.clearKey]" />
         <button @click="adjustInGame">ajustar agora</button></label>
       <p class="muted">
-        No modo de ajuste, a janela aparece no jogo com bordas amarelas: arraste pelo título para mover e puxe as bordas
-        ou os cantos para mudar o tamanho. Aperte a mesma tecla para terminar; a posição fica salva.
+        No modo interativo, a janela aparece no jogo com bordas amarelas: arraste pelo título para mover, puxe as bordas
+        ou os cantos para mudar o tamanho, role a lista com a roda do mouse, marque os slots que quer ver e troque a skill
+        (o ranking é recalculado com ela). Aperte a mesma tecla para terminar; a posição fica salva.
       </p>
       <p class="muted">Os números ficam onde o mouse estava na tecla. Se você mexer o item ou trocar de aba, apague com esta tecla.</p>
       <button @click="saveSettings">Salvar</button> <span class="muted">{{ savedMsg }}</span>

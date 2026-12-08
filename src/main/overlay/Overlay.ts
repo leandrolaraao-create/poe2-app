@@ -1,6 +1,7 @@
 import { BrowserWindow, ipcMain, screen } from 'electron'
 import { join } from 'node:path'
-import type { PanelError, PanelPayload, PanelRect, RankMarker, SealPayload } from '@shared/ipc'
+import type { OverlaySkill, PanelError, PanelPayload, PanelRect, RankMarker, SealPayload } from '@shared/ipc'
+import type { SlotEvaluation } from '@shared/evaluate'
 import { rankBySlot, type RankInput } from '@shared/ranking'
 
 /**
@@ -33,11 +34,46 @@ export class Overlay {
       if (this.editing) win.setIgnoreMouseEvents(!on, { forward: true })
     })
     ipcMain.on('overlay:rect', (_e, r: PanelRect) => this.onRectChanged?.(r))
+    // trocar a skill só vale no modo interativo (o clique só chega à janela nesse modo)
+    ipcMain.on('overlay:skill', (_e, group: unknown, active: unknown) => {
+      if (this.editing && typeof group === 'number' && typeof active === 'number') this.onSkillChosen?.(group, active)
+    })
     return win
   }
 
   /** chamado quando a pessoa termina de arrastar ou redimensionar */
   onRectChanged?: (r: PanelRect) => void
+  /** chamado quando a pessoa escolhe outra skill na janela (modo interativo) */
+  onSkillChosen?: (group: number, active: number) => void
+
+  private skills: OverlaySkill[] = []
+  private busy?: string
+
+  setSkills(list: OverlaySkill[]): void {
+    this.skills = list
+    this.sendPanel()
+  }
+
+  setBusy(msg: string | undefined): void {
+    this.busy = msg
+    this.sendPanel()
+  }
+
+  /** textos dos itens da sessão (do mais novo ao mais antigo), para recalcular com outra skill/config */
+  rankedKeys(): string[] {
+    return this.ranked.map((r) => r.key)
+  }
+
+  /** resultado novo de um item já no ranking; undefined = não deu para recalcular (sai do ranking) */
+  replaceSlots(key: string, slots: SlotEvaluation[] | undefined): void {
+    if (slots) this.ranked = this.ranked.map((r) => (r.key === key ? { ...r, slots } : r))
+    else { this.ranked = this.ranked.filter((r) => r.key !== key); this.markers.delete(key) }
+  }
+
+  /** depois de recalcular tudo, manda de uma vez */
+  refresh(): void {
+    this.sendPanel()
+  }
   private editing = false
 
   /** Liga/desliga o modo de mover e redimensionar a janela de análise com o mouse. */
@@ -93,6 +129,7 @@ export class Overlay {
 
   /** Build nova: o ranking antigo não vale mais. */
   clearPanel(): void {
+    this.skills = []
     this.ranked = []
     this.errors = []
     this.markers.clear()
@@ -110,7 +147,8 @@ export class Overlay {
     if (!win) return
     const groups = rankBySlot(this.ranked)
     const payload: PanelPayload = {
-      visible: this.panelVisible || this.editing, editing: this.editing, groups, errors: this.errors, markers: this.rankMarkers(groups), rect: this.rect
+      visible: this.panelVisible || this.editing, editing: this.editing, groups, errors: this.errors, markers: this.rankMarkers(groups), rect: this.rect,
+      skills: this.skills, busy: this.busy
     }
     win.webContents.send('panel:update', payload)
     if ((payload.visible || payload.markers.length > 0) && !win.isVisible()) win.showInactive()

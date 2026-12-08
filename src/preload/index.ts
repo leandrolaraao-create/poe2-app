@@ -14,6 +14,9 @@ const api: AppApi = {
   getSettings: () => ipcRenderer.invoke('settings:get'),
   openLogs: () => ipcRenderer.invoke('app:openLogs'),
   setSettings: (s) => ipcRenderer.invoke('settings:set', s),
+  onSummary: (cb) => {
+    ipcRenderer.on('build:summary', (_e, s) => cb(s))
+  },
   onEvaluation: (cb) => {
     ipcRenderer.on('evaluation', (_e, r: EvaluationRecord) => cb(r))
   }

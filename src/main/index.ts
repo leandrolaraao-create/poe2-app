@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain, shell } from 'electron'
 import { initLog, log } from './log'
 import { hotKeyLabel } from '@shared/hotkeys'
 import { join } from 'node:path'
+import type { BuildSummary } from '@shared/engine'
 import type { AppSettings, CopyKeyTrace, Diagnostics, EngineStatus, EvaluationRecord, ImportResult, Result, SealPayload } from '@shared/ipc'
 import { electronMemory, processMemoryMB, processPrivateMB } from './engine/diagnostics'
 import type { GameWindowState } from './overlay/attach'
@@ -154,6 +155,49 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
   return record
 }
 
+/** Skills da build para a janela de análise (modo interativo); marcada = a principal agora. */
+async function refreshOverlaySkills(): Promise<void> {
+  if (!builds || !buildLoaded) return overlay.setSkills([])
+  try {
+    const list = await builds.skills()
+    overlay.setSkills(list.groups.flatMap((g) => g.actives
+      .filter((a) => a.name)
+      .map((a) => ({ group: g.index, active: a.index, name: a.name!, selected: list.mainGroup === g.index && g.mainActive === a.index }))))
+  } catch (err) { log(`ERRO lista de skills: ${(err as Error).message}`) }
+}
+
+/** Skill ou config mudou: avalia de novo os itens da sessão com o texto que já foi copiado (nada é suposto). */
+let recalcChain: Promise<void> = Promise.resolve()
+function recalcRanked(): Promise<void> {
+  recalcChain = recalcChain.then(async () => {
+    const keys = overlay.rankedKeys()
+    lastSeal = undefined
+    if (!evaluator || keys.length === 0) return
+    overlay.setBusy(`recalculando ${keys.length} ${keys.length === 1 ? 'item' : 'itens'}…`)
+    const t0 = Date.now()
+    for (const key of keys) {
+      try {
+        const out = await evaluator.evaluateText(key)
+        overlay.replaceSlots(key, out.ok && out.evaluation ? out.evaluation.slots : undefined)
+      } catch { overlay.replaceSlots(key, undefined) }
+    }
+    log(`ranking recalculado: ${keys.length} itens em ${Date.now() - t0} ms`)
+    overlay.setBusy(undefined)
+  })
+  return recalcChain
+}
+
+async function changeMainSkill(group: number, active: number): Promise<BuildSummary> {
+  if (!builds) throw new Error('motor não está pronto')
+  const value = await builds.setMainSkill(group, active)
+  log(`skill principal trocada: ${value.mainSkill?.name ?? '?'}`)
+  // O DPS do ranking é da skill principal: recalcula os itens da sessão com a skill nova.
+  await recalcRanked()
+  await refreshOverlaySkills()
+  mainWindow?.webContents.send('build:summary', value)
+  return value
+}
+
 async function startOverlay(): Promise<void> {
   const win = overlay.create(process.env['ELECTRON_RENDERER_URL'], join(__dirname, '../renderer'))
   overlay.setPanelRect(settings.get().panelRect)
@@ -246,11 +290,7 @@ if (firstInstance) app.whenReady().then(() => {
     if (!builds || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     if (typeof group !== 'number' || typeof active !== 'number') return { ok: false, error: 'skill inválida' }
     try {
-      const value = await builds.setMainSkill(group, active)
-      // O DPS do ranking é da skill principal: trocou a skill, o ranking antigo não vale mais.
-      overlay.clearPanel()
-      lastSeal = undefined
-      return { ok: true, value }
+      return { ok: true, value: await changeMainSkill(group, active) }
     } catch (err) { return { ok: false, error: (err as Error).message } }
   })
   ipcMain.handle('build:setResistPenalty', async (_e, value: unknown) => {
@@ -259,9 +299,8 @@ if (firstInstance) app.whenReady().then(() => {
     const saved = settings.set({ ...settings.get(), resistPenalty: v })
     try {
       const summary = await builds.setResistPenalty(saved.resistPenalty)
-      // As resistências mudaram: o ranking antigo não vale mais.
-      overlay.clearPanel()
-      lastSeal = undefined
+      // As resistências mudaram: recalcula os itens da sessão com a penalidade nova.
+      await recalcRanked()
       return { ok: true, value: summary }
     } catch (err) { return { ok: false, error: (err as Error).message } }
   })
@@ -271,6 +310,9 @@ if (firstInstance) app.whenReady().then(() => {
     overlay.setPanelRect(saved.panelRect)
   }
   ipcMain.handle('overlay:toggleEdit', () => overlay.toggleEdit())
+  overlay.onSkillChosen = (group, active) => {
+    changeMainSkill(group, active).catch((err: Error) => { overlay.setBusy(undefined); log(`ERRO trocar skill pelo overlay: ${err.message}`) })
+  }
   ipcMain.handle('build:nodeGains', async (_e, maxDist: unknown) => {
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     const d = Math.min(3, Math.max(1, Math.round(Number(maxDist) || 1)))
@@ -288,6 +330,7 @@ if (firstInstance) app.whenReady().then(() => {
       if (pen !== null) r = { ...r, summary: await builds.setResistPenalty(pen) }
       overlay.clearPanel()
       lastSeal = undefined
+      await refreshOverlaySkills()
       return { ok: true, value: r }
     } catch (err) {
       return { ok: false, error: (err as Error).message }
