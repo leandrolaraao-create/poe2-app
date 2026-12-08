@@ -13,4 +13,5 @@ instalador** (todo push para o GitHub gera um).
 | 0.1.16 | 00194bc | Diagnóstico conta as teclas recebidas pela escuta (e quantas com o jogo em foco) e mostra o erro se o overlay não ligar |
 | 0.1.17 | 61800de | fechar a janela encerra o app de vez; só uma cópia do app por vez; registro (logs) em arquivo com botão no Diagnóstico |
 | 0.1.18 | 16d0811 | janela de análise: modo interativo com rolagem, filtro de slots e troca de skill (ranking recalculado); DPS "de X para Y"; "sem mudança" agrupados |
-| 0.1.19 | este commit | botão "Limpar janela" na janela de análise (modo interativo, dois cliques) e no app |
+| 0.1.19 | f3e44c8 | botão "Limpar janela" na janela de análise (modo interativo, dois cliques) e no app |
+| 0.1.20 | este commit | importar/atualizar o personagem pelo perfil público do site da GGG (conta#número + lista de personagens), além do código do PoB; o usuário escolhe |

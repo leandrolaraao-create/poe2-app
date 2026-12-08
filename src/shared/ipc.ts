@@ -17,13 +17,22 @@ export interface EngineStatus {
 /** De onde veio a build atual. */
 export type BuildSource =
   | { kind: 'codigo-pob'; importedAt: string }
-  | { kind: 'api-ggg'; characterName: string; importedAt: string }
+  | { kind: 'api-ggg' | 'perfil-publico'; characterName: string; importedAt: string }
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string }
 
 export interface ImportResult {
   summary: BuildSummary
   source: BuildSource
+  /** o que o perfil público não trouxe (sem dado) */
+  missing?: string[]
+}
+
+export interface PublicCharacter {
+  name: string
+  class?: string
+  level?: number
+  league?: string
 }
 
 import type { SlotGroup } from './ranking'
@@ -48,6 +57,11 @@ export interface AppSettings {
   resistPenalty: number | null
   /** posição e tamanho da janela de análise, em % da janela do jogo */
   panelRect: PanelRect
+  /** como trazer o personagem: perfil público do site da GGG ou código do PoB colado (o usuário escolhe) */
+  importMode: 'perfil' | 'codigo'
+  /** conta do pathofexile.com (nome#1234) e personagem escolhido para "Atualizar personagem" */
+  gggAccount: string
+  gggCharacter: string
 }
 
 export interface PanelRect {
@@ -167,6 +181,10 @@ export interface AppApi {
   openLogs(): Promise<void>
   getEngineStatus(): Promise<EngineStatus>
   importPobCode(code: string): Promise<Result<ImportResult>>
+  /** lista de personagens do perfil público (conta nome#1234) */
+  listPublicCharacters(account: string): Promise<Result<PublicCharacter[]>>
+  /** traz o personagem do perfil público e monta a build no motor */
+  importPublicCharacter(account: string, character: string): Promise<Result<ImportResult>>
   getSkills(): Promise<Result<SkillList>>
   setMainSkill(group: number, active: number): Promise<Result<BuildSummary>>
   /** liga/desliga o modo de mover e redimensionar a janela de análise no overlay */

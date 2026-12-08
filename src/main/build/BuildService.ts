@@ -18,9 +18,9 @@ export class BuildService {
   }
 
   /** Caminho principal: JSON do personagem vindo da API oficial (GET /character/poe2/<nome>). */
-  async importCharacterJson(json: string, characterName: string): Promise<{ summary: BuildSummary; source: BuildSource }> {
+  async importCharacterJson(json: string, characterName: string, kind: 'api-ggg' | 'perfil-publico' = 'api-ggg'): Promise<{ summary: BuildSummary; source: BuildSource }> {
     const summary = await this.engine.request('load_character_json', { json })
-    this.source = { kind: 'api-ggg', characterName, importedAt: new Date().toISOString() }
+    this.source = { kind, characterName, importedAt: new Date().toISOString() }
     return { summary, source: this.source }
   }
 

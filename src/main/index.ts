@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, net, shell } from 'electron'
 import { initLog, log } from './log'
 import { hotKeyLabel } from '@shared/hotkeys'
 import { join } from 'node:path'
@@ -11,7 +11,8 @@ import { nodeGainRows } from '@shared/nodeGains'
 import { EngineProcess } from './engine/EngineProcess'
 import { resolveEnginePaths } from './engine/paths'
 import { EngineUpdater } from './engine/EngineUpdater'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { charactersUrl, getJson, itemsUrl, normalizeAccount, parseCharacterList, passivesUrl, toPobCharacter } from './ggg/publicProfile'
 import { BuildService } from './build/BuildService'
 import { ItemEvaluator } from './item/ItemEvaluator'
 import { Overlay } from './overlay/Overlay'
@@ -198,6 +199,29 @@ async function changeMainSkill(group: number, active: number): Promise<BuildSumm
   return value
 }
 
+/** Depois de qualquer importação: penalidade escolhida, janela de análise zerada, skills no overlay. */
+async function afterImport(r: ImportResult): Promise<ImportResult> {
+  buildLoaded = true
+  // A penalidade escolhida no app vale para toda build importada.
+  const pen = settings.get().resistPenalty
+  if (pen !== null && builds) r = { ...r, summary: await builds.setResistPenalty(pen) }
+  overlay.clearPanel()
+  lastSeal = undefined
+  await refreshOverlaySkills()
+  return r
+}
+
+/** Guarda a resposta crua do site no registro, para conferir o formato se algo não bater (fica só no PC). */
+function saveRaw(name: string, body: unknown): void {
+  try {
+    const dir = join(app.getPath('userData'), 'logs')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, `perfil-${name}.json`), JSON.stringify(body, null, 1))
+  } catch { /* sem disco: segue */ }
+}
+
+const profileUA = () => `poe2-app/${app.getVersion()} (importa o próprio personagem do perfil público)`
+
 async function startOverlay(): Promise<void> {
   const win = overlay.create(process.env['ELECTRON_RENDERER_URL'], join(__dirname, '../renderer'))
   overlay.setPanelRect(settings.get().panelRect)
@@ -269,7 +293,9 @@ if (firstInstance) app.whenReady().then(() => {
   })
   ipcMain.handle('settings:set', (_e, s: AppSettings) => {
     // posição/tamanho da janela de análise só muda pelo modo de ajuste no jogo
-    const saved = settings.set({ ...s, panelRect: settings.get().panelRect })
+    // conta/personagem só mudam pela busca no perfil público (a tela pode ter uma cópia velha)
+    const cur = settings.get()
+    const saved = settings.set({ ...s, panelRect: cur.panelRect, gggAccount: cur.gggAccount, gggCharacter: cur.gggCharacter })
     keyGate?.setCombos(combosFor(saved.copyKeys))
     panelGate?.setCombos(panelCombos(saved.panelKey))
     clearGate?.setCombos(panelCombos(saved.clearKey))
@@ -324,19 +350,41 @@ if (firstInstance) app.whenReady().then(() => {
     if (!builds) return { ok: false, error: engineStatus.message ?? 'motor não está pronto' }
     if (typeof code !== 'string') return { ok: false, error: 'código inválido' }
     try {
-      let r = await builds.importPobCode(code)
-      buildLoaded = true
-      log('build importada')
-      // A penalidade escolhida no app vale para toda build importada.
-      const pen = settings.get().resistPenalty
-      if (pen !== null) r = { ...r, summary: await builds.setResistPenalty(pen) }
-      overlay.clearPanel()
-      lastSeal = undefined
-      await refreshOverlaySkills()
-      return { ok: true, value: r }
+      const r = await builds.importPobCode(code)
+      log('build importada (código do PoB)')
+      return { ok: true, value: await afterImport(r) }
     } catch (err) {
       return { ok: false, error: (err as Error).message }
     }
+  })
+  ipcMain.handle('profile:characters', async (_e, account: unknown) => {
+    const acc = typeof account === 'string' ? normalizeAccount(account) : undefined
+    if (!acc) return { ok: false, error: 'escreva a conta como aparece no site, com o #número (ex.: Nome#1234)' }
+    settings.set({ ...settings.get(), gggAccount: acc })
+    try {
+      const body = await getJson(net.fetch, charactersUrl(acc), profileUA())
+      saveRaw('personagens', body)
+      const list = parseCharacterList(body)
+      log(`perfil público: ${list.length} personagens`)
+      return { ok: true, value: list }
+    } catch (err) { log(`ERRO perfil público (lista): ${(err as Error).message}`); return { ok: false, error: (err as Error).message } }
+  })
+  ipcMain.handle('profile:import', async (_e, account: unknown, character: unknown): Promise<Result<ImportResult>> => {
+    if (!builds) return { ok: false, error: engineStatus.message ?? 'motor não está pronto' }
+    const acc = typeof account === 'string' ? normalizeAccount(account) : undefined
+    if (!acc || typeof character !== 'string' || !character.trim()) return { ok: false, error: 'escolha a conta e o personagem' }
+    settings.set({ ...settings.get(), gggAccount: acc, gggCharacter: character })
+    try {
+      const items = await getJson(net.fetch, itemsUrl(acc, character), profileUA())
+      saveRaw('itens', items)
+      const passives = await getJson(net.fetch, passivesUrl(acc, character), profileUA())
+      saveRaw('arvore', passives)
+      const conv = toPobCharacter(items, passives)
+      if (conv.missing.length) log(`perfil público sem: ${conv.missing.join(', ')}`)
+      const r = await builds.importCharacterJson(conv.json, character, 'perfil-publico')
+      log('build importada (perfil público)')
+      return { ok: true, value: { ...(await afterImport(r)), missing: conv.missing } }
+    } catch (err) { log(`ERRO perfil público (personagem): ${(err as Error).message}`); return { ok: false, error: (err as Error).message } }
   })
   mainWindow = createMainWindow()
   // A janela do overlay continua existindo depois que a principal fecha; sem isto o app ficava rodando escondido.
