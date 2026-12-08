@@ -8,7 +8,7 @@ export default defineConfig({
     // Qual build é este: número da execução da CI e commit (fora da CI: "local").
     define: {
       __APP_COMMIT__: JSON.stringify((process.env.GITHUB_SHA ?? 'local').slice(0, 7)),
-      __APP_BUILD__: JSON.stringify(process.env.GITHUB_RUN_NUMBER ?? 'local')
+      __APP_BUILD__: JSON.stringify(process.env.GITHUB_RUN_NUMBER ?? "local")
     }
   },
   preload: {
