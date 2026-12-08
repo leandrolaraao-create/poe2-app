@@ -1,0 +1,26 @@
+Classe do Item: Cetros
+Raridade: Raro
+PerdiçãoDemônio
+Cetro do Presságio
+--------
+Espírito: 118 (augmented)
+--------
+Requer: Nível 44, 12 For, 25 Int
+--------
+Nível do Item: 50
+--------
+Concede Habilidade: Nível 8 Malícia (Nível máx. 12)
+--------
+{ Modificador de Prefixo "Frígido"(Nível: 6) — Dano, Elemental, Frio, Ataque }
+Aliados em sua presença causam de 6(7-8) a 13(12-14) de dano de ataque de frio adicionado
+{ Modificador de Prefixo "Berilo"(Nível: 11) — Mana }
++10(10-14) de mana máximo
+{ Modificador de Prefixo "do Conselheiro"(Nível: 6) }
+Espírito aumentado em 18(15-18)%
++23(21-24) de mana máximo
+{ Modificador de Sufixo "do Supervisor"(Nível: 2) — Lacaio, Gema }
++3 ao nível de todas as habilidades de lacaio
+{ Modificador de Sufixo "da Aclimatação"(Nível: 5) — Elemental, Fogo, Frio, Eletricidade, Resistência }
+Aliados em sua presença têm +7(6-8)% a todas as resistências elementais
+{ Modificador de Sufixo "da Fúria"(Nível: 4) — Dano, Crítico }
+Aliados em sua presença têm o bônus de dano crítico aumentado em 21(20-24)%

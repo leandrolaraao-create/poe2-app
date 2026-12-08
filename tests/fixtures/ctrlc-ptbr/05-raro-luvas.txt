@@ -1,0 +1,29 @@
+Classe do Item: Luvas
+Raridade: Raro
+DedosAgonia
+Luvas Intrincadas
+--------
+Qualidade: +20% (augmented)
+Escudo de Energia: 71 (augmented)
+--------
+Requer: Nível 36, 42 Int
+--------
+Encaixes: S 
+--------
+Nível do Item: 39
+--------
+Armadura, evasão e escudo de energia aumentados em 16% (rune)
+--------
+{ Modificador de Prefixo "Fulgurantes"(Nível: 6) — Escudo de Energia }
++21(18-24) de escudo de energia máximo
+{ Modificador de Prefixo "do Monge"(Nível: 6) — Vida, Escudo de Energia }
+Escudo de energia aumentado em 8(6-13)%
++10(7-10) de vida máxima
+{ Modificador de Prefixo "Congelantes"(Nível: 5) — Dano, Elemental, Frio, Ataque }
+Adiciona de 9(9-10) a 12(15-17) de dano de frio aos ataques
+{ Modificador de Sufixo "da Regeneração"(Nível: 2) — Vida, Ataque }
+Ganha 4 de vida por inimigo atingido com ataques
+{ Modificador de Sufixo "do Dragonete"(Nível: 6) — Elemental, Fogo, Resistência }
++17(16-20)% à resistência a dano de fogo
+{ Modificador de Sufixo "da Nuvem"(Nível: 8) — Elemental, Eletricidade, Resistência }
++6(6-10)% à resistência a dano elétrico

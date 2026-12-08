@@ -1,0 +1,33 @@
+Classe do Item: Maças de Uma Mão
+Raridade: Único
+Abissotimbral
+Clava Cravada
+--------
+Qualidade: +20% (augmented)
+Dano Físico: 36-59 (augmented)
+Dano Elétrico: 2-37 (lightning)
+Chance de Golpe Crítico: 5.00%
+Ataques por Segundo: 1.77 (augmented)
+--------
+Requer: Nível 16, 31 For
+--------
+Encaixes: S 
+--------
+Nível do Item: 83
+--------
+{ Melhoria de Corrupção — Dano, Elemental, Eletricidade, Ataque }
+Adiciona de 2(1-2) a 37(29-43) de dano elétrico
+--------
+{ Modificador Único — Dano, Físico, Ataque }
+Adiciona de 15(13-15) a 25(22-25) de dano físico
+{ Modificador Único — Ataque, Velocidade }
+Velocidade de ataque aumentada em 22(20-30)%
+{ Modificador Único — Lacaio, Gema }
++3(1-2) ao nível de todas as habilidades de lacaio
+{ Modificador Único — Ataque, Velocidade }
+Aumentos e reduções de velocidade de ataque dos lacaios também afetam você — Valor não escalável
+--------
+A lealdade ezomyta não era dada a líderes distantes.
+Ela era conquistada por companheiros de batalha.
+--------
+Corrompido

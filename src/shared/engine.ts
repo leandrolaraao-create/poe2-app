@@ -56,17 +56,24 @@ export interface EquippedSlot {
   raw?: string
 }
 
+/** Quem exige o maior requisito de cada atributo, segundo o PoB. */
+export type ReqSources = Partial<Record<'Str' | 'Dex' | 'Int', { source: string; name?: string; slot?: string }>>
+
 export interface SlotComparison {
   slot: string
   current?: ItemInfo
   after: Stats
+  reqSourcesAfter?: ReqSources
   mainSkillAfter?: MainSkill
 }
 
 export interface CompareResult {
   item: ItemInfo
   before: Stats
+  reqSourcesBefore?: ReqSources
   mainSkillBefore?: MainSkill
+  /** nível do personagem na build */
+  level?: number
   slots: SlotComparison[]
 }
 

@@ -106,6 +106,21 @@ local function runCalc(override)
 	return env
 end
 
+-- Quem exige o maior requisito de cada atributo (o PoB guarda em output.Req<Attr>Item).
+local function reqSources(output)
+	local t = {}
+	for _, attr in ipairs({ "Str", "Dex", "Int" }) do
+		local src = output["Req" .. attr .. "Item"]
+		if type(src) == "table" then
+			local name
+			if src.source == "Item" and src.sourceItem then name = src.sourceItem.name
+			elseif src.source == "Gem" and src.sourceGem then name = src.sourceGem.nameSpec end
+			t[attr] = { source = src.source, name = name, slot = src.sourceSlot }
+		end
+	end
+	return t
+end
+
 local function mainSkillInfo(env)
 	local ms = env.player.mainSkill
 	if not ms then return nil end
@@ -254,7 +269,7 @@ function commands.compare(p)
 	if not item.base then error("o PoB não reconheceu a base do item") end
 	item:NormaliseQuality()
 	local baseEnv = runCalc()
-	local res = { item = itemInfo(item), before = pickStats(baseEnv.player.output), mainSkillBefore = mainSkillInfo(baseEnv), slots = {} }
+	local res = { item = itemInfo(item), before = pickStats(baseEnv.player.output), reqSourcesBefore = reqSources(baseEnv.player.output), mainSkillBefore = mainSkillInfo(baseEnv), level = build.characterLevel, slots = {} }
 	for _, slot in ipairs(equipmentSlots()) do
 		local name = slot.slotName
 		if (not p.slots or p.slots[name]) and build.itemsTab:IsItemValidForSlot(item, name) then
@@ -264,6 +279,7 @@ function commands.compare(p)
 				slot = name,
 				current = cur and itemInfo(cur) or nil,
 				after = pickStats(env.player.output),
+				reqSourcesAfter = reqSources(env.player.output),
 				mainSkillAfter = mainSkillInfo(env),
 			}
 		end

@@ -1,0 +1,24 @@
+Classe do Item: Anéis
+Raridade: Raro
+UnhaEspírito
+Anel da Fenda
+--------
+Requer: Nível 50
+--------
+Nível do Item: 78
+--------
+{ Modificador Implícito }
+Qualidade máxima é de 50(40)%
+--------
+{ Modificador de Prefixo "do Acumulador"(Nível: 1) — Queda }
+Raridade de itens encontrados aumentada em 21(16-19)%
+{ Modificador de Prefixo "Cobalto"(Nível: 11) — Mana }
++16(15-24) de mana máximo
+{ Modificador de Prefixo "Enevoado"(Nível: 3) — Dano, Elemental, Frio }
+Dano de frio aumentado em 21(18-22)%
+{ Modificador de Sufixo "do Gorila"(Nível: 4) — Atributo }
++23(21-24) à Força
+{ Modificador de Sufixo "do Temporal"(Nível: 5) — Elemental, Eletricidade, Resistência }
++22(21-25)% à resistência a dano elétrico
+{ Modificador de Sufixo "da Escavação" — Queda }
+Raridade de itens encontrados aumentada em 25(19-21)%

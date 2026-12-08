@@ -1,0 +1,26 @@
+Classe do Item: Cintos
+Raridade: Raro
+CorreiaTurbilhão
+Cinto de Placas
+--------
+Espaços de Patuás: 1
+--------
+Requer: Nível 48
+--------
+Nível do Item: 81
+--------
+{ Modificador Implícito — Armadura }
++138(140-180) de armadura
+--------
+{ Modificador de Prefixo "Calíbeo"(Nível: 1) — Mana }
++106(105-124) de mana máximo
+{ Modificador de Prefixo "do Atleta"(Nível: 2) — Vida }
++143(120-149) de vida máxima
+{ Modificador de Prefixo "Afetado"(Nível: 6) — Mana }
+Recuperação de mana de frasco aumentada em 9(5-10)%
+{ Modificador de Sufixo "do Despejo"(Nível: 4) — Caos, Resistência }
++14(12-15)% à resistência a dano de caos
+{ Modificador de Sufixo "do Filhote"(Nível: 8) — Elemental, Fogo, Resistência }
++9(6-10)% à resistência a dano de fogo
+{ Modificador de Sufixo "da Pele de Granito"(Nível: 5) }
++121(98-124) à resistência-limite a atordoamento
