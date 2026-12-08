@@ -65,6 +65,8 @@ export interface SlotEvaluation {
   changes: string[]
   /** DPS da skill principal (primeira) e das skills acompanhadas */
   skills: SkillDps[]
+  /** mods do item que não mudam nenhum número mostrado, ou que ficam fora das contas, com o motivo */
+  others?: string[]
 }
 
 export interface SkillDps extends Delta {
@@ -105,6 +107,14 @@ function resistDelta(el: Element, before: Stats, after: Stats): ResistDelta {
 
 /** ESCOLHA DO APP: diferenças menores que isso contam como "igual" (ruído de arredondamento). */
 const EPS = 1e-6
+
+/** números que o app mostra (para saber se um mod do item mexe em algum) */
+export const SHOWN_STATS: StatKey[] = ['CombinedDPS', 'Life', 'EnergyShield', 'FireResist', 'ColdResist', 'LightningResist', 'ChaosResist']
+
+/** true se nenhum número mostrado muda entre a e b */
+export function sameShown(a: Stats, b: Stats): boolean {
+  return [...SHOWN_STATS, ...EXTRA_STATS.map((x) => x.key)].every((k) => (a[k] === undefined && b[k] === undefined) || (typeof a[k] === 'number' && typeof b[k] === 'number' && Math.abs(a[k]! - b[k]!) <= EPS))
+}
 
 function findBreaks(r: CompareResult, s: SlotComparison): Breakage[] {
   const out: Breakage[] = []
@@ -283,7 +293,7 @@ export const EXTRA_STATS: { key: StatKey; label: string; lowerIsBetter?: boolean
   { key: 'TotalEHP', label: 'EHP' },
   { key: 'MinMaximumHitTaken', label: 'maior golpe aguentado' },
   { key: 'SpiritUnreserved', label: 'spirit livre' },
-  { key: 'Mana', label: 'mana' },
+  { key: 'Mana', label: 'mana máxima' },
   { key: 'Armour', label: 'armadura' },
   { key: 'Evasion', label: 'evasão' },
   { key: 'Speed', label: 'velocidade', unit: '/s' },

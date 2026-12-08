@@ -67,4 +67,11 @@ describe('Ctrl+C em português (amostras reais, modo avançado)', () => {
     const t = 'Classe do Item: Peitorais\nRaridade: Normal\nCouraça Enferrujada\n--------\nArmadura: 35\n--------\nRequer: Nível 5\n--------\nNível do Item: 10\n'
     expect(parseCtrlC(t, dict)).toMatchObject({ rarity: 'NORMAL', name: undefined, basePt: 'Couraça Enferrujada', itemLevel: 10 })
   })
+
+  it('skill concedida pelo item vira "Grants Skill" para o PoB', () => {
+    const it = parseCtrlC(sample('03-raro-cetro.txt'), dict)
+    expect(it.lines.find((l) => l.pt.startsWith('Concede'))).toMatchObject({ en: 'Grants Skill: Level 8 Malice', status: 'traduzida', kind: 'implicit' })
+    const t = 'Classe do Item: Cajados\nRaridade: Mágico\nCajado Cinzento Selante da Absorção\n--------\nConcede Habilidade: Disparo Flamejante nível 2\n--------\nNível do Item: 10\n'
+    expect(parseCtrlC(t, dict).lines[0]).toMatchObject({ en: 'Grants Skill: Level 2 Firebolt' })
+  })
 })

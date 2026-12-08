@@ -43,7 +43,14 @@ function compile(ptText: string): RegExp {
 
 export class ModDictionary {
   private byKey = new Map<string, Template[]>()
+  /** skills concedidas por item: nome pt -> nome en (do par "Concede Habilidade: X nível #" / "Grants Skill: Level # Y") */
+  private grantedSkills = new Map<string, string>()
   readonly size: number
+
+  /** "Disparo Flamejante" -> "Firebolt" (lista oficial do trade); sem par = undefined */
+  grantedSkill(ptName: string): string | undefined {
+    return this.grantedSkills.get(ptName.trim().toLowerCase())
+  }
 
   constructor(pt: TradeStatsFile, en: TradeStatsFile) {
     const enIndex = new Map<string, string[]>()
@@ -66,6 +73,9 @@ export class ModDictionary {
         seen.set(k, ord + 1)
         const enText = enIndex.get(k)?.[ord]
         if (!enText) continue
+        const gp = /^Concede Habilidade: (.+) nível #$/.exec(e.text)
+        const ge = /^Grants Skill: Level # (.+)$/.exec(enText)
+        if (gp && ge) this.grantedSkills.set(gp[1]!.toLowerCase(), ge[1]!)
         const ptClean = stripLocal(e.text)
         const enClean = stripLocal(enText)
         for (const [ptLine, enLine] of zipLines(ptClean, enClean)) {

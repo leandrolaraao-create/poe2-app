@@ -218,19 +218,29 @@ function stop(): void {
                 <span class="spct">{{ skillDelta(k) }}</span>
               </div>
             </div>
-            <div v-if="bandsOf(row.item.changes).length" class="bands">
-              <div class="bandhead"><span></span><span class="g">▲ Ganha</span><span class="p">▼ Perde</span></div>
-              <div v-for="cg in bandsOf(row.item.changes)" :key="cg.group" class="band" :class="cg.group">
-                <span class="cglabel" :title="cg.label"><svg viewBox="0 0 24 24"><path :d="GROUP_ICON[cg.group]" /></svg>{{ cg.label }}</span>
-                <span class="col">
-                  <span v-for="(l, li) in cg.gains" :key="li" class="stat" :class="lineTone(l)"><svg viewBox="0 0 24 24"><path :d="lineIcon(l)" /></svg>{{ l }}</span>
-                </span>
-                <span class="col">
-                  <span v-for="(l, li) in cg.losses" :key="li" class="stat" :class="lineTone(l)"><svg viewBox="0 0 24 24"><path :d="lineIcon(l)" /></svg>{{ l.replace(/^⚠\s*/, '') }}</span>
-                </span>
+            <template v-for="bs in [bandsOf(row.item.changes)]" :key="'b'">
+              <div v-if="bs.length" class="bands" :class="{ one: !bs.some((x) => x.gains.length) || !bs.some((x) => x.losses.length) }">
+                <div class="bandhead">
+                  <span class="cathead">categoria</span>
+                  <span v-if="bs.some((x) => x.gains.length)" class="g">▲ Ganha</span>
+                  <span v-if="bs.some((x) => x.losses.length)" class="p">▼ Perde</span>
+                </div>
+                <div v-for="cg in bs" :key="cg.group" class="band" :class="cg.group">
+                  <span class="cglabel" :title="cg.label"><svg viewBox="0 0 24 24"><path :d="GROUP_ICON[cg.group]" /></svg>{{ cg.label }}</span>
+                  <span v-if="bs.some((x) => x.gains.length)" class="col">
+                    <span v-for="(l, li) in cg.gains" :key="li" class="stat" :class="lineTone(l)"><svg viewBox="0 0 24 24"><path :d="lineIcon(l)" /></svg>{{ l }}</span>
+                  </span>
+                  <span v-if="bs.some((x) => x.losses.length)" class="col loss">
+                    <span v-for="(l, li) in cg.losses" :key="li" class="stat" :class="lineTone(l)"><svg viewBox="0 0 24 24"><path :d="lineIcon(l)" /></svg>{{ l.replace(/^⚠\s*/, '') }}</span>
+                  </span>
+                </div>
               </div>
+            </template>
+            <div v-if="row.item.others.length" class="others">
+              <div class="othead">Outros efeitos (fora das contas)</div>
+              <div v-for="(o, oi) in row.item.others" :key="oi" class="other"><span class="mod">{{ o.split(' · ')[0] }}</span><span class="why">{{ o.split(' · ').slice(1).join(' · ') }}</span></div>
             </div>
-            <div v-if="bandsOf(row.item.changes).length === 0" class="stats"><span class="stat">sem mudança</span></div>
+            <div v-if="bandsOf(row.item.changes).length === 0 && !row.item.others.length" class="stats"><span class="stat">sem mudança</span></div>
           </div>
           <div v-else class="entry unchanged" :title="row.names.join(', ')">
             <div class="top">
@@ -354,14 +364,21 @@ function stop(): void {
 .panel .skill.ganho .spct { color: var(--ganho); }
 .panel .skill.perda .spct { color: var(--perda); }
 .panel .skill .sname::before { content: '⚡'; color: var(--ouro); font-size: 10px; margin-right: 2px; }
+.panel .others { margin-top: 4px; padding-top: 3px; border-top: 1px dashed rgba(74, 59, 42, 0.8); }
+.panel .othead { font-size: 9.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--cinza); margin-bottom: 1px; }
+.panel .other { font-size: 11.5px; line-height: 1.35; }
+.panel .other .mod { color: #cfc5b2; }
+.panel .other .why { color: var(--sem-dado); margin-left: 6px; font-size: 10.5px; }
 .panel .bands { margin-top: 4px; display: grid; grid-template-columns: 80px 1fr 1fr; column-gap: 6px; }
 .panel .bandhead, .panel .band { display: contents; }
 .panel .bandhead span { font-size: 9.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; padding-bottom: 2px; }
-.panel .bandhead .g { color: var(--ganho); } .panel .bandhead .p { color: var(--perda); }
+.panel .bandhead .g { color: var(--ganho); }
+.panel .bandhead .cathead { color: var(--cinza); font-weight: 600; opacity: 0.7; } .panel .bandhead .p { color: var(--perda); }
 .panel .band > span { padding: 3px 0; border-top: 1px solid rgba(74, 59, 42, 0.6); }
 .panel .band .col { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.panel .band .col:nth-child(3) { padding-left: 6px; border-left: 1px solid rgba(74, 59, 42, 0.6); }
-.panel .cglabel { display: inline-flex; align-items: flex-start; gap: 4px; font-size: 10px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--cinza); white-space: nowrap; }
+.panel .bands:not(.one) .band .col.loss { padding-left: 6px; border-left: 1px solid rgba(74, 59, 42, 0.6); }
+.panel .bands.one { grid-template-columns: 80px 1fr; }
+.panel .cglabel { align-self: start; justify-self: start; display: inline-flex; align-items: center; gap: 4px; margin: 3px 0; padding: 1px 6px 1px 4px !important; border: 0 !important; border-radius: 3px; background: rgba(201, 164, 92, 0.12); font-size: 9.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ouro-claro); white-space: nowrap; }
 .panel .cglabel svg { width: 11px; height: 11px; color: var(--ouro); margin-top: 1px; }
 .panel .stat { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--pergaminho); }
 .panel .stat svg { width: 12px; height: 12px; color: var(--cinza); }

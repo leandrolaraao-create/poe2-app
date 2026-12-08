@@ -109,4 +109,16 @@ describe.skipIf(!hasTestEngine())('13 itens reais no motor do PoB', () => {
     const r = await engine.request('compare', { raw: toPobRaw(p).raw })
     expect(r.item.unsupportedLines).toContain('Removes 15% of Life Recovered from Mana when used')
   })
+
+  it('nada do item some: mod que não mexe em número mostrado vai para "outros efeitos" (cetro com Malícia e mods de aliados)', async () => {
+    const { ItemEvaluator } = await import('../src/main/item/ItemEvaluator')
+    const ev = new ItemEvaluator(engine, resolve(__dirname, '../data/trade2'))
+    const out = await ev.evaluateText(readFileSync(resolve(dir, '03-raro-cetro.txt'), 'utf8'))
+    expect(out.ok).toBe(true)
+    const others = out.evaluation!.slots[0]!.others!
+    expect(others).toContain('Concede Habilidade: Nível 8 Malícia · skill do item: DPS dela ainda sem dado')
+    expect(others.some((o) => o.startsWith('Aliados em sua presença') && o.endsWith('não muda nenhum número mostrado'))).toBe(true)
+    // mana máxima muda número mostrado: não vai para outros efeitos
+    expect(others.some((o) => o.includes('de mana máximo'))).toBe(false)
+  })
 })

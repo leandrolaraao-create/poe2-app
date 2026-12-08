@@ -35,6 +35,8 @@ export interface RankedItem {
   changes: string[]
   /** DPS da principal e das skills acompanhadas (fica logo abaixo do nome) */
   skills: SkillDps[]
+  /** outros efeitos do item, fora das contas mostradas (com o motivo) */
+  others: string[]
   /** o que falta para usar, curto ("Nv 34 (faltam 3) · +31 Int") */
   useNote?: string
 }
@@ -99,7 +101,7 @@ export function rankBySlot(items: RankInput[]): SlotGroup[] {
           return {
             rank, key: item.key, name: item.name, at: item.at, verdict: ev.verdict, breaks: ev.breaks.length, seal: ev.seal,
             dpsBefore: ev.dps.before, dpsAfter: ev.dps.after, unchanged: ev.seal.length === 1 && ev.seal[0] === UNCHANGED,
-            sub, useNote: useNote(ev.usability) || undefined, extras: (ev.extras ?? []).map(formatExtra), changes: ev.changes ?? ev.seal, skills: ev.skills ?? []
+            sub, useNote: useNote(ev.usability) || undefined, extras: (ev.extras ?? []).map(formatExtra), changes: ev.changes ?? ev.seal, skills: ev.skills ?? [], others: ev.others ?? []
           }
         })
     }))

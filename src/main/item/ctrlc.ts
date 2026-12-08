@@ -144,6 +144,7 @@ export function parseCtrlC(text: string, dict: ModDictionary, bases?: BaseResolv
       // Propriedades: só os rótulos vistos nas amostras.
       else if (parseProp(item, l)) continue
       else if (/\s\(rune\)$/.test(l)) addLine(item, dict, cleanModLine(l.replace(/\s\(rune\)$/, '')), 'rune')
+      else if (l.startsWith('Concede Habilidade: ')) addGrantedSkill(item, dict, l)
     }
   }
   return item
@@ -170,6 +171,18 @@ function parseProp(item: ParsedItem, l: string): boolean {
     return true
   }
   return false
+}
+
+/**
+ * "Concede Habilidade: Nível 8 Malícia (Nível máx. 12)" (Ctrl+C, amostra 03) ou "Concede Habilidade: Disparo Flamejante nível 2"
+ * -> "Grants Skill: Level 8 Malice". Nome sem par na lista oficial = sem tradução (fica fora das contas e aparece em outros efeitos).
+ */
+function addGrantedSkill(item: ParsedItem, dict: ModDictionary, l: string): void {
+  const pt = l.replace(/\s*\(Nível máx\.[^)]*\)\s*$/, '').trim()
+  const m = /^Concede Habilidade: (?:Nível (\d+) (.+)|(.+) nível (\d+))$/.exec(pt)
+  const level = m?.[1] ?? m?.[4]
+  const en = m ? dict.grantedSkill((m[2] ?? m[3])!) : undefined
+  item.lines.push(en && level ? { pt, en: `Grants Skill: Level ${level} ${en}`, status: 'traduzida', kind: 'implicit' } : { pt, status: 'sem-traducao', kind: 'implicit' })
 }
 
 function addLine(item: ParsedItem, dict: ModDictionary, pt: string, kind: ParsedLine['kind']): void {
