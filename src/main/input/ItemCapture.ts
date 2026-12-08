@@ -20,20 +20,27 @@ export interface CaptureOptions {
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
+export interface Captured {
+  text: string
+  /** false = a área de transferência não mudou: pode ser o mesmo item copiado de novo,
+   *  ou a tecla apertada sem o mouse num item (o jogo não copia nada). Não dá para saber qual. */
+  fresh: boolean
+}
+
 /**
  * `before` = conteúdo da área de transferência no instante do aperto.
  * Devolve o texto do item, ou undefined se não veio item.
- * Se o texto não mudou (o mesmo item copiado de novo) e é um item, ele também vale: o usuário apertou a tecla.
  */
-export async function captureItem(clip: ClipboardLike, before: string, opts: CaptureOptions = {}): Promise<string | undefined> {
+export async function captureItem(clip: ClipboardLike, before: string, opts: CaptureOptions = {}): Promise<Captured | undefined> {
   const timeout = opts.timeoutMs ?? 400
   const poll = opts.pollMs ?? 20
   const sleep = opts.sleep ?? defaultSleep
   for (let t = 0; t < timeout; t += poll) {
     await sleep(poll)
     const now = await clip.readText()
-    if (now !== before) return looksLikeItem(now) ? now : undefined
+    if (now !== before) return looksLikeItem(now) ? { text: now, fresh: true } : undefined
   }
   const last = await clip.readText()
-  return looksLikeItem(last) ? last : undefined
+  if (last !== before) return looksLikeItem(last) ? { text: last, fresh: true } : undefined
+  return looksLikeItem(last) ? { text: last, fresh: false } : undefined
 }

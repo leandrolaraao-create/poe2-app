@@ -18,7 +18,7 @@ export const DEFAULT_COMBOS: Combo[] = combosFor({ ctrlC: true, ctrlAltC: true }
 export interface GameInputDeps {
   /** a janela do jogo está em foco? (vem do electron-overlay-window) */
   gameHasFocus(): boolean
-  onItemText(text: string): void
+  onItemText(text: string, fresh: boolean): void
 }
 
 export async function startGameInput(deps: GameInputDeps, combos: Combo[] = DEFAULT_COMBOS): Promise<{ stop(): void; gate: KeyGate }> {
@@ -32,7 +32,7 @@ export async function startGameInput(deps: GameInputDeps, combos: Combo[] = DEFA
     busy = true
     void Promise.resolve(clipboard.readText())
       .then((before) => captureItem(clipboard, before))
-      .then((text) => { if (text) deps.onItemText(text) })
+      .then((c) => { if (c) deps.onItemText(c.text, c.fresh) })
       .finally(() => { busy = false })
   })
   uIOhook.on('keyup', (e) => gate.up(e))

@@ -34,15 +34,15 @@ describe('leitura da área de transferência', () => {
     const seq = ['antigo', 'antigo', 'Classe do Item: Anéis\n...']
     let i = 0
     const clip = { readText: () => seq[Math.min(i++, seq.length - 1)]! }
-    expect(await captureItem(clip, 'antigo', { sleep: noSleep })).toMatch(/^Classe do Item/)
+    expect(await captureItem(clip, 'antigo', { sleep: noSleep })).toEqual({ text: seq[2], fresh: true })
   })
   it('texto que não é item é ignorado', async () => {
     const clip = { readText: () => 'uma senha qualquer' }
     expect(await captureItem(clip, 'antigo', { sleep: noSleep })).toBeUndefined()
   })
-  it('o mesmo item copiado de novo também vale', async () => {
+  it('área de transferência sem mudança volta marcada como não nova', async () => {
     const t = 'Classe do Item: Luvas\n...'
-    expect(await captureItem({ readText: () => t }, t, { sleep: noSleep, timeoutMs: 40 })).toBe(t)
+    expect(await captureItem({ readText: () => t }, t, { sleep: noSleep, timeoutMs: 40 })).toEqual({ text: t, fresh: false })
   })
 })
 
@@ -58,5 +58,22 @@ describe('configurações', () => {
   it('teclas de copiar escolhidas viram os atalhos escutados', () => {
     expect(combosFor({ ctrlC: false, ctrlAltC: true })).toEqual([{ keycode: 46, ctrl: true, alt: true, shift: false }])
     expect(combosFor({ ctrlC: false, ctrlAltC: false })).toEqual([])
+  })
+})
+
+import { electronMemory } from '../src/main/engine/diagnostics'
+describe('memória do Electron', () => {
+  it('soma por tipo e usa a privada quando todos têm', () => {
+    const r = electronMemory([
+      { type: 'Browser', memory: { workingSetSize: 200 * 1024, privateBytes: 80 * 1024 } },
+      { type: 'Tab', memory: { workingSetSize: 300 * 1024, privateBytes: 120 * 1024 } },
+      { type: 'Tab', memory: { workingSetSize: 100 * 1024, privateBytes: 30 * 1024 } }
+    ])
+    expect(r).toEqual({ workingSetMB: 600, privateMB: 230, byType: { Browser: 80, Tab: 150 } })
+  })
+  it('sem privada (Linux): fica sem dado e o detalhe usa o conjunto de trabalho', () => {
+    const r = electronMemory([{ type: 'GPU', memory: { workingSetSize: 50 * 1024 } }])
+    expect(r.privateMB).toBeUndefined()
+    expect(r.byType).toEqual({ GPU: 50 })
   })
 })

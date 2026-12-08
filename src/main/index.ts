@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
-import type { AppSettings, Diagnostics, EngineStatus, EvaluationRecord, ImportResult, Result } from '@shared/ipc'
-import { processMemoryMB } from './engine/diagnostics'
+import type { AppSettings, Diagnostics, EngineStatus, EvaluationRecord, ImportResult, Result, SealPayload } from '@shared/ipc'
+import { electronMemory, processMemoryMB, processPrivateMB } from './engine/diagnostics'
 import type { GameWindowState } from './overlay/attach'
 import { sealContent } from '@shared/sealFormat'
 import { EngineProcess } from './engine/EngineProcess'
@@ -93,6 +93,25 @@ async function startEngine(): Promise<void> {
   }
 }
 
+// Último selo mostrado. Se a tecla vem sem texto novo na área de transferência, o app não sabe se é o
+// mesmo item de novo ou a tecla fora de um item: repete o selo avisando, sem criar outra avaliação.
+type SealContent = Omit<SealPayload, 'x' | 'y'>
+let lastSeal: { text: string; seal: SealContent } | undefined
+const SAME_TEXT_LINE = 'mesmo texto da cópia anterior'
+
+function showAndRemember(text: string, seal: SealContent): void {
+  lastSeal = { text, seal }
+  overlay.showSeal(seal)
+}
+
+function onGameCopy(text: string, fresh: boolean): void {
+  if (!fresh && lastSeal && lastSeal.text === text) {
+    overlay.showSeal({ ...lastSeal.seal, lines: [...lastSeal.seal.lines, SAME_TEXT_LINE], ttlMs: sealTtl() })
+    return
+  }
+  void onItemText(text)
+}
+
 async function onItemText(text: string): Promise<EvaluationRecord | undefined> {
   if (!evaluator) return
   if (!buildLoaded) {
@@ -108,12 +127,12 @@ async function onItemText(text: string): Promise<EvaluationRecord | undefined> {
   }
   mainWindow?.webContents.send('evaluation', record)
   if (!out.ok || !out.evaluation) {
-    overlay.showSeal({ verdict: 'erro', lines: [out.error ?? 'não deu para avaliar'], ttlMs: sealTtl() })
+    showAndRemember(text, { verdict: 'erro', lines: [out.error ?? 'não deu para avaliar'], ttlMs: sealTtl() })
     return record
   }
   const c = sealContent(out.evaluation, out.skippedLines.length + out.pobUnsupported.length)
   if (out.mismatches.length > 0) c.lines.push('⚠ o PoB e o jogo discordam neste item: veja o painel')
-  overlay.showSeal({ verdict: c.verdict, title: c.title, lines: c.lines, ttlMs: sealTtl() })
+  showAndRemember(text, { verdict: c.verdict, title: c.title, lines: c.lines, ttlMs: sealTtl() })
   return record
 }
 
@@ -122,7 +141,7 @@ async function startOverlay(): Promise<void> {
   try {
     let gate: { reset(): void } | undefined
     const game = await attachToGame(win, (b) => overlay.setGameBounds(b), () => gate?.reset(), settings.get().gameWindowTitle)
-    const input = await startGameInput({ gameHasFocus: () => game.hasFocus(), onItemText: (t) => void onItemText(t) }, combosFor(settings.get().copyKeys))
+    const input = await startGameInput({ gameHasFocus: () => game.hasFocus(), onItemText: onGameCopy }, combosFor(settings.get().copyKeys))
     gate = input.gate
     keyGate = input.gate
     gameState = game
@@ -137,16 +156,22 @@ app.whenReady().then(() => {
   settings = new Settings(join(app.getPath('userData'), 'config.json'))
   ipcMain.handle('engine:status', () => engineStatus)
   ipcMain.handle('settings:get', () => settings.get())
-  ipcMain.handle('diagnostics', async (): Promise<Diagnostics> => ({
+  ipcMain.handle('diagnostics', async (): Promise<Diagnostics> => {
+    const mem = electronMemory(app.getAppMetrics())
+    return {
     platform: `${process.platform} ${process.arch}`,
     engineBootMs,
     engineRamMB: await processMemoryMB(engine?.pid),
-    electronRamMB: app.getAppMetrics().reduce((a, m) => a + m.memory.workingSetSize, 0) / 1024,
+    enginePrivateMB: await processPrivateMB(engine?.pid),
+    electronRamMB: mem.workingSetMB,
+    electronPrivateMB: mem.privateMB,
+    electronByType: mem.byType,
     lastEvaluationMs,
     gameAttached: gameState?.attached() ?? false,
     gameFullscreen: gameState?.fullscreen(),
     keyboardHook: keyGate !== undefined
-  }))
+    }
+  })
   ipcMain.handle('settings:set', (_e, s: AppSettings) => {
     const saved = settings.set(s)
     keyGate?.setCombos(combosFor(saved.copyKeys))

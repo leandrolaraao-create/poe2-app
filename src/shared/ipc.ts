@@ -51,7 +51,14 @@ export interface Diagnostics {
   platform: string
   engineBootMs?: number
   engineRamMB?: number
+  /** soma do conjunto de trabalho de todos os processos do Electron (conta DLLs compartilhadas mais de uma vez) */
   electronRamMB?: number
+  /** soma da memória privada (só Windows/macOS; no Linux fica sem dado) */
+  electronPrivateMB?: number
+  /** memória privada por tipo de processo (Browser, GPU, Tab, Utility…); conjunto de trabalho quando não há privada */
+  electronByType?: Record<string, number>
+  /** memória privada do motor (só Windows) */
+  enginePrivateMB?: number
   lastEvaluationMs?: number
   gameAttached: boolean
   gameFullscreen?: boolean

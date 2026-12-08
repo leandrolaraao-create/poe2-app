@@ -17,6 +17,7 @@ const savedMsg = ref('')
 const itemText = ref('')
 const diag = ref<Diagnostics>()
 async function loadDiag(): Promise<void> { diag.value = await window.app.getDiagnostics() }
+const mb = (v: number | undefined): string => (v !== undefined ? Math.round(v) + ' MB' : 'sem dado')
 
 async function evaluatePasted(): Promise<void> {
   await window.app.evaluateText(itemText.value)
@@ -146,8 +147,11 @@ onMounted(async () => {
       <table v-if="diag" class="stats">
         <tr><th>Sistema</th><td>{{ diag.platform }}</td></tr>
         <tr><th>Motor pronto em</th><td>{{ diag.engineBootMs !== undefined ? (diag.engineBootMs / 1000).toFixed(1) + ' s' : 'sem dado' }}</td></tr>
-        <tr><th>Memória do motor</th><td>{{ diag.engineRamMB !== undefined ? Math.round(diag.engineRamMB) + ' MB' : 'sem dado' }}</td></tr>
-        <tr><th>Memória do app (Electron)</th><td>{{ diag.electronRamMB !== undefined ? Math.round(diag.electronRamMB) + ' MB' : 'sem dado' }}</td></tr>
+        <tr><th>Memória do motor (conjunto de trabalho)</th><td>{{ mb(diag.engineRamMB) }}</td></tr>
+        <tr><th>Memória do motor (privada)</th><td>{{ mb(diag.enginePrivateMB) }}</td></tr>
+        <tr><th>Memória do app (conjunto de trabalho, soma)</th><td>{{ mb(diag.electronRamMB) }}</td></tr>
+        <tr><th>Memória do app (privada, soma)</th><td>{{ mb(diag.electronPrivateMB) }}</td></tr>
+        <tr v-for="(v, k) in diag.electronByType ?? {}" :key="k"><th>· processo {{ k }}</th><td>{{ mb(v) }}</td></tr>
         <tr><th>Última avaliação</th><td>{{ diag.lastEvaluationMs !== undefined ? diag.lastEvaluationMs + ' ms' : 'sem dado' }}</td></tr>
         <tr><th>Janela do jogo encontrada</th><td>{{ diag.gameAttached ? 'sim' : 'não' }}</td></tr>
         <tr><th>Jogo em tela cheia exclusiva</th><td>{{ diag.gameFullscreen === undefined ? 'sem dado' : diag.gameFullscreen ? 'sim' : 'não' }}</td></tr>
