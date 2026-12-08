@@ -5,11 +5,13 @@ import { SLOT_PT } from '@shared/sealFormat'
 
 // Janela de análise no overlay: itens avaliados na sessão, por slot, do 1 (melhor) ao pior.
 // Só desenha. Não recebe clique nem foco (o clique passa para o jogo); a tecla mostra/esconde.
-const panel = ref<PanelPayload>({ visible: false, groups: [], errors: [] })
+const panel = ref<PanelPayload>({ visible: false, groups: [], errors: [], markers: [] })
 window.overlay.onPanel((p) => (panel.value = p))
 </script>
 
 <template>
+  <!-- Número do rank onde o mouse estava na tecla. Some no primeiro clique ou Esc (o item pode ter mudado de lugar). -->
+  <div v-for="(m, i) in panel.markers" :key="i" class="marker" :class="m.verdict" :style="{ left: m.x - 22 + 'px', top: m.y - 22 + 'px' }">{{ m.label }}</div>
   <div v-if="panel.visible" class="panel">
     <div class="head">Análises da sessão</div>
     <div v-if="panel.groups.length === 0 && panel.errors.length === 0" class="empty">Nenhum item avaliado ainda.</div>
@@ -32,6 +34,12 @@ window.overlay.onPanel((p) => (panel.value = p))
 </template>
 
 <style>
+.marker {
+  position: absolute; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; pointer-events: none; text-align: center;
+  font: 700 12px/18px system-ui, sans-serif; color: #fff; background: rgba(60, 60, 68, 0.95); border: 1px solid rgba(255, 255, 255, 0.5);
+}
+.marker.melhor { background: rgba(40, 150, 80, 0.95); }
+.marker.pior, .marker.erro { background: rgba(190, 60, 60, 0.95); }
 .panel {
   position: absolute; right: 12px; top: 12%; width: 340px; max-height: 76%; overflow: hidden; pointer-events: none;
   padding: 8px 10px; border-radius: 8px; background: rgba(24, 24, 30, 0.9); color: #fff; font: 13px system-ui, sans-serif;

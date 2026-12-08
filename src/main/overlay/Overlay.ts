@@ -1,6 +1,6 @@
 import { BrowserWindow, screen } from 'electron'
 import { join } from 'node:path'
-import type { PanelError, PanelPayload, SealPayload } from '@shared/ipc'
+import type { PanelError, PanelPayload, RankMarker, SealPayload } from '@shared/ipc'
 import { rankBySlot, type RankInput } from '@shared/ranking'
 
 /**
@@ -40,9 +40,21 @@ export class Overlay {
   static readonly MAX_ITEMS = 30
   static readonly MAX_ERRORS = 3
 
-  /** Item avaliado entra no ranking da sessão; o mesmo item de novo substitui o antigo. */
-  addRanked(item: RankInput): void {
+  /** onde o mouse estava quando cada item foi avaliado (posição na tela) */
+  private markers = new Map<string, { x: number; y: number }>()
+
+  /** Item avaliado entra no ranking da sessão; o mesmo item de novo substitui o antigo.
+   *  `at` = posição do mouse na tecla: ali aparece o número do rank. */
+  addRanked(item: RankInput, at?: { x: number; y: number }): void {
     this.ranked = [item, ...this.ranked.filter((r) => r.key !== item.key)].slice(0, Overlay.MAX_ITEMS)
+    if (at) this.markers.set(item.key, at)
+    this.sendPanel()
+  }
+
+  /** Clique ou Esc no jogo: o item pode ter mudado de lugar, então os números somem (o ranking continua). */
+  clearMarkers(): void {
+    if (this.markers.size === 0) return
+    this.markers.clear()
     this.sendPanel()
   }
 
@@ -55,6 +67,7 @@ export class Overlay {
   clearPanel(): void {
     this.ranked = []
     this.errors = []
+    this.markers.clear()
     this.sendPanel()
   }
 
@@ -67,9 +80,20 @@ export class Overlay {
   private sendPanel(): void {
     const win = this.win
     if (!win) return
-    const payload: PanelPayload = { visible: this.panelVisible, groups: rankBySlot(this.ranked), errors: this.errors }
+    const groups = rankBySlot(this.ranked)
+    const payload: PanelPayload = { visible: this.panelVisible, groups, errors: this.errors, markers: this.rankMarkers(groups) }
     win.webContents.send('panel:update', payload)
-    if (this.panelVisible && !win.isVisible()) win.showInactive()
+    if ((this.panelVisible || payload.markers.length > 0) && !win.isVisible()) win.showInactive()
+  }
+
+  private rankMarkers(groups: ReturnType<typeof rankBySlot>): RankMarker[] {
+    const out: RankMarker[] = []
+    for (const [key, p] of this.markers) {
+      const hits = groups.flatMap((g) => g.items.filter((i) => i.key === key))
+      if (hits.length === 0) continue
+      out.push({ x: p.x - this.gameBounds.x, y: p.y - this.gameBounds.y, label: hits.map((h) => h.rank).join('/'), verdict: hits[0]!.verdict })
+    }
+    return out
   }
 
   /** Mostra o selo perto do cursor, sem tirar o foco do jogo. */

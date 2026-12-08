@@ -46,10 +46,20 @@ export interface PanelError {
   error: string
 }
 
+/** Número do rank em cima do lugar onde o mouse estava na tecla (posição relativa à janela do jogo). */
+export interface RankMarker {
+  x: number
+  y: number
+  /** "1" ou, para item que cabe em mais de um slot, "1/3" na ordem dos slots */
+  label: string
+  verdict: SealPayload['verdict']
+}
+
 export interface PanelPayload {
   visible: boolean
   groups: SlotGroup[]
   errors: PanelError[]
+  markers: RankMarker[]
 }
 
 /** Uma avaliação feita pela tecla, para o painel mostrar com todos os detalhes. */

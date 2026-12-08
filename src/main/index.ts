@@ -106,15 +106,16 @@ function showAndRemember(text: string, seal: SealContent): void {
   overlay.showSeal(seal)
 }
 
-function onGameCopy(text: string, fresh: boolean): void {
+function onGameCopy(text: string, fresh: boolean, cursor: { x: number; y: number }): void {
   if (!fresh && lastSeal && lastSeal.text === text) {
     overlay.showSeal({ ...lastSeal.seal, lines: [...lastSeal.seal.lines, SAME_TEXT_LINE], ttlMs: sealTtl() })
     return
   }
-  void onItemText(text)
+  void onItemText(text, cursor)
 }
 
-async function onItemText(text: string): Promise<EvaluationRecord | undefined> {
+/** cursor só vem da tecla no jogo; texto colado na janela do app não ganha número no overlay */
+async function onItemText(text: string, cursor?: { x: number; y: number }): Promise<EvaluationRecord | undefined> {
   if (!evaluator) return
   if (!buildLoaded) {
     overlay.showSeal({ verdict: 'erro', lines: ['importe a sua build primeiro'], ttlMs: sealTtl() })
@@ -137,7 +138,7 @@ async function onItemText(text: string): Promise<EvaluationRecord | undefined> {
   if (out.mismatches.length > 0) c.lines.push('⚠ o PoB e o jogo discordam neste item: veja o painel')
   showAndRemember(text, { verdict: c.verdict, title: c.title, lines: c.lines, ttlMs: sealTtl() })
   // Janela de análise no overlay: ranking por slot da sessão.
-  overlay.addRanked({ key: text, name: out.itemName ?? out.evaluation.item.name ?? 'item', at: record.at, slots: out.evaluation.slots })
+  overlay.addRanked({ key: text, name: out.itemName ?? out.evaluation.item.name ?? 'item', at: record.at, slots: out.evaluation.slots }, cursor)
   return record
 }
 
@@ -145,9 +146,9 @@ async function startOverlay(): Promise<void> {
   const win = overlay.create(process.env['ELECTRON_RENDERER_URL'], join(__dirname, '../renderer'))
   try {
     let gates: { reset(): void }[] = []
-    const game = await attachToGame(win, (b) => overlay.setGameBounds(b), () => gates.forEach((g) => g.reset()), settings.get().gameWindowTitle)
+    const game = await attachToGame(win, (b) => overlay.setGameBounds(b), () => { gates.forEach((g) => g.reset()); overlay.clearMarkers() }, settings.get().gameWindowTitle)
     const input = await startGameInput(
-      { gameHasFocus: () => game.hasFocus(), onItemText: onGameCopy, onPanelKey: () => overlay.togglePanel() },
+      { gameHasFocus: () => game.hasFocus(), onItemText: onGameCopy, onPanelKey: () => overlay.togglePanel(), onSceneChange: () => overlay.clearMarkers() },
       combosFor(settings.get().copyKeys),
       panelCombos(settings.get().panelKey)
     )
