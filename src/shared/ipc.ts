@@ -40,6 +40,19 @@ export interface AppSettings {
   clearKey: PanelKey
   /** penalidade de resistência usada nas contas: null = a que veio no código do PoB; senão 0, -10 … -60 */
   resistPenalty: number | null
+  /** posição e tamanho da janela de análise, em % da janela do jogo */
+  panelRect: PanelRect
+}
+
+export interface PanelRect {
+  /** canto esquerdo, % da largura do jogo */
+  x: number
+  /** topo, % da altura do jogo */
+  y: number
+  /** largura, % da largura do jogo */
+  w: number
+  /** altura máxima, % da altura do jogo */
+  h: number
 }
 
 export const RESIST_PENALTIES = [
@@ -72,6 +85,7 @@ export interface PanelPayload {
   groups: SlotGroup[]
   errors: PanelError[]
   markers: RankMarker[]
+  rect: PanelRect
 }
 
 /** Uma avaliação feita pela tecla, para o painel mostrar com todos os detalhes. */
@@ -113,6 +127,8 @@ export interface AppApi {
   importPobCode(code: string): Promise<Result<ImportResult>>
   getSkills(): Promise<Result<SkillList>>
   setMainSkill(group: number, active: number): Promise<Result<BuildSummary>>
+  /** mostra a janela de análise no lugar e tamanho dados, para ajustar (não salva) */
+  previewPanel(rect: PanelRect | null): Promise<void>
   /** null = usar a do código do PoB */
   setResistPenalty(value: number | null): Promise<Result<BuildSummary>>
   /** ganho de cada nó da árvore até maxDist pontos de distância */

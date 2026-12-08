@@ -1,6 +1,6 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
-import type { AppSettings, Diagnostics, EngineStatus, EvaluationRecord, ImportResult, Result, SealPayload } from '@shared/ipc'
+import type { AppSettings, Diagnostics, EngineStatus, EvaluationRecord, ImportResult, Result, SealPayload, PanelRect } from '@shared/ipc'
 import { electronMemory, processMemoryMB, processPrivateMB } from './engine/diagnostics'
 import type { GameWindowState } from './overlay/attach'
 import { sealContent } from '@shared/sealFormat'
@@ -15,7 +15,7 @@ import { Overlay } from './overlay/Overlay'
 import { attachToGame } from './overlay/attach'
 import { combosFor, startGameInput } from './input/GameInput'
 import { panelCombos } from './input/panelKey'
-import { Settings } from './settings/Settings'
+import { Settings, sanitizeRect } from './settings/Settings'
 import type { KeyGate } from './input/KeyGate'
 
 let engineStatus: EngineStatus = { state: 'parado' }
@@ -146,6 +146,7 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
 
 async function startOverlay(): Promise<void> {
   const win = overlay.create(process.env['ELECTRON_RENDERER_URL'], join(__dirname, '../renderer'))
+  overlay.setPanelRect(settings.get().panelRect)
   try {
     let gates: { reset(): void }[] = []
     const game = await attachToGame(win, (b) => overlay.setGameBounds(b), () => gates.forEach((g) => g.reset()), settings.get().gameWindowTitle)
@@ -191,6 +192,7 @@ app.whenReady().then(() => {
     const saved = settings.set(s)
     keyGate?.setCombos(combosFor(saved.copyKeys))
     panelGate?.setCombos(panelCombos(saved.panelKey))
+    overlay.setPanelRect(saved.panelRect)
     clearGate?.setCombos(panelCombos(saved.clearKey))
     return saved
   })
@@ -225,6 +227,9 @@ app.whenReady().then(() => {
       lastSeal = undefined
       return { ok: true, value: summary }
     } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  ipcMain.handle('overlay:previewPanel', (_e, rect: unknown) => {
+    overlay.previewPanel(rect ? sanitizeRect(rect as PanelRect) : null)
   })
   ipcMain.handle('build:nodeGains', async (_e, maxDist: unknown) => {
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }

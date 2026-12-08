@@ -86,3 +86,12 @@ describe('teclas da janela de análise e de limpar', () => {
     expect(sanitize({ ...DEFAULT_SETTINGS, clearKey: 'X' as never }).clearKey).toBe('F12')
   })
 })
+
+describe('posição e tamanho da janela de análise', () => {
+  it('fica dentro da tela e com tamanho mínimo', async () => {
+    const { sanitizeRect } = await import('../src/main/settings/Settings')
+    expect(sanitizeRect({ x: 95, y: 0, w: 30, h: 50 })).toEqual({ x: 70, y: 0, w: 30, h: 50 })
+    expect(sanitizeRect({ x: 10, y: 10, w: 2, h: 200 })).toEqual({ x: 10, y: 5, w: 10, h: 95 })
+    expect(sanitizeRect(undefined)).toEqual({ x: 76, y: 12, w: 22, h: 76 })
+  })
+})

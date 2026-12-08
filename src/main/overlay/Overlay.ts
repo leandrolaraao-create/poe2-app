@@ -1,6 +1,6 @@
 import { BrowserWindow, screen } from 'electron'
 import { join } from 'node:path'
-import type { PanelError, PanelPayload, RankMarker, SealPayload } from '@shared/ipc'
+import type { PanelError, PanelPayload, PanelRect, RankMarker, SealPayload } from '@shared/ipc'
 import { rankBySlot, type RankInput } from '@shared/ranking'
 
 /**
@@ -35,6 +35,24 @@ export class Overlay {
   }
 
   private panelVisible = false
+  private rect: PanelRect = { x: 76, y: 12, w: 22, h: 76 }
+  /** ajuste em andamento nas Configurações: mostra a janela mesmo fechada */
+  private preview?: PanelRect
+
+  setPanelRect(r: PanelRect): void {
+    this.rect = r
+    this.sendPanel()
+  }
+
+  private previewTimer?: ReturnType<typeof setTimeout>
+
+  /** Prévia some sozinha 8 s depois do último ajuste (se a pessoa não salvar). */
+  previewPanel(r: PanelRect | null): void {
+    this.preview = r ?? undefined
+    if (this.previewTimer) clearTimeout(this.previewTimer)
+    if (r) this.previewTimer = setTimeout(() => this.previewPanel(null), 8000)
+    this.sendPanel()
+  }
   private ranked: RankInput[] = []
   private errors: PanelError[] = []
   static readonly MAX_ITEMS = 30
@@ -81,9 +99,11 @@ export class Overlay {
     const win = this.win
     if (!win) return
     const groups = rankBySlot(this.ranked)
-    const payload: PanelPayload = { visible: this.panelVisible, groups, errors: this.errors, markers: this.rankMarkers(groups) }
+    const payload: PanelPayload = {
+      visible: this.panelVisible || !!this.preview, groups, errors: this.errors, markers: this.rankMarkers(groups), rect: this.preview ?? this.rect
+    }
     win.webContents.send('panel:update', payload)
-    if ((this.panelVisible || payload.markers.length > 0) && !win.isVisible()) win.showInactive()
+    if ((payload.visible || payload.markers.length > 0) && !win.isVisible()) win.showInactive()
   }
 
   private rankMarkers(groups: ReturnType<typeof rankBySlot>): RankMarker[] {

@@ -73,9 +73,19 @@ async function onPenalty(v: string): Promise<void> {
   if (settings.value) settings.value = { ...settings.value, resistPenalty: value }
 }
 
+function previewRect(): void {
+  if (settings.value) void window.app.previewPanel({ ...settings.value.panelRect })
+}
+function resetRect(): void {
+  if (!settings.value) return
+  settings.value.panelRect = { x: 76, y: 12, w: 22, h: 76 }
+  previewRect()
+}
+
 async function saveSettings(): Promise<void> {
   if (!settings.value) return
   settings.value = await window.app.setSettings(settings.value)
+  void window.app.previewPanel(null)
   savedMsg.value = 'salvo'
   setTimeout(() => (savedMsg.value = ''), 1500)
 }
@@ -215,6 +225,15 @@ onMounted(async () => {
           <option v-for="k in PANEL_KEYS" :key="k" :value="k">{{ k || 'desligada' }}</option>
         </select>
       </label>
+      <fieldset class="rect">
+        <legend>Janela de análise no overlay: posição e tamanho (% da tela do jogo)</legend>
+        <p class="muted">Mexa com o jogo aberto: a janela aparece por cima dele enquanto você ajusta. Clique em Salvar para guardar.</p>
+        <label>Esquerda <input v-model.number="settings.panelRect.x" type="range" min="0" max="90" @input="previewRect" /> {{ settings.panelRect.x }}%</label>
+        <label>Topo <input v-model.number="settings.panelRect.y" type="range" min="0" max="85" @input="previewRect" /> {{ settings.panelRect.y }}%</label>
+        <label>Largura <input v-model.number="settings.panelRect.w" type="range" min="10" max="60" @input="previewRect" /> {{ settings.panelRect.w }}%</label>
+        <label>Altura máxima <input v-model.number="settings.panelRect.h" type="range" min="15" max="95" @input="previewRect" /> {{ settings.panelRect.h }}%</label>
+        <button @click="resetRect">Voltar ao padrão</button>
+      </fieldset>
       <label>Tecla para apagar os números de rank em cima dos itens:
         <select v-model="settings.clearKey">
           <option v-for="k in PANEL_KEYS" :key="k" :value="k">{{ k || 'desligada' }}</option>
@@ -253,6 +272,8 @@ textarea, input[type='text'], input[type='number'], select { background: #22222a
 textarea { width: 100%; }
 label { display: block; margin: 0.3rem 0; }
 .nodes td, .nodes th { text-align: left; padding: 2px 10px 2px 0; vertical-align: top; }
+.rect { border: 1px solid #444; margin: 0.6rem 0; }
+.rect input[type='range'] { width: 220px; vertical-align: middle; }
 .passos { margin: 0.3rem 0 0.6rem; padding-left: 1.4rem; line-height: 1.6; }
 .muted { color: #9a9aa5; }
 .erro { color: #ff7b7b; }

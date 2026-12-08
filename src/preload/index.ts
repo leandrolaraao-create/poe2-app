@@ -9,6 +9,7 @@ const api: AppApi = {
   setMainSkill: (group, active) => ipcRenderer.invoke('build:setMainSkill', group, active),
   setResistPenalty: (value) => ipcRenderer.invoke('build:setResistPenalty', value),
   nodeGains: (maxDist) => ipcRenderer.invoke('build:nodeGains', maxDist),
+  previewPanel: (rect) => ipcRenderer.invoke('overlay:previewPanel', rect),
   evaluateText: (text) => ipcRenderer.invoke('item:evaluateText', text),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (s) => ipcRenderer.invoke('settings:set', s),
