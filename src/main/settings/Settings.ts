@@ -11,10 +11,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   clearKey: { code: 'F12', ctrl: false, alt: false, shift: false },
   editKey: { code: 'F8', ctrl: false, alt: false, shift: true },
   resistPenalty: null,
-  panelRect: { x: 76, y: 12, w: 22, h: 76 },
-  importMode: 'perfil',
-  gggAccount: '',
-  gggCharacter: ''
+  panelRect: { x: 76, y: 12, w: 22, h: 76 }
 }
 
 /** Configurações do usuário num JSON local (pasta de dados do app). */
@@ -81,9 +78,6 @@ export function sanitize(s: AppSettings): AppSettings {
     gameWindowTitle: typeof s.gameWindowTitle === 'string' && s.gameWindowTitle.trim() ? s.gameWindowTitle.trim() : DEFAULT_SETTINGS.gameWindowTitle,
     ...keys(s),
     resistPenalty: RESIST_PENALTIES.some((p) => p.value === s.resistPenalty) ? s.resistPenalty : null,
-    panelRect: sanitizeRect(s.panelRect),
-    importMode: s.importMode === 'codigo' ? 'codigo' : 'perfil',
-    gggAccount: typeof s.gggAccount === 'string' ? s.gggAccount.trim().slice(0, 60) : '',
-    gggCharacter: typeof s.gggCharacter === 'string' ? s.gggCharacter.trim().slice(0, 60) : ''
+    panelRect: sanitizeRect(s.panelRect)
   }
 }

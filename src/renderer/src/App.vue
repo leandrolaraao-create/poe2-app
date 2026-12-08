@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
 import HotkeyInput from './HotkeyInput.vue'
-import { RESIST_PENALTIES, type NodeGainRow, type AppSettings, type Diagnostics, type EngineStatus, type EvaluationRecord, type ImportResult, type PublicCharacter } from '@shared/ipc'
+import { RESIST_PENALTIES, type NodeGainRow, type AppSettings, type Diagnostics, type EngineStatus, type EvaluationRecord, type ImportResult } from '@shared/ipc'
 import type { SkillList } from '@shared/engine'
 import { formatSource, formatStat } from './format'
 import EvaluationCard from './EvaluationCard.vue'
@@ -32,35 +32,6 @@ async function refreshStatus(): Promise<void> {
   const waiting = status.value.state === 'iniciando' || status.value.state === 'parado' || (status.value.state === 'pronto' && !status.value.update)
   // O resultado da procura por versão nova do PoB chega depois; para de perguntar depois de ~2 minutos.
   if (waiting && polls++ < 120) setTimeout(refreshStatus, 1000)
-}
-
-const account = ref('')
-const charName = ref('')
-const chars = ref<PublicCharacter[]>([])
-const missing = ref<string[]>([])
-
-async function listChars(): Promise<void> {
-  busy.value = true
-  error.value = ''
-  const r = await window.app.listPublicCharacters(account.value)
-  busy.value = false
-  if (!r.ok) { error.value = r.error; return }
-  chars.value = r.value
-  if (!r.value.some((c) => c.name === charName.value)) charName.value = r.value[0]?.name ?? ''
-  if (r.value.length === 0) error.value = 'a conta não tem personagens de PoE2 visíveis'
-}
-
-async function importProfile(): Promise<void> {
-  busy.value = true
-  error.value = ''
-  missing.value = []
-  const r = await window.app.importPublicCharacter(account.value, charName.value)
-  busy.value = false
-  if (!r.ok) { error.value = r.error; return }
-  build.value = r.value
-  missing.value = r.value.missing ?? []
-  const s = await window.app.getSkills()
-  skills.value = s.ok ? s.value : undefined
 }
 
 async function importCode(): Promise<void> {
@@ -126,10 +97,6 @@ async function saveSettings(): Promise<void> {
 onMounted(async () => {
   void refreshStatus()
   settings.value = await window.app.getSettings()
-  account.value = settings.value.gggAccount
-  charName.value = settings.value.gggCharacter
-  // conta e personagem já escolhidos antes: o botão "Atualizar personagem" funciona direto
-  if (charName.value) chars.value = [{ name: charName.value }]
   // skill trocada pela janela de análise no jogo: atualiza o resumo e o seletor daqui
   window.app.onSummary(async (summary) => {
     if (build.value) build.value = { ...build.value, summary }
@@ -156,35 +123,12 @@ onMounted(async () => {
 
     <section>
       <h2>{{ build ? 'Reimportar build' : 'Importar build' }}</h2>
-      <p>Aqui entram os dados do <strong>seu personagem</strong>: árvore, itens e skills. Escolha como trazer:</p>
-      <div v-if="settings" class="modo">
-        <label><input v-model="settings.importMode" type="radio" value="perfil" @change="saveSettings" /> Pelo perfil público no site da GGG (sem abrir o PoB)</label>
-        <label><input v-model="settings.importMode" type="radio" value="codigo" @change="saveSettings" /> Colando o código do Path of Building</label>
-      </div>
-      <template v-if="settings?.importMode !== 'codigo'">
-        <ol class="passos">
-          <li>No <strong>pathofexile.com</strong>, em Minha Conta &gt; <strong>Privacidade</strong>, desmarque <strong>"Ocultar aba de Personagens"</strong> e clique em Atualização (só uma vez).</li>
-          <li>Escreva sua conta como aparece no site, com o #número, e clique em <strong>Buscar personagens</strong>.</li>
-          <li>Escolha o personagem. Depois, sempre que trocar equipamento ou subir de nível, clique em <strong>Atualizar personagem</strong>.</li>
-        </ol>
-        <p>
-          <input v-model="account" placeholder="Nome#1234" @keydown.enter="listChars" />
-          <button :disabled="busy || !account.trim()" @click="listChars">Buscar personagens</button>
-        </p>
-        <p v-if="chars.length">
-          <select v-model="charName">
-            <option v-for="c in chars" :key="c.name" :value="c.name">{{ c.class === undefined && c.level === undefined ? c.name + ' (escolhido antes)' : `${c.name} · ${c.class ?? 'sem dado'} · nível ${c.level ?? 'sem dado'} · ${c.league ?? 'sem dado'}` }}</option>
-          </select>
-        </p>
-        <button :disabled="busy || !account.trim() || !charName || status.state !== 'pronto'" @click="importProfile">
-          {{ busy ? 'Buscando…' : build?.source.kind === 'perfil-publico' && build.source.characterName === charName ? 'Atualizar personagem' : 'Importar personagem' }}
-        </button>
-        <p class="muted">Esse endereço do site não é documentado pela GGG e pode parar de funcionar; se parar, use o código do PoB.</p>
-        <p v-if="missing.length" class="erro">O perfil público não trouxe: {{ missing.join(', ') }}. Esses números ficam sem dado.</p>
-      </template>
-      <template v-else>
+      <p>
+        Aqui entram os dados do <strong>seu personagem</strong>: árvore, itens e skills. Quem busca esses dados no jogo é o
+        Path of Building (PoE2), um programa gratuito. Depois você copia um código dele e cola aqui.
+      </p>
       <ol class="passos">
-        <li>Abra o <strong>Path of Building (PoE2)</strong> e crie uma build nova.</li>
+        <li>Abra o <strong>Path of Building (PoE2)</strong> e crie uma build nova (só na primeira vez; depois, abra e salve sempre a mesma).</li>
         <li>Vá na aba <strong>Import/Export Build</strong>.</li>
         <li>Entre na sua conta da GGG quando ele pedir e escolha a <strong>liga</strong> e o <strong>personagem</strong>.</li>
         <li>Clique em <strong>Passive Tree and Jewels</strong> e depois em <strong>Items and Skills</strong>.
@@ -193,11 +137,10 @@ onMounted(async () => {
         <li>Cole o código na caixa abaixo e clique em <strong>Importar</strong>.</li>
       </ol>
       <p class="muted">
-        <span v-if="build">Trocou equipamento ou subiu de nível? Repita os passos 4 a 6. </span>
+        <span v-if="build">Trocou equipamento ou subiu de nível? Não precisa criar build nova: abra a mesma build no PoB e repita os passos 4 a 6. </span>
       </p>
       <textarea v-model="code" rows="3" placeholder="eNrtfWl..."></textarea>
       <button :disabled="busy || !code.trim() || status.state !== 'pronto'" @click="importCode">{{ busy ? 'Calculando…' : 'Importar' }}</button>
-      </template>
       <p v-if="error" class="erro">{{ error }}</p>
     </section>
 

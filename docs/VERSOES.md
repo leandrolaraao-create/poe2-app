@@ -14,4 +14,5 @@ instalador** (todo push para o GitHub gera um).
 | 0.1.17 | 61800de | fechar a janela encerra o app de vez; só uma cópia do app por vez; registro (logs) em arquivo com botão no Diagnóstico |
 | 0.1.18 | 16d0811 | janela de análise: modo interativo com rolagem, filtro de slots e troca de skill (ranking recalculado); DPS "de X para Y"; "sem mudança" agrupados |
 | 0.1.19 | f3e44c8 | botão "Limpar janela" na janela de análise (modo interativo, dois cliques) e no app |
-| 0.1.20 | este commit | importar/atualizar o personagem pelo perfil público do site da GGG (conta#número + lista de personagens), além do código do PoB; o usuário escolhe |
+| 0.1.20 | 1250139 | importar/atualizar o personagem pelo perfil público do site da GGG (conta#número + lista de personagens), além do código do PoB; o usuário escolhe |
+| 0.1.21 | este commit | tira a importação pelo perfil público: o site da GGG não tem perfil de PoE2 e devolvia os personagens do PoE1 |
