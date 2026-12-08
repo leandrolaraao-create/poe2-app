@@ -1,4 +1,4 @@
 import { createApp } from 'vue'
-import Seal from './Seal.vue'
+import OverlayRoot from './OverlayRoot.vue'
 
-createApp(Seal).mount('#overlay')
+createApp(OverlayRoot).mount('#overlay')

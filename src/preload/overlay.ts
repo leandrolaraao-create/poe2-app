@@ -1,9 +1,12 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { OverlayApi, SealPayload } from '../shared/ipc'
+import type { OverlayApi, PanelPayload, SealPayload } from '../shared/ipc'
 
 const api: OverlayApi = {
   onSeal: (cb) => {
     ipcRenderer.on('seal:show', (_e, p: SealPayload) => cb(p))
+  },
+  onPanel: (cb) => {
+    ipcRenderer.on('panel:update', (_e, p: PanelPayload) => cb(p))
   }
 }
 

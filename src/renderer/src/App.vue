@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import type { AppSettings, Diagnostics, EngineStatus, EvaluationRecord, ImportResult } from '@shared/ipc'
+import { PANEL_KEYS, type AppSettings, type Diagnostics, type EngineStatus, type EvaluationRecord, type ImportResult } from '@shared/ipc'
 import type { SkillList } from '@shared/engine'
 import { formatSource, formatStat } from './format'
 import EvaluationCard from './EvaluationCard.vue'
@@ -137,6 +137,11 @@ onMounted(async () => {
       <label><input v-model="settings.copyKeys.ctrlAltC" type="checkbox" /> Avaliar com Ctrl+Alt+C (modo avançado)</label>
       <label>Tempo do selo na tela (segundos): <input v-model.number="settings.sealSeconds" type="number" min="1" max="10" /></label>
       <label>Título da janela do jogo: <input v-model="settings.gameWindowTitle" type="text" /></label>
+      <label>Tecla da janela de análise no overlay:
+        <select v-model="settings.panelKey">
+          <option v-for="k in PANEL_KEYS" :key="k" :value="k">{{ k || 'desligada' }}</option>
+        </select>
+      </label>
       <button @click="saveSettings">Salvar</button> <span class="muted">{{ savedMsg }}</span>
       <p class="muted">O título da janela vale a partir da próxima vez que o app abrir.</p>
     </section>

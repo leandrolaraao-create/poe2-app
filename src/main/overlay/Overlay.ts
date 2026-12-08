@@ -1,6 +1,7 @@
 import { BrowserWindow, screen } from 'electron'
 import { join } from 'node:path'
-import type { SealPayload } from '@shared/ipc'
+import type { PanelError, PanelPayload, SealPayload } from '@shared/ipc'
+import { rankBySlot, type RankInput } from '@shared/ranking'
 
 /**
  * Janela transparente por cima do jogo. Nunca recebe foco nem clique (o clique passa para o jogo)
@@ -31,6 +32,44 @@ export class Overlay {
 
   setGameBounds(b: { x: number; y: number; width: number; height: number }): void {
     this.gameBounds = b
+  }
+
+  private panelVisible = false
+  private ranked: RankInput[] = []
+  private errors: PanelError[] = []
+  static readonly MAX_ITEMS = 30
+  static readonly MAX_ERRORS = 3
+
+  /** Item avaliado entra no ranking da sessão; o mesmo item de novo substitui o antigo. */
+  addRanked(item: RankInput): void {
+    this.ranked = [item, ...this.ranked.filter((r) => r.key !== item.key)].slice(0, Overlay.MAX_ITEMS)
+    this.sendPanel()
+  }
+
+  addPanelError(e: PanelError): void {
+    this.errors = [e, ...this.errors].slice(0, Overlay.MAX_ERRORS)
+    this.sendPanel()
+  }
+
+  /** Build nova: o ranking antigo não vale mais. */
+  clearPanel(): void {
+    this.ranked = []
+    this.errors = []
+    this.sendPanel()
+  }
+
+  /** Tecla da janela de análise: mostra ou esconde. Só desenha; não recebe clique nem foco. */
+  togglePanel(): void {
+    this.panelVisible = !this.panelVisible
+    this.sendPanel()
+  }
+
+  private sendPanel(): void {
+    const win = this.win
+    if (!win) return
+    const payload: PanelPayload = { visible: this.panelVisible, groups: rankBySlot(this.ranked), errors: this.errors }
+    win.webContents.send('panel:update', payload)
+    if (this.panelVisible && !win.isVisible()) win.showInactive()
   }
 
   /** Mostra o selo perto do cursor, sem tirar o foco do jogo. */

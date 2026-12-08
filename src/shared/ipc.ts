@@ -23,6 +23,8 @@ export interface ImportResult {
   source: BuildSource
 }
 
+import type { SlotGroup } from './ranking'
+
 export interface AppSettings {
   /** quais teclas de copiar do jogo disparam a avaliação */
   copyKeys: { ctrlC: boolean; ctrlAltC: boolean }
@@ -30,6 +32,24 @@ export interface AppSettings {
   sealSeconds: number
   /** título da janela do jogo (para prender o overlay) */
   gameWindowTitle: string
+  /** tecla que mostra/esconde a janela de análise no overlay ('' = desligada) */
+  panelKey: PanelKey
+}
+
+export const PANEL_KEYS = ['', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'] as const
+export type PanelKey = (typeof PANEL_KEYS)[number]
+
+/** Item que não deu para avaliar (fica fora do ranking, listado à parte). */
+export interface PanelError {
+  at: string
+  name: string
+  error: string
+}
+
+export interface PanelPayload {
+  visible: boolean
+  groups: SlotGroup[]
+  errors: PanelError[]
 }
 
 /** Uma avaliação feita pela tecla, para o painel mostrar com todos os detalhes. */
@@ -92,4 +112,5 @@ export interface SealPayload {
 
 export interface OverlayApi {
   onSeal(cb: (p: SealPayload) => void): void
+  onPanel(cb: (p: PanelPayload) => void): void
 }

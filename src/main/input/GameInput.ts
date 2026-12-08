@@ -19,14 +19,18 @@ export interface GameInputDeps {
   /** a janela do jogo está em foco? (vem do electron-overlay-window) */
   gameHasFocus(): boolean
   onItemText(text: string, fresh: boolean): void
+  /** tecla da janela de análise (só mostra/esconde) */
+  onPanelKey?(): void
 }
 
-export async function startGameInput(deps: GameInputDeps, combos: Combo[] = DEFAULT_COMBOS): Promise<{ stop(): void; gate: KeyGate }> {
+export async function startGameInput(deps: GameInputDeps, combos: Combo[] = DEFAULT_COMBOS, panel: Combo[] = []): Promise<{ stop(): void; gate: KeyGate; panelGate: KeyGate }> {
   const { uIOhook } = await import('uiohook-napi')
   const gate = new KeyGate(combos)
+  const panelGate = new KeyGate(panel)
   let busy = false
   uIOhook.on('keydown', (e) => {
     if (!deps.gameHasFocus()) return
+    if (panelGate.down(e)) { deps.onPanelKey?.(); return }
     if (!gate.down(e)) return
     if (busy) return
     busy = true
@@ -35,7 +39,7 @@ export async function startGameInput(deps: GameInputDeps, combos: Combo[] = DEFA
       .then((c) => { if (c) deps.onItemText(c.text, c.fresh) })
       .finally(() => { busy = false })
   })
-  uIOhook.on('keyup', (e) => gate.up(e))
+  uIOhook.on('keyup', (e) => { gate.up(e); panelGate.up(e) })
   uIOhook.start()
-  return { stop: () => uIOhook.stop(), gate }
+  return { stop: () => uIOhook.stop(), gate, panelGate }
 }

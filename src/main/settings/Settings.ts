@@ -1,11 +1,12 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import type { AppSettings } from '@shared/ipc'
+import { PANEL_KEYS, type AppSettings, type PanelKey } from '@shared/ipc'
 
 export const DEFAULT_SETTINGS: AppSettings = {
   copyKeys: { ctrlC: true, ctrlAltC: true },
   sealSeconds: 2,
-  gameWindowTitle: 'Path of Exile 2'
+  gameWindowTitle: 'Path of Exile 2',
+  panelKey: 'F8'
 }
 
 /** Configurações do usuário num JSON local (pasta de dados do app). */
@@ -40,6 +41,7 @@ export function sanitize(s: AppSettings): AppSettings {
   return {
     copyKeys: { ctrlC: !!s.copyKeys?.ctrlC, ctrlAltC: !!s.copyKeys?.ctrlAltC },
     sealSeconds: Number.isFinite(secs) ? Math.min(10, Math.max(1, secs)) : DEFAULT_SETTINGS.sealSeconds,
-    gameWindowTitle: typeof s.gameWindowTitle === 'string' && s.gameWindowTitle.trim() ? s.gameWindowTitle.trim() : DEFAULT_SETTINGS.gameWindowTitle
+    gameWindowTitle: typeof s.gameWindowTitle === 'string' && s.gameWindowTitle.trim() ? s.gameWindowTitle.trim() : DEFAULT_SETTINGS.gameWindowTitle,
+    panelKey: (PANEL_KEYS as readonly string[]).includes(s.panelKey) ? (s.panelKey as PanelKey) : DEFAULT_SETTINGS.panelKey
   }
 }

@@ -13,6 +13,7 @@ import { ItemEvaluator } from './item/ItemEvaluator'
 import { Overlay } from './overlay/Overlay'
 import { attachToGame } from './overlay/attach'
 import { combosFor, startGameInput } from './input/GameInput'
+import { panelCombos } from './input/panelKey'
 import { Settings } from './settings/Settings'
 import type { KeyGate } from './input/KeyGate'
 
@@ -25,6 +26,7 @@ const overlay = new Overlay()
 let settings: Settings
 let mainWindow: BrowserWindow | undefined
 let keyGate: KeyGate | undefined
+let panelGate: KeyGate | undefined
 let gameState: GameWindowState | undefined
 let engineBootMs: number | undefined
 let lastEvaluationMs: number | undefined
@@ -128,22 +130,30 @@ async function onItemText(text: string): Promise<EvaluationRecord | undefined> {
   mainWindow?.webContents.send('evaluation', record)
   if (!out.ok || !out.evaluation) {
     showAndRemember(text, { verdict: 'erro', lines: [out.error ?? 'não deu para avaliar'], ttlMs: sealTtl() })
+    overlay.addPanelError({ at: record.at, name: out.itemName ?? 'item', error: out.error ?? 'não deu para avaliar' })
     return record
   }
   const c = sealContent(out.evaluation, out.skippedLines.length + out.pobUnsupported.length)
   if (out.mismatches.length > 0) c.lines.push('⚠ o PoB e o jogo discordam neste item: veja o painel')
   showAndRemember(text, { verdict: c.verdict, title: c.title, lines: c.lines, ttlMs: sealTtl() })
+  // Janela de análise no overlay: ranking por slot da sessão.
+  overlay.addRanked({ key: text, name: out.itemName ?? out.evaluation.item.name ?? 'item', at: record.at, slots: out.evaluation.slots })
   return record
 }
 
 async function startOverlay(): Promise<void> {
   const win = overlay.create(process.env['ELECTRON_RENDERER_URL'], join(__dirname, '../renderer'))
   try {
-    let gate: { reset(): void } | undefined
-    const game = await attachToGame(win, (b) => overlay.setGameBounds(b), () => gate?.reset(), settings.get().gameWindowTitle)
-    const input = await startGameInput({ gameHasFocus: () => game.hasFocus(), onItemText: onGameCopy }, combosFor(settings.get().copyKeys))
-    gate = input.gate
+    let gates: { reset(): void }[] = []
+    const game = await attachToGame(win, (b) => overlay.setGameBounds(b), () => gates.forEach((g) => g.reset()), settings.get().gameWindowTitle)
+    const input = await startGameInput(
+      { gameHasFocus: () => game.hasFocus(), onItemText: onGameCopy, onPanelKey: () => overlay.togglePanel() },
+      combosFor(settings.get().copyKeys),
+      panelCombos(settings.get().panelKey)
+    )
+    gates = [input.gate, input.panelGate]
     keyGate = input.gate
+    panelGate = input.panelGate
     gameState = game
     app.on('before-quit', () => input.stop())
   } catch (err) {
@@ -175,6 +185,7 @@ app.whenReady().then(() => {
   ipcMain.handle('settings:set', (_e, s: AppSettings) => {
     const saved = settings.set(s)
     keyGate?.setCombos(combosFor(saved.copyKeys))
+    panelGate?.setCombos(panelCombos(saved.panelKey))
     return saved
   })
   // Avaliar um texto de item colado no painel (mesmo caminho da tecla, sem o jogo).
@@ -189,7 +200,13 @@ app.whenReady().then(() => {
   ipcMain.handle('build:setMainSkill', async (_e, group: unknown, active: unknown) => {
     if (!builds || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     if (typeof group !== 'number' || typeof active !== 'number') return { ok: false, error: 'skill inválida' }
-    try { return { ok: true, value: await builds.setMainSkill(group, active) } } catch (err) { return { ok: false, error: (err as Error).message } }
+    try {
+      const value = await builds.setMainSkill(group, active)
+      // O DPS do ranking é da skill principal: trocou a skill, o ranking antigo não vale mais.
+      overlay.clearPanel()
+      lastSeal = undefined
+      return { ok: true, value }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
   })
   ipcMain.handle('build:importPobCode', async (_e, code: unknown): Promise<Result<ImportResult>> => {
     if (!builds) return { ok: false, error: engineStatus.message ?? 'motor não está pronto' }
@@ -197,6 +214,8 @@ app.whenReady().then(() => {
     try {
       const r = await builds.importPobCode(code)
       buildLoaded = true
+      overlay.clearPanel()
+      lastSeal = undefined
       return { ok: true, value: r }
     } catch (err) {
       return { ok: false, error: (err as Error).message }

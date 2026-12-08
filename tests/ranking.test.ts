@@ -1,0 +1,27 @@
+import { describe, expect, it } from 'vitest'
+import { rankBySlot } from '../src/shared/ranking'
+import type { SlotEvaluation } from '../src/shared/evaluate'
+
+function ev(slot: string, dps?: number, life = 0, breaks = 0): SlotEvaluation {
+  return {
+    slot, dps: { key: 'CombinedDPS', diff: dps }, life: { key: 'Life', diff: life }, es: { key: 'EnergyShield', diff: 0 }, resists: [],
+    breaks: Array.from({ length: breaks }, () => ({ kind: 'custo-mana', cost: 1, available: 0 }) as const), usability: { missingAttrs: [] },
+    verdict: 'igual', seal: [`dps ${dps}`]
+  } as SlotEvaluation
+}
+const item = (key: string, ...slots: SlotEvaluation[]) => ({ key, name: key, at: key, slots })
+
+describe('ranking da janela de análise (quebra, DPS, vida, ES)', () => {
+  it('quem quebra algo fica abaixo, mesmo com mais DPS', () => {
+    const g = rankBySlot([item('a', ev('Helmet', 900, 0, 1)), item('b', ev('Helmet', 100)), item('c', ev('Helmet', 300))])
+    expect(g[0]!.items.map((i) => [i.rank, i.key])).toEqual([[1, 'c'], [2, 'b'], [3, 'a']])
+  })
+  it('empate de DPS decide pela vida; DPS sem dado vai por último', () => {
+    const g = rankBySlot([item('a', ev('Boots', 50, 10)), item('b', ev('Boots', undefined, 999)), item('c', ev('Boots', 50, 40))])
+    expect(g[0]!.items.map((i) => i.key)).toEqual(['c', 'a', 'b'])
+  })
+  it('item de dois slots aparece nos dois grupos, na ordem dos slots', () => {
+    const g = rankBySlot([item('anel', ev('Ring 2', 5), ev('Ring 1', 7)), item('elmo', ev('Helmet', 1))])
+    expect(g.map((x) => x.slot)).toEqual(['Helmet', 'Ring 1', 'Ring 2'])
+  })
+})
