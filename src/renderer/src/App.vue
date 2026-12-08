@@ -80,7 +80,7 @@ function adjustInGame(): void {
 
 async function saveSettings(): Promise<void> {
   if (!settings.value) return
-  settings.value = await window.app.setSettings(settings.value)
+  settings.value = await window.app.setSettings(JSON.parse(JSON.stringify(settings.value)))
   savedMsg.value = 'salvo'
   setTimeout(() => (savedMsg.value = ''), 1500)
 }
@@ -248,6 +248,8 @@ onMounted(async () => {
         <tr><th>Janela do jogo encontrada</th><td>{{ diag.gameAttached ? 'sim' : 'não' }}</td></tr>
         <tr><th>Jogo em tela cheia exclusiva</th><td>{{ diag.gameFullscreen === undefined ? 'sem dado' : diag.gameFullscreen ? 'sim' : 'não' }}</td></tr>
         <tr><th>Escuta do teclado</th><td>{{ diag.keyboardHook ? 'ligada' : 'desligada' }}</td></tr>
+        <tr><th>Última tecla de copiar</th><td>{{ diag.lastCopyKey ? `${diag.lastCopyKey.key} às ${new Date(diag.lastCopyKey.at).toLocaleTimeString()}: ${diag.lastCopyKey.outcome}` : 'nenhuma desde que o app abriu' }}</td></tr>
+        <tr><th>Teclas de copiar ignoradas (jogo sem foco)</th><td>{{ diag.lastCopyKey?.ignoredNoFocus ?? 0 }}</td></tr>
       </table>
     </section>
   </main>

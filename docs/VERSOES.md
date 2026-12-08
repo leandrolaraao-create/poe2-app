@@ -8,4 +8,5 @@ instalador** (todo push para o GitHub gera um).
 | --- | --- | --- |
 | 0.1.1 a 0.1.12 | 8b4d21f … 19d60f8 | instaladores gerados antes da numeração; todos se chamavam 0.1.0 |
 | 0.1.13 | 94ab719 | versão na tela e numeração em sequência |
-| 0.1.14 | este commit | teclas gravadas apertando (sem lista); janela de análise arrastável e redimensionável pelas bordas |
+| 0.1.14 | af9898a | teclas gravadas apertando (sem lista); janela de análise arrastável e redimensionável pelas bordas |
+| 0.1.15 | este commit | Diagnóstico mostra a última tecla de copiar e o que o app fez com ela; botão Salvar das configurações corrigido |

@@ -125,6 +125,25 @@ export interface Diagnostics {
   gameAttached: boolean
   gameFullscreen?: boolean
   keyboardHook: boolean
+  /** última vez que a tecla de copiar foi apertada e o que o app fez com ela */
+  lastCopyKey?: CopyKeyTrace
+}
+
+export type CopyKeyOutcome =
+  | 'jogo sem foco'
+  | 'tecla segurada (ignorada)'
+  | 'ainda lendo a anterior'
+  | 'esperando o jogo copiar'
+  | 'o jogo não copiou item'
+  | 'item lido'
+  | 'mesmo texto da cópia anterior'
+
+export interface CopyKeyTrace {
+  at: string
+  key: string
+  outcome: CopyKeyOutcome
+  /** quantas vezes a tecla de copiar foi ignorada por o jogo não estar em foco, desde que o app abriu */
+  ignoredNoFocus: number
 }
 
 export interface AppApi {

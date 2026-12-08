@@ -1,6 +1,6 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
-import type { AppSettings, Diagnostics, EngineStatus, EvaluationRecord, ImportResult, Result, SealPayload } from '@shared/ipc'
+import type { AppSettings, CopyKeyTrace, Diagnostics, EngineStatus, EvaluationRecord, ImportResult, Result, SealPayload } from '@shared/ipc'
 import { electronMemory, processMemoryMB, processPrivateMB } from './engine/diagnostics'
 import type { GameWindowState } from './overlay/attach'
 import { sealContent } from '@shared/sealFormat'
@@ -30,6 +30,7 @@ let keyGate: KeyGate | undefined
 let panelGate: KeyGate | undefined
 let clearGate: KeyGate | undefined
 let editGate: KeyGate | undefined
+let lastCopyKey: (() => CopyKeyTrace | undefined) | undefined
 let gameState: GameWindowState | undefined
 let engineBootMs: number | undefined
 let lastEvaluationMs: number | undefined
@@ -163,6 +164,7 @@ async function startOverlay(): Promise<void> {
     )
     gates = [input.gate, ...input.hotkeyGates]
     keyGate = input.gate
+    lastCopyKey = input.lastCopyKey
     ;[panelGate, clearGate, editGate] = input.hotkeyGates
     gameState = game
     app.on('before-quit', () => input.stop())
@@ -189,7 +191,8 @@ app.whenReady().then(() => {
     lastEvaluationMs,
     gameAttached: gameState?.attached() ?? false,
     gameFullscreen: gameState?.fullscreen(),
-    keyboardHook: keyGate !== undefined
+    keyboardHook: keyGate !== undefined,
+    lastCopyKey: lastCopyKey?.()
     }
   })
   ipcMain.handle('settings:set', (_e, s: AppSettings) => {

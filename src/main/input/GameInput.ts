@@ -2,6 +2,7 @@
 import { clipboard, screen } from 'electron'
 import { KeyGate, type Combo } from './KeyGate'
 import { captureItem } from './ItemCapture'
+import type { CopyKeyOutcome, CopyKeyTrace } from '@shared/ipc'
 
 const KEY_C = 46 // código da tecla C no uiohook
 
@@ -32,26 +33,41 @@ export async function startGameInput(
   deps: GameInputDeps,
   combos: Combo[] = DEFAULT_COMBOS,
   hotkeys: AppHotkey[] = []
-): Promise<{ stop(): void; gate: KeyGate; hotkeyGates: KeyGate[] }> {
+): Promise<{ stop(): void; gate: KeyGate; hotkeyGates: KeyGate[]; lastCopyKey(): CopyKeyTrace | undefined }> {
   const { uIOhook } = await import('uiohook-napi')
   const gate = new KeyGate(combos)
   const hotkeyGates = hotkeys.map((h) => new KeyGate(h.combos))
   let busy = false
+  // Diagnóstico: o que aconteceu com o último aperto da tecla de copiar (só registra; não muda o comportamento).
+  let trace: CopyKeyTrace | undefined
+  let ignoredNoFocus = 0
+  const note = (e: { ctrlKey: boolean; altKey: boolean }, outcome: CopyKeyOutcome): CopyKeyTrace => {
+    trace = { at: new Date().toISOString(), key: e.altKey ? 'Ctrl+Alt+C' : 'Ctrl+C', outcome, ignoredNoFocus }
+    return trace
+  }
   uIOhook.on('keydown', (e) => {
-    if (!deps.gameHasFocus()) return
+    const isCopy = gate.matches(e)
+    if (!deps.gameHasFocus()) {
+      if (isCopy) { ignoredNoFocus++; note(e, 'jogo sem foco') }
+      return
+    }
     for (let i = 0; i < hotkeys.length; i++) {
       if (hotkeyGates[i]!.down(e)) { hotkeys[i]!.onPress(); return }
     }
-    if (!gate.down(e)) return
-    if (busy) return
+    if (!gate.down(e)) { if (isCopy) note(e, 'tecla segurada (ignorada)'); return }
+    if (busy) { note(e, 'ainda lendo a anterior'); return }
     busy = true
+    const t = note(e, 'esperando o jogo copiar')
     const cursor = screen.getCursorScreenPoint()
     void Promise.resolve(clipboard.readText())
       .then((before) => captureItem(clipboard, before))
-      .then((c) => { if (c) deps.onItemText(c.text, c.fresh, cursor) })
+      .then((c) => {
+        t.outcome = !c ? 'o jogo não copiou item' : c.fresh ? 'item lido' : 'mesmo texto da cópia anterior'
+        if (c) deps.onItemText(c.text, c.fresh, cursor)
+      })
       .finally(() => { busy = false })
   })
   uIOhook.on('keyup', (e) => { gate.up(e); hotkeyGates.forEach((g) => g.up(e)) })
   uIOhook.start()
-  return { stop: () => uIOhook.stop(), gate, hotkeyGates }
+  return { stop: () => uIOhook.stop(), gate, hotkeyGates, lastCopyKey: () => trace }
 }
