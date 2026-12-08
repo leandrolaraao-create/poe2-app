@@ -3,6 +3,7 @@ import type { AppApi, EvaluationRecord } from '../shared/ipc'
 
 const api: AppApi = {
   getEngineStatus: () => ipcRenderer.invoke('engine:status'),
+  getDiagnostics: () => ipcRenderer.invoke('diagnostics'),
   importPobCode: (code) => ipcRenderer.invoke('build:importPobCode', code),
   getSkills: () => ipcRenderer.invoke('build:skills'),
   setMainSkill: (group, active) => ipcRenderer.invoke('build:setMainSkill', group, active),

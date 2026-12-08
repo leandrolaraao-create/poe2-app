@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import type { AppSettings, EngineStatus, EvaluationRecord, ImportResult } from '@shared/ipc'
+import type { AppSettings, Diagnostics, EngineStatus, EvaluationRecord, ImportResult } from '@shared/ipc'
 import type { SkillList } from '@shared/engine'
 import { formatSource, formatStat } from './format'
 import EvaluationCard from './EvaluationCard.vue'
@@ -15,6 +15,8 @@ const evaluations = ref<EvaluationRecord[]>([])
 const settings = ref<AppSettings>()
 const savedMsg = ref('')
 const itemText = ref('')
+const diag = ref<Diagnostics>()
+async function loadDiag(): Promise<void> { diag.value = await window.app.getDiagnostics() }
 
 async function evaluatePasted(): Promise<void> {
   await window.app.evaluateText(itemText.value)
@@ -136,6 +138,21 @@ onMounted(async () => {
       <label>Título da janela do jogo: <input v-model="settings.gameWindowTitle" type="text" /></label>
       <button @click="saveSettings">Salvar</button> <span class="muted">{{ savedMsg }}</span>
       <p class="muted">O título da janela vale a partir da próxima vez que o app abrir.</p>
+    </section>
+
+    <section>
+      <h2>Diagnóstico</h2>
+      <button @click="loadDiag">Medir agora</button>
+      <table v-if="diag" class="stats">
+        <tr><th>Sistema</th><td>{{ diag.platform }}</td></tr>
+        <tr><th>Motor pronto em</th><td>{{ diag.engineBootMs !== undefined ? (diag.engineBootMs / 1000).toFixed(1) + ' s' : 'sem dado' }}</td></tr>
+        <tr><th>Memória do motor</th><td>{{ diag.engineRamMB !== undefined ? Math.round(diag.engineRamMB) + ' MB' : 'sem dado' }}</td></tr>
+        <tr><th>Memória do app (Electron)</th><td>{{ diag.electronRamMB !== undefined ? Math.round(diag.electronRamMB) + ' MB' : 'sem dado' }}</td></tr>
+        <tr><th>Última avaliação</th><td>{{ diag.lastEvaluationMs !== undefined ? diag.lastEvaluationMs + ' ms' : 'sem dado' }}</td></tr>
+        <tr><th>Janela do jogo encontrada</th><td>{{ diag.gameAttached ? 'sim' : 'não' }}</td></tr>
+        <tr><th>Jogo em tela cheia exclusiva</th><td>{{ diag.gameFullscreen === undefined ? 'sem dado' : diag.gameFullscreen ? 'sim' : 'não' }}</td></tr>
+        <tr><th>Escuta do teclado</th><td>{{ diag.keyboardHook ? 'ligada' : 'desligada' }}</td></tr>
+      </table>
     </section>
   </main>
 </template>

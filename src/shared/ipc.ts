@@ -35,6 +35,8 @@ export interface AppSettings {
 /** Uma avaliação feita pela tecla, para o painel mostrar com todos os detalhes. */
 export interface EvaluationRecord {
   at: string
+  /** tempo da avaliação inteira (texto -> PoB -> selo), em ms */
+  ms?: number
   itemName?: string
   ok: boolean
   error?: string
@@ -44,7 +46,20 @@ export interface EvaluationRecord {
   mismatches: { prop: string; game: number; pob?: number }[]
 }
 
+/** Medições para o teste no PC (etapa 9). */
+export interface Diagnostics {
+  platform: string
+  engineBootMs?: number
+  engineRamMB?: number
+  electronRamMB?: number
+  lastEvaluationMs?: number
+  gameAttached: boolean
+  gameFullscreen?: boolean
+  keyboardHook: boolean
+}
+
 export interface AppApi {
+  getDiagnostics(): Promise<Diagnostics>
   getEngineStatus(): Promise<EngineStatus>
   importPobCode(code: string): Promise<Result<ImportResult>>
   getSkills(): Promise<Result<SkillList>>

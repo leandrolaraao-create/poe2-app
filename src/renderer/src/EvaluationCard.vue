@@ -21,7 +21,7 @@ const PROP_PT: Record<string, string> = {
 
 <template>
   <article class="card">
-    <h3>{{ record.itemName ?? 'Item' }} <span class="muted">{{ new Date(record.at).toLocaleTimeString('pt-BR') }}</span></h3>
+    <h3>{{ record.itemName ?? 'Item' }} <span class="muted">{{ new Date(record.at).toLocaleTimeString('pt-BR') }}<template v-if="record.ms !== undefined"> · {{ record.ms }} ms</template></span></h3>
     <p v-if="!record.ok" class="erro">{{ record.error }}</p>
     <template v-if="record.evaluation">
       <div v-for="s in record.evaluation.slots" :key="s.slot" class="slot" :class="s.verdict">

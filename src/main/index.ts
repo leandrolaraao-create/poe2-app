@@ -1,6 +1,8 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
-import type { AppSettings, EngineStatus, EvaluationRecord, ImportResult, Result } from '@shared/ipc'
+import type { AppSettings, Diagnostics, EngineStatus, EvaluationRecord, ImportResult, Result } from '@shared/ipc'
+import { processMemoryMB } from './engine/diagnostics'
+import type { GameWindowState } from './overlay/attach'
 import { sealContent } from '@shared/sealFormat'
 import { EngineProcess } from './engine/EngineProcess'
 import { resolveEnginePaths } from './engine/paths'
@@ -23,6 +25,9 @@ const overlay = new Overlay()
 let settings: Settings
 let mainWindow: BrowserWindow | undefined
 let keyGate: KeyGate | undefined
+let gameState: GameWindowState | undefined
+let engineBootMs: number | undefined
+let lastEvaluationMs: number | undefined
 const sealTtl = () => settings.get().sealSeconds * 1000 // plano: o selo some sozinho em cerca de 2 segundos
 
 function dataDir(): string {
@@ -71,7 +76,9 @@ async function startEngine(): Promise<void> {
   builds = new BuildService(engine)
   evaluator = new ItemEvaluator(engine, dataDir())
   try {
+    const t0 = Date.now()
     const ready = await engine.start()
+    engineBootMs = Date.now() - t0
     engineStatus = { state: 'pronto', pobVersion: ready.pobVersion }
     if (updater) {
       void updater.checkAndUpdate().then((r) => {
@@ -92,9 +99,11 @@ async function onItemText(text: string): Promise<EvaluationRecord | undefined> {
     overlay.showSeal({ verdict: 'erro', lines: ['importe a sua build primeiro'], ttlMs: sealTtl() })
     return { at: new Date().toISOString(), ok: false, error: 'importe a sua build primeiro', skippedLines: [], pobUnsupported: [], mismatches: [] }
   }
+  const t0 = Date.now()
   const out = await evaluator.evaluateText(text)
+  lastEvaluationMs = Date.now() - t0
   const record: EvaluationRecord = {
-    at: new Date().toISOString(), itemName: out.itemName, ok: out.ok, error: out.error, evaluation: out.evaluation,
+    at: new Date().toISOString(), ms: lastEvaluationMs, itemName: out.itemName, ok: out.ok, error: out.error, evaluation: out.evaluation,
     skippedLines: out.skippedLines.map((l) => l.pt), pobUnsupported: out.pobUnsupported, mismatches: out.mismatches
   }
   mainWindow?.webContents.send('evaluation', record)
@@ -116,6 +125,7 @@ async function startOverlay(): Promise<void> {
     const input = await startGameInput({ gameHasFocus: () => game.hasFocus(), onItemText: (t) => void onItemText(t) }, combosFor(settings.get().copyKeys))
     gate = input.gate
     keyGate = input.gate
+    gameState = game
     app.on('before-quit', () => input.stop())
   } catch (err) {
     // Sem as libs nativas (ex.: ambiente de teste sem tela): o app segue sem overlay.
@@ -127,6 +137,16 @@ app.whenReady().then(() => {
   settings = new Settings(join(app.getPath('userData'), 'config.json'))
   ipcMain.handle('engine:status', () => engineStatus)
   ipcMain.handle('settings:get', () => settings.get())
+  ipcMain.handle('diagnostics', async (): Promise<Diagnostics> => ({
+    platform: `${process.platform} ${process.arch}`,
+    engineBootMs,
+    engineRamMB: await processMemoryMB(engine?.pid),
+    electronRamMB: app.getAppMetrics().reduce((a, m) => a + m.memory.workingSetSize, 0) / 1024,
+    lastEvaluationMs,
+    gameAttached: gameState?.attached() ?? false,
+    gameFullscreen: gameState?.fullscreen(),
+    keyboardHook: keyGate !== undefined
+  }))
   ipcMain.handle('settings:set', (_e, s: AppSettings) => {
     const saved = settings.set(s)
     keyGate?.setCombos(combosFor(saved.copyKeys))

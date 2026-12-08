@@ -107,6 +107,11 @@ export class EngineProcess {
     })
   }
 
+  /** id do processo do motor (para medir a memória no diagnóstico) */
+  get pid(): number | undefined {
+    return this.child?.pid
+  }
+
   get running(): boolean {
     return this.child !== undefined
   }
