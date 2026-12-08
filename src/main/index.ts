@@ -310,6 +310,8 @@ if (firstInstance) app.whenReady().then(() => {
     overlay.setPanelRect(saved.panelRect)
   }
   ipcMain.handle('overlay:toggleEdit', () => overlay.toggleEdit())
+  ipcMain.handle('overlay:clear', () => overlay.clearSession())
+  overlay.onCleared = () => { lastSeal = undefined; log('janela de análise limpa') }
   overlay.onSkillChosen = (group, active) => {
     changeMainSkill(group, active).catch((err: Error) => { overlay.setBusy(undefined); log(`ERRO trocar skill pelo overlay: ${err.message}`) })
   }

@@ -171,6 +171,8 @@ export interface AppApi {
   setMainSkill(group: number, active: number): Promise<Result<BuildSummary>>
   /** liga/desliga o modo de mover e redimensionar a janela de análise no overlay */
   toggleOverlayEdit(): Promise<void>
+  /** apaga os itens da janela de análise */
+  clearOverlay(): Promise<void>
   /** null = usar a do código do PoB */
   setResistPenalty(value: number | null): Promise<Result<BuildSummary>>
   /** ganho de cada nó da árvore até maxDist pontos de distância */
@@ -205,4 +207,6 @@ export interface OverlayApi {
   saveRect(r: PanelRect): void
   /** modo interativo: trocar a skill principal (o ranking é recalculado com ela) */
   setSkill(group: number, active: number): void
+  /** modo interativo: apagar os itens da janela */
+  clear(): void
 }

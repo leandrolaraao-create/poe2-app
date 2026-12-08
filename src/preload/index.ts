@@ -10,6 +10,7 @@ const api: AppApi = {
   setResistPenalty: (value) => ipcRenderer.invoke('build:setResistPenalty', value),
   nodeGains: (maxDist) => ipcRenderer.invoke('build:nodeGains', maxDist),
   toggleOverlayEdit: () => ipcRenderer.invoke('overlay:toggleEdit'),
+  clearOverlay: () => ipcRenderer.invoke('overlay:clear'),
   evaluateText: (text) => ipcRenderer.invoke('item:evaluateText', text),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   openLogs: () => ipcRenderer.invoke('app:openLogs'),

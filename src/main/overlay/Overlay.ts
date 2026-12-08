@@ -35,6 +35,8 @@ export class Overlay {
     })
     ipcMain.on('overlay:rect', (_e, r: PanelRect) => this.onRectChanged?.(r))
     // trocar a skill só vale no modo interativo (o clique só chega à janela nesse modo)
+    // botão "limpar" da janela (só no modo interativo)
+    ipcMain.on('overlay:clear', () => { if (this.editing) this.clearSession() })
     ipcMain.on('overlay:skill', (_e, group: unknown, active: unknown) => {
       if (this.editing && typeof group === 'number' && typeof active === 'number') this.onSkillChosen?.(group, active)
     })
@@ -126,6 +128,18 @@ export class Overlay {
     this.errors = [e, ...this.errors].slice(0, Overlay.MAX_ERRORS)
     this.sendPanel()
   }
+
+  /** Botão limpar: apaga os itens analisados, os erros e os números (a build e a skill continuam). */
+  clearSession(): void {
+    this.ranked = []
+    this.errors = []
+    this.markers.clear()
+    this.onCleared?.()
+    this.sendPanel()
+  }
+
+  /** avisa o app que a sessão foi limpa (para o selo repetido não voltar) */
+  onCleared?: () => void
 
   /** Build nova: o ranking antigo não vale mais. */
   clearPanel(): void {

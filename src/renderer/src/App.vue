@@ -76,6 +76,13 @@ async function onPenalty(v: string): Promise<void> {
   if (settings.value) settings.value = { ...settings.value, resistPenalty: value }
 }
 
+const clearedMsg = ref('')
+async function clearOverlay(): Promise<void> {
+  await window.app.clearOverlay()
+  clearedMsg.value = 'limpa'
+  setTimeout(() => (clearedMsg.value = ''), 1500)
+}
+
 function adjustInGame(): void {
   void window.app.toggleOverlayEdit()
 }
@@ -232,6 +239,7 @@ onMounted(async () => {
       <label>Modo interativo da janela de análise (mover, redimensionar, rolar, escolher slots e skill):
         <HotkeyInput v-model="settings.editKey" :others="[settings.panelKey, settings.clearKey]" />
         <button @click="adjustInGame">ajustar agora</button></label>
+      <p><button @click="clearOverlay">Limpar a janela de análise</button> <span class="muted">{{ clearedMsg }}</span></p>
       <p class="muted">
         No modo interativo, a janela aparece no jogo com bordas amarelas: arraste pelo título para mover, puxe as bordas
         ou os cantos para mudar o tamanho, role a lista com a roda do mouse, marque os slots que quer ver e troque a skill

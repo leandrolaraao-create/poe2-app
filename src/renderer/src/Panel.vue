@@ -29,6 +29,20 @@ const shownGroups = computed(() => panel.value.groups
   .filter((g) => !hidden.value.has(g.slot))
   .map((g) => ({ slot: g.slot, rows: panelRows(g.items) })))
 const slotName = (s: string) => SLOT_PT[s] ?? s
+// Limpar pede dois cliques (o segundo em até 3 s), para um clique sem querer não apagar a sessão.
+const confirmClear = ref(false)
+let clearTimer: ReturnType<typeof setTimeout> | undefined
+function clearClick(): void {
+  if (!confirmClear.value) {
+    confirmClear.value = true
+    clearTimer = setTimeout(() => (confirmClear.value = false), 3000)
+    return
+  }
+  clearTimeout(clearTimer)
+  confirmClear.value = false
+  hidden.value = new Set()
+  window.overlay.clear()
+}
 function chooseSkill(sk: { group: number; active: number; selected: boolean }): void {
   if (!sk.selected && !panel.value.busy) window.overlay.setSkill(sk.group, sk.active)
 }
@@ -104,6 +118,9 @@ function stop(): void {
     <template v-if="panel.editing">
       <div class="hint">Arraste pelo título para mover; puxe as bordas ou os cantos para mudar o tamanho; role a lista com a roda do mouse. Aperte a tecla de novo para terminar.</div>
       <div v-for="h in HANDLES" :key="h" class="handle" :class="h" @mousedown.stop="start(h, $event)"></div>
+      <div v-if="panel.groups.length || panel.errors.length" class="chips">
+        <button class="chip clear" :class="{ confirm: confirmClear }" @click="clearClick">{{ confirmClear ? 'Clique de novo para apagar tudo' : 'Limpar janela' }}</button>
+      </div>
       <div v-if="panel.groups.length" class="chips">
         <span class="label">Slots:</span>
         <button v-for="g in panel.groups" :key="g.slot" class="chip" :class="{ on: !hidden.has(g.slot) }" @click="toggleSlot(g.slot)">{{ slotName(g.slot) }}</button>
@@ -180,6 +197,8 @@ function stop(): void {
 .panel .chips .label { font-size: 11px; opacity: 0.7; margin-right: 2px; }
 .panel .chip { font: 11px system-ui, sans-serif; color: #ccc; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 10px; padding: 1px 8px; cursor: pointer; }
 .panel .chip.on { color: #fff; background: rgba(224, 184, 76, 0.35); border-color: #e0b84c; }
+.panel .chip.clear { color: #ffb0b0; border-color: rgba(255, 90, 90, 0.6); }
+.panel .chip.clear.confirm { color: #fff; background: rgba(190, 60, 60, 0.8); border-color: #ff5a5a; }
 .panel .chip:disabled { opacity: 0.5; cursor: wait; }
 .panel .busy { font-size: 12px; color: #e0b84c; margin-bottom: 4px; }
 .panel .more { font-size: 11px; opacity: 0.75; padding-top: 4px; border-top: 1px solid rgba(255, 255, 255, 0.15); }
