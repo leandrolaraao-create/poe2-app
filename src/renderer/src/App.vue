@@ -172,7 +172,9 @@ onMounted(async () => {
       <h2>Ganho por nó da árvore</h2>
       <p class="muted">
         O PoB calcula quanto cada nó que você ainda não pegou muda o DPS da skill principal, a vida e o ES, contando os
-        pontos do caminho até ele. Nomes e textos vêm em inglês, como estão nos dados da árvore do PoB.
+        pontos do caminho até ele. Nó de atributo aparece uma vez para cada escolha (Força, Destreza, Inteligência).
+        No caminho de 2 ou 3 pontos, um nó de atributo no meio do caminho conta como ponto gasto, sem o bônus dele.
+        Nomes e textos vêm em inglês, como estão nos dados da árvore do PoB.
       </p>
       <label>Até
         <select v-model.number="nodeDist"><option :value="1">1 ponto (vizinhos)</option><option :value="2">2 pontos</option><option :value="3">3 pontos</option></select>

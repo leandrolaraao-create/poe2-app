@@ -127,4 +127,14 @@ describe.skipIf(!hasEngine)('ganho por nó da árvore (motor real)', () => {
     for (const n of g.nodes) expect(n.dist).toBe(1)
     expect(g.nodes.some((n) => (n.after.CombinedDPS ?? 0) > (g.before.CombinedDPS ?? 0))).toBe(true)
   }, 30000)
+  it('nó de atributo vira uma linha por opção (Força, Destreza, Inteligência)', async () => {
+    const g = await engine.request('node_gains', { maxDist: 1 })
+    const attr = g.nodes.filter((n) => n.type === 'Attribute')
+    expect(attr.length).toBeGreaterThan(0)
+    const first = attr.filter((n) => n.id === attr[0]!.id).map((n) => n.stats[0])
+    expect(first).toEqual(['+5 to Strength', '+5 to Dexterity', '+5 to Intelligence'])
+    // +5 de Força dá vida no PoE2 (o PoB calcula; o teste só confere que mudou)
+    const str = attr.find((n) => n.stats[0] === '+5 to Strength')!
+    expect((str.after.Life ?? 0) - (g.before.Life ?? 0)).toBeGreaterThan(0)
+  }, 30000)
 })

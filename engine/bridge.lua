@@ -278,16 +278,31 @@ function commands.node_gains(p)
 	local base = pickStats(baseEnv.player.output)
 	local granted = baseEnv.grantedPassives or {}
 	local cache, out = {}, {}
-	for id, node in pairs(spec.nodes) do
+	local function eligible(id, node)
 		local dist = node.pathDist
-		if not node.alloc and dist and dist >= 1 and dist <= maxDist and node.path and not node.ascendancyName
-			and node.modKey and node.modKey ~= "" and not granted[id] and node.type ~= "ClassStart" then
+		return not node.alloc and dist and dist >= 1 and dist <= maxDist and node.path and not node.ascendancyName
+			and not granted[id] and node.type ~= "ClassStart"
+	end
+	for id, node in pairs(spec.nodes) do
+		if eligible(id, node) and node.isAttribute and node.options then
+			-- Nó de atributo: o jogador escolhe Força, Destreza ou Inteligência. Uma linha por opção,
+			-- com o nó trocado do mesmo jeito que o PoB faz (PassiveSpec:SwitchAttributeNode).
+			for _, opt in ipairs(node.options) do
+				local nn = copyTableSafe(spec.tree.nodes[id], true, true)
+				spec:ReplaceNode(nn, opt)
+				spec.tree:ProcessStats(nn)
+				local pathNodes = {}
+				for _, n in pairs(node.path) do pathNodes[n == node and nn or n] = true end
+				local after = pickStats(runCalc({ addNodes = pathNodes }).player.output)
+				out[#out + 1] = { id = id, name = opt.dn or opt.name, type = "Attribute", dist = node.pathDist, stats = opt.sd or opt.stats, after = after }
+			end
+		elseif eligible(id, node) and node.modKey and node.modKey ~= "" then
 			local pathNodes, key = {}, {}
 			for _, n in pairs(node.path) do pathNodes[n] = true; key[#key + 1] = tostring(n.id) end
 			table.sort(key)
 			local k = table.concat(key, ",")
 			if not cache[k] then cache[k] = pickStats(runCalc({ addNodes = pathNodes }).player.output) end
-			out[#out + 1] = { id = id, name = node.dn, type = node.type, dist = dist, stats = node.sd, after = cache[k] }
+			out[#out + 1] = { id = id, name = node.dn, type = node.type, dist = node.pathDist, stats = node.sd, after = cache[k] }
 		end
 	end
 	return { before = base, nodes = out }
