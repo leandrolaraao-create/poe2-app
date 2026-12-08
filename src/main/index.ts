@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { readFile } from 'node:fs/promises'
 import { initLog, log } from './log'
+import { APP_EXE, ENGINE_EXE, isStale, killIfNamed, readAlive, writeAlive } from './instance'
 import { hotKeyLabel } from '@shared/hotkeys'
 import { join } from 'node:path'
 import type { BuildSummary } from '@shared/engine'
@@ -12,7 +13,7 @@ import { nodeGainRows } from '@shared/nodeGains'
 import { EngineProcess } from './engine/EngineProcess'
 import { resolveEnginePaths } from './engine/paths'
 import { EngineUpdater } from './engine/EngineUpdater'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, unlinkSync } from 'node:fs'
 import { BuildService } from './build/BuildService'
 import { ItemEvaluator } from './item/ItemEvaluator'
 import { Overlay } from './overlay/Overlay'
@@ -287,7 +288,24 @@ async function startOverlay(): Promise<void> {
 
 // Uma cópia do app por vez: abrir de novo só traz a janela que já está aberta para a frente.
 const firstInstance = app.requestSingleInstanceLock()
-if (!firstInstance) app.quit()
+const aliveFile = join(app.getPath('userData'), 'alive.json')
+if (!firstInstance) {
+  // Outra cópia segura a trava. Se ela está viva, ela traz a janela para a frente e esta sai.
+  // Se travou (sinal de vida velho), esta encerra a antiga e abre de novo, sem precisar reiniciar o PC.
+  void app.whenReady().then(async () => {
+    initLog(join(app.getPath('userData'), 'logs', 'app.log'))
+    const old = readAlive(aliveFile)
+    if (old && isStale(old)) {
+      log(`cópia antiga sem sinal de vida há ${Math.round((Date.now() - old.at) / 1000)} s: encerrando e abrindo de novo`)
+      await killIfNamed(old.enginePid, ENGINE_EXE, log)
+      if (await killIfNamed(old.pid, APP_EXE, log)) {
+        app.relaunch()
+        return app.exit(0)
+      }
+    }
+    app.quit()
+  })
+}
 app.on('second-instance', () => {
   log('tentaram abrir outra cópia: trazendo a janela existente')
   if (!mainWindow || mainWindow.isDestroyed()) return
@@ -300,6 +318,12 @@ process.on('unhandledRejection', (err) => log(`ERRO inesperado (promessa): ${(er
 
 if (firstInstance) app.whenReady().then(() => {
   initLog(join(app.getPath('userData'), 'logs', 'app.log'))
+  // Sobras de uma cópia que caiu (motor luajit órfão): encerra antes de começar.
+  const prev = readAlive(aliveFile)
+  if (prev) { void killIfNamed(prev.enginePid, ENGINE_EXE, log); void killIfNamed(prev.pid, APP_EXE, log) }
+  const beat = () => writeAlive(aliveFile, { pid: process.pid, enginePid: engine?.pid, at: Date.now() })
+  beat()
+  setInterval(beat, 2000).unref()
   log(`app iniciou: versão ${app.getVersion()} (${typeof __APP_COMMIT__ === 'string' ? __APP_COMMIT__ : 'dev'}), ${process.platform} ${process.arch}`)
   settings = new Settings(join(app.getPath('userData'), 'config.json'))
   ipcMain.handle('app:openLogs', () => shell.openPath(join(app.getPath('userData'), 'logs')))
@@ -422,5 +446,7 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
   log('app encerrando')
+  // saiu direito: sem sinal de vida, a próxima cópia não procura sobras
+  if (firstInstance) try { unlinkSync(aliveFile) } catch { /* já não existe */ }
   void engine?.stop()
 })
