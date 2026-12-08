@@ -9,6 +9,9 @@ export interface EngineStatus {
   message?: string
   /** resultado da última procura por versão nova do PoB */
   update?: string
+  /** versão do app (0.1.<execução da CI>) e commit, para saber qual instalador está rodando */
+  appVersion?: string
+  appCommit?: string
 }
 
 /** De onde veio a build atual. */

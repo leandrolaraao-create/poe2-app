@@ -4,7 +4,12 @@ import vue from '@vitejs/plugin-vue'
 
 export default defineConfig({
   main: {
-    resolve: { alias: { '@shared': resolve('src/shared') } }
+    resolve: { alias: { '@shared': resolve('src/shared') } },
+    // Qual build é este: número da execução da CI e commit (fora da CI: "local").
+    define: {
+      __APP_COMMIT__: JSON.stringify((process.env.GITHUB_SHA ?? 'local').slice(0, 7)),
+      __APP_BUILD__: JSON.stringify(process.env.GITHUB_RUN_NUMBER ?? 'local')
+    }
   },
   preload: {
     build: { rollupOptions: { input: { index: resolve('src/preload/index.ts'), overlay: resolve('src/preload/overlay.ts') } } }

@@ -103,6 +103,7 @@ onMounted(async () => {
   <main>
     <header>
       <h1>PoE2 App</h1>
+      <span v-if="status.appVersion" class="muted">versão {{ status.appVersion }}<span v-if="status.appCommit"> ({{ status.appCommit }})</span> ·</span>
       <span class="muted">
         Motor: {{ status.state }}<span v-if="status.pobVersion"> · Path of Building {{ status.pobVersion }}</span>
         <span v-if="status.message"> · {{ status.message }}</span>

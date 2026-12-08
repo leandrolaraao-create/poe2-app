@@ -170,7 +170,7 @@ async function startOverlay(): Promise<void> {
 
 app.whenReady().then(() => {
   settings = new Settings(join(app.getPath('userData'), 'config.json'))
-  ipcMain.handle('engine:status', () => engineStatus)
+  ipcMain.handle('engine:status', () => ({ ...engineStatus, appVersion: app.getVersion(), appCommit: typeof __APP_COMMIT__ === 'string' ? __APP_COMMIT__ : undefined }))
   ipcMain.handle('settings:get', () => settings.get())
   ipcMain.handle('diagnostics', async (): Promise<Diagnostics> => {
     const mem = electronMemory(app.getAppMetrics())

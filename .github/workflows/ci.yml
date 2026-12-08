@@ -53,6 +53,9 @@ jobs:
       - run: npx vitest run
         env:
           POE2APP_ENGINE_DIR: build/engine
+      # Cada instalador ganha versão própria (0.1.<número da execução>), para o Windows trocar o app instalado
+      # e para a tela mostrar qual build está rodando.
+      - run: npm version "0.1.${{ github.run_number }}" --no-git-tag-version
       - run: npx electron-vite build
       - run: npx electron-builder --win --publish never
       - uses: actions/upload-artifact@v4
