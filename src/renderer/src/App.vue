@@ -72,6 +72,11 @@ async function importCode(): Promise<void> {
   skills.value = s.ok ? s.value : undefined
 }
 
+async function trackSkill(name: string, on: boolean): Promise<void> {
+  const list = await window.app.trackSkill(name, on)
+  if (settings.value) settings.value = { ...settings.value, trackedSkills: list }
+}
+
 async function chooseSkill(ev: Event): Promise<void> {
   const [g, a] = (ev.target as HTMLSelectElement).value.split('.').map(Number)
   const r = await window.app.setMainSkill(g!, a!)
@@ -204,6 +209,15 @@ onMounted(async () => {
           </template>
         </select>
       </label>
+      <div class="track">
+        <span>Acompanhar nas análises (cada skill marcada ganha a sua linha de DPS em cada item; o ranking usa a principal):</span>
+        <template v-for="g in skills?.groups ?? []" :key="'t' + g.index">
+          <label v-for="a in g.actives.filter((x) => x.name)" :key="'t' + g.index + '.' + a.index" class="trackchip">
+            <input type="checkbox" :checked="settings?.trackedSkills.includes(a.name!)" @change="trackSkill(a.name!, ($event.target as HTMLInputElement).checked)" />
+            {{ a.name }}
+          </label>
+        </template>
+      </div>
       <p v-if="build.summary.mainSkill?.disableReason" class="erro">A skill principal está desligada no PoB: {{ build.summary.mainSkill.disableReason }}</p>
       <p v-if="build.summary.equippedItems === 0 && build.summary.skillGroups === 0" class="erro">
         Este código veio vazio (sem itens e sem skills): parece que foi gerado antes de trazer o personagem para o PoB.

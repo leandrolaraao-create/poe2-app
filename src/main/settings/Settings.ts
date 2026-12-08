@@ -12,6 +12,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   editKey: { code: 'F8', ctrl: false, alt: false, shift: true },
   refreshKey: { code: 'F9', ctrl: false, alt: false, shift: false },
   pobBuildFile: '',
+  trackedSkills: [],
   resistPenalty: null,
   panelRect: { x: 76, y: 12, w: 22, h: 76 }
 }
@@ -82,6 +83,7 @@ export function sanitize(s: AppSettings): AppSettings {
     ...keys(s),
     resistPenalty: RESIST_PENALTIES.some((p) => p.value === s.resistPenalty) ? s.resistPenalty : null,
     panelRect: sanitizeRect(s.panelRect),
-    pobBuildFile: typeof s.pobBuildFile === 'string' && /\.xml$/i.test(s.pobBuildFile.trim()) ? s.pobBuildFile.trim() : ''
+    pobBuildFile: typeof s.pobBuildFile === 'string' && /\.xml$/i.test(s.pobBuildFile.trim()) ? s.pobBuildFile.trim() : '',
+    trackedSkills: Array.isArray(s.trackedSkills) ? [...new Set(s.trackedSkills.filter((n): n is string => typeof n === 'string' && n.trim() !== '').map((n) => n.trim()))].slice(0, 8) : []
   }
 }

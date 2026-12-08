@@ -43,6 +43,9 @@ export async function resolveBaseByProps(engine: Pick<EngineProcess, 'request'>,
 
 /** Ctrl+C -> PoB -> avaliação. Um pedido de cada vez (a tecla já garante isso). */
 export class ItemEvaluator {
+  /** skills acompanhadas (grupo e ativa no PoB), além da principal */
+  track: { group: number; active: number }[] = []
+
   private dict: ModDictionary
   private bases?: BaseResolver
 
@@ -76,7 +79,7 @@ export class ItemEvaluator {
     }
     const { raw, skipped } = toPobRaw(parsed)
     try {
-      const result = await this.engine.request('compare', { raw })
+      const result = await this.engine.request('compare', { raw, track: this.track })
       if (result.slots.length === 0) {
         return { ok: false, error: 'este item não vai em nenhum slot de equipamento da build', skippedLines: skipped, pobUnsupported: result.item.unsupportedLines, mismatches: [], warnings: parsed.warnings, itemName: parsed.name }
       }

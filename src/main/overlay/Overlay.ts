@@ -42,6 +42,9 @@ export class Overlay {
     ipcMain.on('overlay:skill', (_e, group: unknown, active: unknown) => {
       if (typeof group === 'number' && typeof active === 'number') this.onSkillChosen?.(group, active)
     })
+    ipcMain.on('overlay:track', (_e, name: unknown, on: unknown) => {
+      if (typeof name === 'string' && typeof on === 'boolean') this.onSkillTracked?.(name, on)
+    })
     return win
   }
 
@@ -49,6 +52,8 @@ export class Overlay {
   onRectChanged?: (r: PanelRect) => void
   /** chamado quando a pessoa escolhe outra skill na janela (modo interativo) */
   onSkillChosen?: (group: number, active: number) => void
+  /** chamado quando a pessoa marca/desmarca uma skill para acompanhar */
+  onSkillTracked?: (name: string, on: boolean) => void
 
   private skills: OverlaySkill[] = []
   private busy?: string
@@ -175,7 +180,7 @@ export class Overlay {
     for (const [key, p] of this.markers) {
       const hits = groups.flatMap((g) => g.items.filter((i) => i.key === key))
       if (hits.length === 0) continue
-      out.push({ x: p.x - this.gameBounds.x, y: p.y - this.gameBounds.y, label: hits.map((h) => (h.sub === 'depois' ? '🔒' : '') + h.rank).join('/'), verdict: hits[0]!.verdict })
+      out.push({ x: p.x - this.gameBounds.x, y: p.y - this.gameBounds.y, label: hits.map((h) => (h.sub === 'futuro' ? '🔒' : '') + h.rank).join('/'), verdict: hits[0]!.verdict })
     }
     return out
   }

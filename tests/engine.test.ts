@@ -33,6 +33,11 @@ describe.skipIf(!hasEngine)('motor do PoB (real)', () => {
     expect(s.mainSkill?.name).toBe('Orb of Storms')
     expect(s.stats.CombinedDPS).toBeCloseTo(75882.87, 1)
     expect(s.stats.Life).toBe(1736)
+    // números a mais vindos do PoB
+    expect(s.stats.TotalEHP).toBeGreaterThan(0)
+    expect(s.stats.MinMaximumHitTaken).toBeGreaterThan(0)
+    expect(s.stats.MinMaximumHitTaken).toBeLessThanOrEqual(s.stats.PhysicalMaximumHitTaken!)
+    expect(typeof s.stats.SpiritUnreserved).toBe('number')
   })
 
   it('trocar um item por ele mesmo não muda nada', async () => {
@@ -73,6 +78,24 @@ describe.skipIf(!hasEngine)('motor do PoB (real)', () => {
     const s = await engine.request('set_main_skill', { group: 1, active: spark.index })
     expect(s.mainSkill?.name).toBe('Spark')
     expect(s.stats.CombinedDPS).toBeCloseTo(spark.CombinedDPS!, 3)
+  })
+
+  it('skills acompanhadas: DPS de cada uma antes e depois, sem mudar a principal', async () => {
+    const sk = await engine.request('skills')
+    const all = sk.groups.flatMap((g) => g.actives.filter((a) => typeof a.CombinedDPS === 'number' && a.CombinedDPS > 0).map((a) => ({ group: g.index, active: a.index, name: a.name, dps: a.CombinedDPS! })))
+    const before = await engine.request('summary')
+    const eq = await engine.request('equipped')
+    const wand = eq.find((e) => e.slot === 'Weapon 1')!
+    const r = await engine.request('compare', { raw: wand.raw!, slots: { 'Weapon 1': true }, track: all.map(({ group, active }) => ({ group, active })) })
+    const tracked = r.tracked as { name?: string; before?: number }[]
+    expect(tracked.map((t) => t.name)).toEqual(all.map((a) => a.name))
+    tracked.forEach((t, i) => expect(t.before).toBeCloseTo(all[i]!.dps, 3))
+    // o mesmo item no mesmo slot: depois = antes, para cada skill
+    const after = r.slots[0]!.trackedAfter as { dps?: number }[]
+    after.forEach((a, i) => expect(a.dps).toBeCloseTo(tracked[i]!.before!, 3))
+    const now = await engine.request('summary')
+    expect(now.mainSkill?.name).toBe(before.mainSkill?.name)
+    expect(now.stats.CombinedDPS).toBe(before.stats.CombinedDPS)
   })
 })
 

@@ -3,6 +3,12 @@ import { computed, nextTick, ref, watch } from 'vue'
 import type { PanelPayload, PanelRect } from '@shared/ipc'
 import { SLOT_PT } from '@shared/sealFormat'
 import { panelRows } from '@shared/ranking'
+import { lineIcon, lineTone, slotIcon, STAT_ICON } from './icons'
+import { groupChanges, type ChangeGroup } from '@shared/changeGroups'
+import { isDpsLine, type SkillDps } from '@shared/evaluate'
+import './theme/tokens.css'
+
+const GROUP_ICON: Record<ChangeGroup, string> = { ataque: STAT_ICON.dps!, defesa: STAT_ICON.armadura!, resist: STAT_ICON.resist!, atributos: STAT_ICON.atributo! }
 
 // Janela de análise no overlay: itens avaliados na sessão, por slot, do 1 (melhor) ao pior.
 // Uso normal: só desenha, não recebe clique nem foco; a tecla mostra/esconde.
@@ -56,6 +62,9 @@ function clearClick(): void {
   hidden.value = new Set()
   window.overlay.clear()
 }
+function toggleTrack(sk: { name: string; tracked: boolean }): void {
+  if (!panel.value.busy) window.overlay.trackSkill(sk.name, !sk.tracked)
+}
 function chooseSkill(sk: { group: number; active: number; selected: boolean }): void {
   if (!sk.selected && !panel.value.busy) window.overlay.setSkill(sk.group, sk.active)
 }
@@ -63,6 +72,14 @@ function chooseSkill(sk: { group: number; active: number; selected: boolean }): 
 // "de X para Y" do DPS: número do PoB, em formato curto (12,3 mil)
 const compact = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 })
 const fmt = (n: number | undefined) => (n === undefined ? 'sem dado' : compact.format(n))
+const bandsOf = (lines: string[]) => groupChanges(lines.filter((l) => !isDpsLine(l)))
+const pct = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1, signDisplay: 'always' })
+function skillDelta(k: SkillDps): string {
+  if (k.before === undefined || k.after === undefined) return 'sem dado'
+  if (Math.abs(k.after - k.before) < 1e-6) return 'igual'
+  return k.pct === undefined ? '' : pct.format(k.pct).replace('-', '−') + '%'
+}
+const dpsTone = (a?: number, b?: number) => (a === undefined || b === undefined ? '' : b > a ? 'ganho' : b < a ? 'perda' : '')
 const mainSkill = computed(() => panel.value.skills.find((s) => s.selected)?.name)
 
 // Fora do modo interativo a lista não rola (o mouse vai para o jogo): avisa quando tem mais itens escondidos embaixo.
@@ -115,7 +132,6 @@ function stop(): void {
   if (live.value) window.overlay.saveRect({ ...live.value })
 }
 </script>
-
 <template>
   <!-- Número do rank onde o mouse estava na tecla. Some com a tecla de limpar (o app não sabe se o item mudou de lugar). -->
   <div v-for="(m, i) in panel.markers" :key="i" class="marker" :class="m.verdict" :style="{ left: m.x - 22 + 'px', top: m.y - 22 + 'px' }">{{ m.label }}</div>
@@ -127,113 +143,221 @@ function stop(): void {
     @mouseenter="enter"
     @mouseleave="leave"
   >
-    <div class="head" @mousedown="start('move', $event)">Análises da sessão<span v-if="mainSkill" class="skillname"> · {{ mainSkill }}</span></div>
+    <div class="head" @mousedown="start('move', $event)">
+      <svg class="gem" viewBox="0 0 24 24"><path d="M12 2l7 4v9l-7 7-7-7V6z" fill="#8E1B13" stroke="#C9A45C" stroke-width="1.4" /><path d="M12 6l4 2.5v5L12 17l-4-3.5v-5z" fill="#D9503C" /></svg>
+      <div class="titles">
+        <div class="title">Análises da sessão</div>
+        <div v-if="mainSkill" class="subtitle">DPS de <b>{{ mainSkill }}</b></div>
+      </div>
+    </div>
     <template v-if="panel.editing">
-      <div class="hint">Arraste pelo título para mover; puxe as bordas ou os cantos para mudar o tamanho; role a lista com a roda do mouse. Aperte a tecla de novo para terminar.</div>
+      <div class="hint">Arraste pelo título para mover; puxe as bordas ou os cantos para mudar o tamanho; role com a roda do mouse. Aperte a tecla de novo para terminar.</div>
       <div v-for="h in HANDLES" :key="h" class="handle" :class="h" @mousedown.stop="start(h, $event)"></div>
     </template>
     <!-- Botões: pegam o clique só enquanto o mouse está em cima deles (o resto da janela deixa o clique ir para o jogo). -->
     <div class="tools" @mouseenter="btnEnter" @mouseleave="btnLeave">
-      <div v-if="panel.groups.length || panel.errors.length" class="chips">
-        <button class="chip clear" :class="{ confirm: confirmClear }" @click="clearClick">{{ confirmClear ? 'Clique de novo para apagar tudo' : 'Limpar janela' }}</button>
-        <button v-if="canScroll" class="chip" title="Rolar para cima" @click="scrollBy(-1)">▲</button>
-        <button v-if="canScroll" class="chip" title="Rolar para baixo" @click="scrollBy(1)">▼</button>
-      </div>
       <div v-if="panel.groups.length > 1" class="chips">
-        <span class="label">Slots:</span>
-        <button v-for="g in panel.groups" :key="g.slot" class="chip" :class="{ on: !hidden.has(g.slot) }" @click="toggleSlot(g.slot)">{{ slotName(g.slot) }}</button>
+        <button v-for="g in panel.groups" :key="g.slot" class="chip slotchip" :class="{ on: !hidden.has(g.slot) }" :title="slotName(g.slot)" @click="toggleSlot(g.slot)">
+          <svg viewBox="0 0 24 24"><path :d="slotIcon(g.slot)" /></svg>{{ slotName(g.slot) }}
+        </button>
       </div>
       <div v-if="panel.skills.length > 1" class="chips">
-        <span class="label">Skill:</span>
-        <button v-for="sk in panel.skills" :key="sk.group + '.' + sk.active" class="chip" :class="{ on: sk.selected }" :disabled="!!panel.busy" @click="chooseSkill(sk)">{{ sk.name }}</button>
+        <span class="rowlabel">Principal</span>
+        <button v-for="sk in panel.skills" :key="sk.group + '.' + sk.active" class="chip" :class="{ on: sk.selected }" :disabled="!!panel.busy" @click="chooseSkill(sk)">
+          <svg viewBox="0 0 24 24"><path :d="STAT_ICON.dps" /></svg>{{ sk.name }}
+        </button>
+      </div>
+      <div v-if="panel.skills.length > 1" class="chips">
+        <span class="rowlabel">Acompanhar</span>
+        <button v-for="sk in panel.skills.filter((x) => !x.selected)" :key="'t' + sk.group + '.' + sk.active" class="chip track" :class="{ on: sk.tracked }" :disabled="!!panel.busy" @click="toggleTrack(sk)">
+          <span class="box">{{ sk.tracked ? '✓' : '' }}</span>{{ sk.name }}
+        </button>
+      </div>
+      <div v-if="panel.groups.length || panel.errors.length" class="chips actions">
+        <button class="chip clear" :class="{ confirm: confirmClear }" @click="clearClick">{{ confirmClear ? 'Clique de novo para apagar tudo' : 'Limpar' }}</button>
+        <button v-if="canScroll" class="chip icon" title="Rolar para cima" @click="scrollBy(-1)">▲</button>
+        <button v-if="canScroll" class="chip icon" title="Rolar para baixo" @click="scrollBy(1)">▼</button>
       </div>
     </div>
     <div v-if="panel.busy" class="busy">{{ panel.busy }}</div>
     <div ref="list" class="list" @scroll="measure">
-      <div v-if="panel.groups.length === 0 && panel.errors.length === 0" class="empty">Nenhum item avaliado ainda.</div>
-      <div v-for="g in shownGroups" :key="g.slot" class="group">
-        <div class="slot">{{ slotName(g.slot) }}</div>
+      <div v-if="panel.groups.length === 0 && panel.errors.length === 0" class="empty">Nenhum item avaliado ainda. Aperte Ctrl+C num item no jogo.</div>
+      <section v-for="g in shownGroups" :key="g.slot" class="group">
+        <header class="slot">
+          <svg viewBox="0 0 24 24"><path :d="slotIcon(g.slot)" /></svg>
+          <span>{{ slotName(g.slot) }}</span>
+        </header>
         <template v-for="(row, ri) in g.rows" :key="row.kind === 'item' ? row.item.key : row.kind + ri">
-          <div v-if="row.kind === 'sub'" class="sub">{{ row.label }}</div>
+          <div v-if="row.kind === 'sub'" class="sub" :class="row.sub">
+            <svg v-if="row.sub === 'futuro'" viewBox="0 0 24 24"><path :d="STAT_ICON.cadeado" /></svg>
+            <svg v-else-if="row.sub === 'pior'" viewBox="0 0 24 24"><path :d="STAT_ICON.aviso" /></svg>
+            <span v-else class="dot"></span>
+            {{ row.label }}
+          </div>
           <div v-else-if="row.kind === 'item'" class="entry" :class="[row.item.verdict, row.item.sub]">
-            <span class="rank">{{ row.item.rank }}º</span>
-            <span class="name">{{ row.item.name }}</span>
-            <div v-if="row.item.useNote" class="line use">🔒 {{ row.item.useNote }}</div>
-            <div class="line">{{ row.item.seal.join(' · ') }}</div>
-            <div v-if="row.item.dpsBefore !== undefined && row.item.dpsAfter !== undefined && row.item.dpsBefore !== row.item.dpsAfter" class="line dps">
-              dano: {{ fmt(row.item.dpsBefore) }} → {{ fmt(row.item.dpsAfter) }}
+            <div class="top">
+              <span class="rank" :class="'r' + Math.min(row.item.rank, 3)">{{ row.item.rank }}</span>
+              <span class="name">{{ row.item.name }}</span>
             </div>
+            <div v-if="row.item.useNote" class="lock"><svg viewBox="0 0 24 24"><path :d="STAT_ICON.cadeado" /></svg>{{ row.item.useNote }}<span class="if"> · números "se pudesse usar"</span></div>
+            <div v-if="row.item.skills.length" class="skills">
+              <div v-for="k in row.item.skills" :key="k.name" class="skill" :class="[dpsTone(k.before, k.after), { main: k.main }]">
+                <span class="sname">{{ k.name ?? 'skill principal' }}<span v-if="k.main" class="star" title="skill principal: o ranking usa esta">★</span></span>
+                <span class="sval">{{ k.before !== undefined && k.before === k.after ? fmt(k.before) : fmt(k.before) + ' → ' + fmt(k.after) }}</span>
+                <span class="spct">{{ skillDelta(k) }}</span>
+              </div>
+            </div>
+            <div v-if="bandsOf(row.item.changes).length" class="bands">
+              <div class="bandhead"><span></span><span class="g">▲ Ganha</span><span class="p">▼ Perde</span></div>
+              <div v-for="cg in bandsOf(row.item.changes)" :key="cg.group" class="band" :class="cg.group">
+                <span class="cglabel" :title="cg.label"><svg viewBox="0 0 24 24"><path :d="GROUP_ICON[cg.group]" /></svg>{{ cg.label }}</span>
+                <span class="col">
+                  <span v-for="(l, li) in cg.gains" :key="li" class="stat" :class="lineTone(l)"><svg viewBox="0 0 24 24"><path :d="lineIcon(l)" /></svg>{{ l }}</span>
+                </span>
+                <span class="col">
+                  <span v-for="(l, li) in cg.losses" :key="li" class="stat" :class="lineTone(l)"><svg viewBox="0 0 24 24"><path :d="lineIcon(l)" /></svg>{{ l.replace(/^⚠\s*/, '') }}</span>
+                </span>
+              </div>
+            </div>
+            <div v-if="bandsOf(row.item.changes).length === 0" class="stats"><span class="stat">sem mudança</span></div>
           </div>
           <div v-else class="entry unchanged" :title="row.names.join(', ')">
-            <span class="rank">{{ row.from === row.to ? row.from + 'º' : row.from + 'º–' + row.to + 'º' }}</span>
-            <span class="name">sem mudança ({{ row.names.length }} {{ row.names.length === 1 ? 'item' : 'itens' }})</span>
-            <div v-if="panel.editing" class="line">{{ row.names.join(' · ') }}</div>
+            <div class="top">
+              <span class="rank">{{ row.from === row.to ? row.from : row.from + '–' + row.to }}</span>
+              <span class="name muted">sem mudança · {{ row.names.length }} {{ row.names.length === 1 ? 'item' : 'itens' }}</span>
+            </div>
+            <div v-if="panel.editing" class="names">{{ row.names.join(' · ') }}</div>
           </div>
         </template>
-      </div>
+      </section>
       <div v-if="hidden.size && shownGroups.length === 0 && panel.groups.length" class="empty">Todos os slots estão desmarcados.</div>
-      <div v-if="panel.errors.length" class="group">
-        <div class="slot">Sem avaliação</div>
+      <section v-if="panel.errors.length" class="group">
+        <header class="slot"><svg viewBox="0 0 24 24"><path :d="STAT_ICON.aviso" /></svg><span>Sem avaliação</span></header>
         <div v-for="e in panel.errors" :key="e.at" class="entry erro">
-          <span class="name">{{ e.name }}</span>
-          <div class="line">{{ e.error }}</div>
+          <div class="top"><span class="name">{{ e.name }}</span></div>
+          <div class="stats"><span class="stat perda">{{ e.error }}</span></div>
         </div>
-      </div>
+      </section>
     </div>
-    <div v-if="more && !panel.editing" class="more">▼ mais itens abaixo: use o botão ▼ lá em cima</div>
+    <div v-if="more && !panel.editing" class="more">▼ mais itens abaixo · use o botão ▼</div>
   </div>
 </template>
 
 <style>
 .marker {
-  position: absolute; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; pointer-events: none; text-align: center;
-  font: 700 12px/18px system-ui, sans-serif; color: #fff; background: rgba(60, 60, 68, 0.95); border: 1px solid rgba(255, 255, 255, 0.5);
+  position: absolute; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; pointer-events: none; text-align: center; box-sizing: border-box;
+  font: 700 12px/18px var(--fonte-corpo); font-variant-numeric: tabular-nums; color: var(--pedra-0);
+  background: var(--ouro); border: 1px solid var(--ouro-claro); box-shadow: 0 0 0 2px rgba(11, 10, 9, 0.7);
 }
-.marker.melhor { background: rgba(40, 150, 80, 0.95); }
-.marker.pior, .marker.erro { background: rgba(190, 60, 60, 0.95); }
+.marker.pior, .marker.erro { background: var(--perda); border-color: #ffc2a0; }
+.marker.misto, .marker.igual, .marker.sem-dado { background: var(--cinza); border-color: var(--pergaminho); }
+
 .panel {
   position: absolute; box-sizing: border-box; overflow: hidden; pointer-events: none; display: flex; flex-direction: column;
-  padding: 8px 10px; border-radius: 8px; background: rgba(24, 24, 30, 0.9); color: #fff; font: 13px system-ui, sans-serif;
+  padding: 0 0 8px; border-radius: var(--raio-borda); color: var(--pergaminho); font: 13px var(--fonte-corpo); font-variant-numeric: tabular-nums;
+  background: linear-gradient(180deg, rgba(32, 27, 23, 0.97) 0, var(--overlay-bg) 64px);
+  border: 1px solid var(--bronze); border-top: 2px solid var(--ouro);
 }
-.panel .head { font-weight: 700; margin-bottom: 6px; }
-.panel.editing { pointer-events: auto; outline: 2px dashed #e0b84c; }
-.panel.editing .head { cursor: move; background: rgba(224, 184, 76, 0.25); padding: 2px 4px; border-radius: 4px; }
-.panel .hint { font-size: 11px; color: #e0b84c; margin-bottom: 6px; }
+.panel svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.panel .head { display: flex; align-items: center; gap: 8px; padding: 8px 10px 6px; }
+.panel .head .gem { width: 22px; height: 22px; stroke: none; }
+.panel .head .gem path { stroke-width: 1.4; }
+.panel .title { font: 700 14px var(--fonte-titulo); color: var(--ouro-claro); letter-spacing: 0.04em; }
+.panel .subtitle { font-size: 11px; color: var(--cinza); }
+.panel .subtitle b { color: var(--pergaminho); font-weight: 600; }
+.panel.editing { pointer-events: auto; outline: 2px dashed var(--ouro); }
+.panel.editing .head { cursor: move; background: rgba(201, 164, 92, 0.12); }
+.panel .hint { font-size: 11px; color: var(--ouro); padding: 0 10px 6px; }
 .panel .handle { position: absolute; background: transparent; }
 .panel .handle.n, .panel .handle.s { left: 8px; right: 8px; height: 8px; cursor: ns-resize; }
 .panel .handle.e, .panel .handle.w { top: 8px; bottom: 8px; width: 8px; cursor: ew-resize; }
 .panel .handle.n { top: 0; } .panel .handle.s { bottom: 0; } .panel .handle.e { right: 0; } .panel .handle.w { left: 0; }
-.panel .handle.ne, .panel .handle.nw, .panel .handle.se, .panel .handle.sw { width: 14px; height: 14px; background: #e0b84c; border-radius: 3px; }
+.panel .handle.ne, .panel .handle.nw, .panel .handle.se, .panel .handle.sw { width: 12px; height: 12px; background: var(--ouro); border-radius: 2px; }
 .panel .handle.ne { top: 0; right: 0; cursor: nesw-resize; } .panel .handle.sw { bottom: 0; left: 0; cursor: nesw-resize; }
 .panel .handle.nw { top: 0; left: 0; cursor: nwse-resize; } .panel .handle.se { bottom: 0; right: 0; cursor: nwse-resize; }
-.panel .empty { opacity: 0.7; }
-.panel .skillname { font-weight: 400; opacity: 0.8; }
-.panel .list { flex: 1 1 auto; min-height: 0; overflow: hidden; }
-.panel.editing .list { overflow-y: auto; scrollbar-width: thin; scrollbar-color: #e0b84c rgba(255, 255, 255, 0.08); }
-.panel .list::-webkit-scrollbar { width: 8px; }
-.panel .list::-webkit-scrollbar-thumb { background: #e0b84c; border-radius: 4px; }
-.panel .list::-webkit-scrollbar-track { background: rgba(255, 255, 255, 0.08); }
-.panel .tools { pointer-events: auto; align-self: flex-start; max-width: 100%; }
-.panel .chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 6px; }
-.panel .chips .label { font-size: 11px; opacity: 0.7; margin-right: 2px; }
-.panel .chip { font: 11px system-ui, sans-serif; color: #ccc; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 10px; padding: 1px 8px; cursor: pointer; }
-.panel .chip.on { color: #fff; background: rgba(224, 184, 76, 0.35); border-color: #e0b84c; }
-.panel .chip.clear { color: #ffb0b0; border-color: rgba(255, 90, 90, 0.6); }
-.panel .chip.clear.confirm { color: #fff; background: rgba(190, 60, 60, 0.8); border-color: #ff5a5a; }
+
+.panel .tools { pointer-events: auto; align-self: stretch; padding: 0 10px; }
+.panel .chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 5px; }
+.panel .chip {
+  display: inline-flex; align-items: center; gap: 4px; font: 500 11px var(--fonte-corpo); color: var(--cinza); cursor: pointer;
+  background: var(--pedra-2); border: 1px solid var(--bronze); border-radius: var(--raio-borda); padding: 2px 7px;
+}
+.panel .chip:hover { color: var(--pergaminho); border-color: var(--ouro); }
+.panel .chip.on { color: var(--ouro-claro); border-color: var(--ouro); background: rgba(201, 164, 92, 0.16); }
+.panel .rowlabel { font-size: 9.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cinza); width: 74px; }
+.panel .chip.track .box { display: inline-flex; align-items: center; justify-content: center; width: 10px; height: 10px; border: 1px solid currentColor; border-radius: 2px; font-size: 9px; line-height: 1; }
+.panel .chip.icon { padding: 2px 6px; }
+.panel .chip.clear { color: #f3a98b; }
+.panel .chip.clear.confirm { color: #fff; background: var(--sangue); border-color: #e2554c; }
 .panel .chip:disabled { opacity: 0.5; cursor: wait; }
-.panel .busy { font-size: 12px; color: #e0b84c; margin-bottom: 4px; }
-.panel .more { font-size: 11px; opacity: 0.75; padding-top: 4px; border-top: 1px solid rgba(255, 255, 255, 0.15); }
-.panel .line.dps { opacity: 0.75; }
-.panel .sub { font-size: 11px; font-weight: 700; color: #e0b84c; margin: 4px 0 3px; }
-.panel .entry.depois { opacity: 0.85; }
-.panel .line.use { color: #e0b84c; }
-.panel .entry.unchanged { border-left-color: #555; opacity: 0.75; }
-.panel .group { margin-bottom: 8px; }
-.panel .slot { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.7; margin-bottom: 3px; }
-.panel .entry { border-left: 4px solid #888; padding: 2px 8px; margin-bottom: 4px; }
-.panel .rank { font-weight: 700; margin-right: 6px; }
-.panel .name { font-weight: 600; }
-.panel .line { opacity: 0.9; font-size: 12px; }
-.panel .entry.melhor { border-left-color: #3ccf6e; }
-.panel .entry.pior, .panel .entry.erro { border-left-color: #ff5a5a; }
+.panel .busy { font-size: 12px; color: var(--ouro); padding: 0 10px 4px; }
+
+.panel .list { flex: 1 1 auto; min-height: 0; overflow: hidden; padding: 0 10px; }
+.panel.editing .list { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--ouro) rgba(255, 255, 255, 0.06); }
+.panel .list::-webkit-scrollbar { width: 8px; }
+.panel .list::-webkit-scrollbar-thumb { background: var(--ouro); border-radius: 4px; }
+.panel .list::-webkit-scrollbar-track { background: rgba(255, 255, 255, 0.06); }
+.panel .empty { color: var(--cinza); padding: 4px 0; }
+
+.panel .group { margin: 4px 0 10px; }
+.panel .slot {
+  display: flex; align-items: center; gap: 6px; padding: 4px 0 3px; margin-bottom: 4px; border-bottom: 1px solid var(--bronze);
+  font: 600 12px var(--fonte-titulo); color: var(--ouro-claro); letter-spacing: 0.06em; text-transform: uppercase;
+}
+.panel .slot svg { color: var(--ouro); width: 16px; height: 16px; }
+.panel .sub { display: flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; margin: 6px 0 3px; }
+.panel .sub svg { width: 12px; height: 12px; }
+.panel .sub .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ganho); }
+.panel .sub.agora { color: var(--ganho); }
+.panel .sub.futuro { color: var(--ouro); }
+.panel .sub.pior { color: var(--perda); }
+
+.panel .entry { position: relative; padding: 5px 8px 5px 10px; margin-bottom: 4px; border-radius: var(--raio-borda); background: rgba(32, 27, 23, 0.85); border-left: 3px solid var(--bronze); }
+.panel .entry.agora.melhor { border-left-color: var(--ganho); }
+.panel .entry.futuro { border-left-color: var(--ouro); }
+.panel .entry.pior, .panel .entry.erro { border-left-color: var(--perda); }
+.panel .entry .top { display: flex; align-items: baseline; gap: 6px; }
+.panel .rank {
+  flex: none; min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 9px; text-align: center;
+  font: 700 11px/16px var(--fonte-corpo); color: var(--pergaminho); background: var(--pedra-2); border: 1px solid var(--bronze);
+}
+.panel .rank.r1 { background: var(--ouro); color: var(--pedra-0); border-color: var(--ouro-claro); }
+.panel .rank.r2 { border-color: var(--ouro); color: var(--ouro-claro); }
+.panel .name { font-weight: 600; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panel .name.muted { color: var(--cinza); font-weight: 500; }
+.panel .dps { flex: none; font-size: 12px; font-weight: 600; color: var(--cinza); }
+.panel .dps.ganho { color: var(--ganho); }
+.panel .dps.perda { color: var(--perda); }
+.panel .lock { display: flex; align-items: center; gap: 4px; margin-top: 3px; font-size: 11.5px; color: var(--ouro); }
+.panel .lock .if { color: var(--cinza); }
+.panel .stats { display: flex; flex-wrap: wrap; gap: 2px 10px; min-width: 0; }
+.panel .skills { margin-top: 4px; padding: 3px 6px; border-radius: var(--raio-borda); background: rgba(11, 10, 9, 0.45); display: grid; grid-template-columns: 1fr auto auto; column-gap: 10px; row-gap: 1px; }
+.panel .skill { display: contents; font-size: 12px; }
+.panel .skill > * { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.panel .skill .sname { color: var(--pergaminho); font-weight: 600; min-width: 0; }
+.panel .skill:not(.main) .sname { font-weight: 500; color: #d6ccb8; }
+.panel .skill .star { color: var(--ouro); margin-left: 3px; font-size: 10px; }
+.panel .skill .sval { color: var(--cinza); justify-self: end; }
+.panel .skill .spct { justify-self: end; color: var(--cinza); font-weight: 600; }
+.panel .skill.ganho .spct { color: var(--ganho); }
+.panel .skill.perda .spct { color: var(--perda); }
+.panel .skill .sname::before { content: '⚡'; color: var(--ouro); font-size: 10px; margin-right: 2px; }
+.panel .bands { margin-top: 4px; display: grid; grid-template-columns: 80px 1fr 1fr; column-gap: 6px; }
+.panel .bandhead, .panel .band { display: contents; }
+.panel .bandhead span { font-size: 9.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; padding-bottom: 2px; }
+.panel .bandhead .g { color: var(--ganho); } .panel .bandhead .p { color: var(--perda); }
+.panel .band > span { padding: 3px 0; border-top: 1px solid rgba(74, 59, 42, 0.6); }
+.panel .band .col { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.panel .band .col:nth-child(3) { padding-left: 6px; border-left: 1px solid rgba(74, 59, 42, 0.6); }
+.panel .cglabel { display: inline-flex; align-items: flex-start; gap: 4px; font-size: 10px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--cinza); white-space: nowrap; }
+.panel .cglabel svg { width: 11px; height: 11px; color: var(--ouro); margin-top: 1px; }
+.panel .stat { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--pergaminho); }
+.panel .stat svg { width: 12px; height: 12px; color: var(--cinza); }
+.panel .stat.ganho { color: var(--ganho); } .panel .stat.ganho svg { color: var(--ganho); }
+.panel .stat.perda { color: var(--perda); } .panel .stat.perda svg { color: var(--perda); }
+.panel .stat.aviso { color: #ffb38a; } .panel .stat.aviso svg { color: #ffb38a; }
+.panel .stat.extra { font-size: 11.5px; }
+.panel .entry.unchanged { background: transparent; border-left-color: var(--pedra-2); padding-top: 2px; padding-bottom: 2px; }
+.panel .names { font-size: 11px; color: var(--cinza); margin-top: 2px; }
+.panel .more { font-size: 11px; color: var(--cinza); padding: 5px 10px 0; border-top: 1px solid var(--bronze); margin: 0 10px; }
 </style>

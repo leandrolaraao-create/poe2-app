@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { EvaluationRecord } from '@shared/ipc'
-import { describeBreak, ELEMENT_PT, type Delta } from '@shared/evaluate'
+import { describeBreak, ELEMENT_PT, useNote, type Delta } from '@shared/evaluate'
 import { SLOT_PT } from '@shared/sealFormat'
 
 defineProps<{ record: EvaluationRecord }>()
@@ -13,6 +13,8 @@ function fmt(d: Delta, suffix = ''): string {
   const pct = d.pct !== undefined && Math.abs(diff) > 0 ? ` (${sign}${nf.format(Math.abs(d.pct))}%)` : ''
   return `${nf.format(d.before)}${suffix} → ${nf.format(d.after)}${suffix}${pct}`
 }
+/** linha que não muda fica escondida (DPS sempre aparece; "sem dado" também, para não sumir em silêncio) */
+const changed = (d: Delta) => d.before === undefined || d.after === undefined || Math.abs(d.diff ?? 0) > 1e-6
 const PROP_PT: Record<string, string> = {
   armour: 'armadura', energyShield: 'escudo de energia', spirit: 'espírito', physMin: 'dano físico mín.', physMax: 'dano físico máx.',
   attackRate: 'ataques por segundo', critChance: 'chance de crítico'
@@ -29,17 +31,16 @@ const PROP_PT: Record<string, string> = {
         <p v-for="b in s.breaks" :key="b.kind" class="erro">{{ describeBreak(b) }}</p>
         <table>
           <tr><th>DPS ({{ record.evaluation.mainSkill ?? 'skill principal' }})</th><td>{{ fmt(s.dps) }}</td></tr>
-          <tr><th>Vida</th><td>{{ fmt(s.life) }}</td></tr>
-          <tr><th>ES</th><td>{{ fmt(s.es) }}</td></tr>
-          <tr v-for="r in s.resists" :key="r.element">
+          <tr v-if="changed(s.life)"><th>Vida</th><td>{{ fmt(s.life) }}</td></tr>
+          <tr v-if="changed(s.es)"><th>ES</th><td>{{ fmt(s.es) }}</td></tr>
+          <tr v-for="x in s.extras ?? []" :key="x.key"><th>{{ x.label }}</th><td>{{ fmt(x, x.unit === '%' ? '%' : '') }}</td></tr>
+          <tr v-for="r in s.resists.filter(changed)" :key="r.element">
             <th>{{ ELEMENT_PT[r.element] }}</th>
             <td>{{ fmt(r, '%') }}<span v-if="r.missingAfter !== undefined">{{ r.missingAfter === 0 ? ' · no cap' : ` · faltam ${r.missingAfter}% para o cap` }}</span></td>
           </tr>
         </table>
-        <p v-if="s.usability.canUse === false" class="erro">
-          Ainda não pode usar<span v-if="s.usability.levelsToGo">: libera em {{ s.usability.levelsToGo }} nível(is)</span>
-          <span v-for="m in s.usability.missingAttrs" :key="m.attr"> · falta {{ m.need - m.have }} de {{ m.attr }}</span>
-        </p>
+        <p class="muted small">Linhas que não mudam ficam escondidas.</p>
+        <p v-if="s.usability.canUse === false" class="aviso">🔒 Ainda não pode usar: {{ useNote(s.usability) }} (os números acima são "se pudesse usar")</p>
       </div>
     </template>
     <div v-if="record.mismatches.length" class="erro">
@@ -63,5 +64,7 @@ const PROP_PT: Record<string, string> = {
 .slot.melhor { border-left-color: #3ccf6e; }
 .slot.pior { border-left-color: #ff5a5a; }
 .slot h4 { margin: 0.2rem 0; font-size: 0.9rem; }
+.aviso { color: #e0b84c; }
+.small { font-size: 0.8rem; margin: 0.2rem 0; }
 .slot th { text-align: left; font-weight: 400; color: #9a9aa5; padding-right: 1rem; }
 </style>

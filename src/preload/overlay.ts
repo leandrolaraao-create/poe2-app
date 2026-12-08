@@ -11,6 +11,7 @@ const api: OverlayApi = {
   setInteractive: (on) => ipcRenderer.send('overlay:interactive', on),
   saveRect: (r) => ipcRenderer.send('overlay:rect', r),
   setSkill: (group, active) => ipcRenderer.send('overlay:skill', group, active),
+  trackSkill: (name, on) => ipcRenderer.send('overlay:track', name, on),
   clear: () => ipcRenderer.send('overlay:clear')
 }
 

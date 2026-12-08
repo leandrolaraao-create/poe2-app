@@ -9,6 +9,9 @@ export type StatKey =
   | 'FireResistOverCap' | 'ColdResistOverCap' | 'LightningResistOverCap' | 'ChaosResistOverCap'
   | 'Str' | 'Dex' | 'Int' | 'ReqStr' | 'ReqDex' | 'ReqInt'
   | 'Armour' | 'Evasion' | 'TotalEHP'
+  | 'Spirit' | 'SpiritUnreserved' | 'EffectiveBlockChance' | 'EffectiveSpellBlockChance'
+  | 'PhysicalMaximumHitTaken' | 'FireMaximumHitTaken' | 'ColdMaximumHitTaken' | 'LightningMaximumHitTaken' | 'ChaosMaximumHitTaken'
+  | 'MinMaximumHitTaken'
 
 export type Stats = Partial<Record<StatKey, number>>
 
@@ -85,6 +88,16 @@ export interface SlotComparison {
   after: Stats
   reqSourcesAfter?: ReqSources
   mainSkillAfter?: MainSkill
+  /** DPS de cada skill acompanhada com este item (mesma ordem de CompareResult.tracked); ausente = sem dado */
+  trackedAfter?: { dps?: number }[] | Record<string, never>
+}
+
+export interface TrackedSkillDps {
+  group: number
+  active: number
+  name?: string
+  /** DPS com o equipado; ausente = sem dado */
+  before?: number
 }
 
 export interface CompareResult {
@@ -94,6 +107,8 @@ export interface CompareResult {
   mainSkillBefore?: MainSkill
   /** nível do personagem na build */
   level?: number
+  /** skills que a pessoa marcou para acompanhar */
+  tracked?: TrackedSkillDps[] | Record<string, never>
   slots: SlotComparison[]
 }
 
@@ -111,7 +126,7 @@ export interface EngineCommands {
   skills: { params: Record<string, never>; result: SkillList }
   set_main_skill: { params: { group: number; active?: number }; result: BuildSummary }
   equipped: { params: Record<string, never>; result: EquippedSlot[] }
-  compare: { params: { raw: string; slots?: Record<string, true> }; result: CompareResult }
+  compare: { params: { raw: string; slots?: Record<string, true>; track?: { group: number; active: number }[] }; result: CompareResult }
   set_config: { params: { name: 'resistancePenalty'; value: number | null }; result: BuildSummary }
   node_gains: { params: { maxDist: number }; result: NodeGains }
   base_info: { params: { names: string[] }; result: BaseInfo[] | Record<string, never> }

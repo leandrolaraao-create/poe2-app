@@ -66,6 +66,9 @@ local STAT_KEYS = {
 	"FireResistOverCap", "ColdResistOverCap", "LightningResistOverCap", "ChaosResistOverCap",
 	"Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt",
 	"Armour", "Evasion", "TotalEHP",
+	-- números a mais (fase 1, 08/12): todos saem prontos do PoB
+	"Spirit", "SpiritUnreserved", "EffectiveBlockChance", "EffectiveSpellBlockChance",
+	"PhysicalMaximumHitTaken", "FireMaximumHitTaken", "ColdMaximumHitTaken", "LightningMaximumHitTaken", "ChaosMaximumHitTaken",
 }
 
 local function pickStats(output)
@@ -74,6 +77,13 @@ local function pickStats(output)
 		local v = output[k]
 		if type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge then t[k] = v end
 	end
+	-- maior golpe aguentado do tipo mais fraco (o PoB calcula um por tipo; aqui só se pega o menor)
+	local minHit
+	for _, d in ipairs({ "Physical", "Fire", "Cold", "Lightning", "Chaos" }) do
+		local v = t[d .. "MaximumHitTaken"]
+		if v and (not minHit or v < minHit) then minHit = v end
+	end
+	t.MinMaximumHitTaken = minHit
 	return t
 end
 
@@ -374,6 +384,23 @@ function commands.base_info(p)
 	return out
 end
 
+local function dpsOf(env)
+	local v = env.player.output.CombinedDPS
+	if type(v) == "number" and v == v and v ~= math.huge then return v end
+	return nil
+end
+
+-- Roda fn com a skill t (grupo, ativa) como a do cálculo; devolve a escolha da build como estava.
+local function withSkill(t, fn)
+	local g = build.skillsTab.socketGroupList[t.group]
+	local old = g.mainActiveSkill
+	if t.active then g.mainActiveSkill = t.active end
+	local ok, r = pcall(fn)
+	g.mainActiveSkill = old
+	if not ok then error(r) end
+	return r
+end
+
 -- Compara um item (texto do Ctrl+C) com cada slot onde ele cabe.
 function commands.compare(p)
 	requireBuild()
@@ -384,12 +411,31 @@ function commands.compare(p)
 	if not item.quality then item.quality = 0 end
 	local baseEnv = runCalc()
 	local res = { item = itemInfo(item), before = pickStats(baseEnv.player.output), reqSourcesBefore = reqSources(baseEnv.player.output), mainSkillBefore = mainSkillInfo(baseEnv), level = build.characterLevel, slots = {} }
+	-- Skills que a pessoa marcou para acompanhar: DPS de cada uma antes e depois da troca (cada uma calculada como principal).
+	local tracks = {}
+	for _, t in ipairs(p.track or {}) do
+		local g = build.skillsTab.socketGroupList[t.group]
+		if g and g.enabled ~= false then tracks[#tracks + 1] = { group = t.group, active = t.active } end
+	end
+	res.tracked = {}
+	for i, t in ipairs(tracks) do
+		res.tracked[i] = withSkill(t, function()
+			local env = runCalc({ mainSocketGroup = t.group })
+			local ms = mainSkillInfo(env) or {}
+			return { group = t.group, active = t.active, name = ms.name, before = dpsOf(env) }
+		end)
+	end
 	for _, slot in ipairs(equipmentSlots()) do
 		local name = slot.slotName
 		if (not p.slots or p.slots[name]) and build.itemsTab:IsItemValidForSlot(item, name) then
 			local cur = build.itemsTab.items[slot.selItemId]
 			local env = runCalc({ repSlotName = name, repItem = item })
+			local trackedAfter = {}
+			for i, t in ipairs(tracks) do
+				trackedAfter[i] = { dps = withSkill(t, function() return dpsOf(runCalc({ mainSocketGroup = t.group, repSlotName = name, repItem = item })) end) }
+			end
 			res.slots[#res.slots + 1] = {
+				trackedAfter = trackedAfter,
 				slot = name,
 				current = cur and itemInfo(cur) or nil,
 				after = pickStats(env.player.output),

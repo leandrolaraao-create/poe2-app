@@ -61,4 +61,10 @@ describe('Ctrl+C em português (amostras reais, modo avançado)', () => {
   it('texto que não é item', () => {
     expect(() => parseCtrlC('qualquer coisa', dict)).toThrow(CtrlCError)
   })
+
+  it('item Normal (branco): só a base, sem nome', () => {
+    // montado no formato das amostras (raridade "Normal" vista no print do Leandro de 08/12; falta amostra real)
+    const t = 'Classe do Item: Peitorais\nRaridade: Normal\nCouraça Enferrujada\n--------\nArmadura: 35\n--------\nRequer: Nível 5\n--------\nNível do Item: 10\n'
+    expect(parseCtrlC(t, dict)).toMatchObject({ rarity: 'NORMAL', name: undefined, basePt: 'Couraça Enferrujada', itemLevel: 10 })
+  })
 })

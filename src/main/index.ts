@@ -166,9 +166,13 @@ async function refreshOverlaySkills(): Promise<void> {
   if (!builds || !buildLoaded) return overlay.setSkills([])
   try {
     const list = await builds.skills()
-    overlay.setSkills(list.groups.flatMap((g) => g.actives
+    const tracked = new Set(settings.get().trackedSkills)
+    const all = list.groups.flatMap((g) => g.actives
       .filter((a) => a.name)
-      .map((a) => ({ group: g.index, active: a.index, name: a.name!, selected: list.mainGroup === g.index && g.mainActive === a.index }))))
+      .map((a) => ({ group: g.index, active: a.index, name: a.name!, selected: list.mainGroup === g.index && g.mainActive === a.index, tracked: tracked.has(a.name!) })))
+    overlay.setSkills(all)
+    // a principal já vem no cálculo normal; as outras marcadas ganham a sua linha de DPS
+    if (evaluator) evaluator.track = all.filter((s) => s.tracked && !s.selected).map((s) => ({ group: s.group, active: s.active }))
   } catch (err) { log(`ERRO lista de skills: ${(err as Error).message}`) }
 }
 
@@ -193,13 +197,24 @@ function recalcRanked(): Promise<void> {
   return recalcChain
 }
 
+/** Marca/desmarca uma skill para acompanhar; recalcula os itens da sessão para trazer a linha dela. */
+async function trackSkill(name: string, on: boolean): Promise<string[]> {
+  const cur = settings.get()
+  const list = on ? [...cur.trackedSkills.filter((n) => n !== name), name] : cur.trackedSkills.filter((n) => n !== name)
+  const saved = settings.set({ ...cur, trackedSkills: list })
+  log(`skills acompanhadas: ${saved.trackedSkills.join(', ') || 'nenhuma'}`)
+  await refreshOverlaySkills()
+  await recalcRanked()
+  return saved.trackedSkills
+}
+
 async function changeMainSkill(group: number, active: number): Promise<BuildSummary> {
   if (!builds) throw new Error('motor não está pronto')
   const value = await builds.setMainSkill(group, active)
   log(`skill principal trocada: ${value.mainSkill?.name ?? '?'}`)
   // O DPS do ranking é da skill principal: recalcula os itens da sessão com a skill nova.
-  await recalcRanked()
   await refreshOverlaySkills()
+  await recalcRanked()
   mainWindow?.webContents.send('build:summary', value)
   return value
 }
@@ -229,8 +244,8 @@ async function loadPobFile(file: string, keepRanking: boolean): Promise<ImportRe
   buildLoaded = true
   const pen = settings.get().resistPenalty
   const out = pen !== null ? { ...r, summary: await builds.setResistPenalty(pen) } : r
-  await recalcRanked()
   await refreshOverlaySkills()
+  await recalcRanked()
   return out
 }
 
@@ -379,7 +394,7 @@ if (firstInstance) app.whenReady().then(() => {
     // posição/tamanho da janela de análise só muda pelo modo de ajuste no jogo
     // posição da janela e arquivo do PoB só mudam pelos próprios caminhos (a tela pode ter uma cópia velha)
     const cur = settings.get()
-    const saved = settings.set({ ...s, panelRect: cur.panelRect, pobBuildFile: cur.pobBuildFile })
+    const saved = settings.set({ ...s, panelRect: cur.panelRect, pobBuildFile: cur.pobBuildFile, trackedSkills: cur.trackedSkills })
     keyGate?.setCombos(combosFor(saved.copyKeys))
     panelGate?.setCombos(panelCombos(saved.panelKey))
     clearGate?.setCombos(panelCombos(saved.clearKey))
@@ -396,6 +411,10 @@ if (firstInstance) app.whenReady().then(() => {
   ipcMain.handle('build:skills', async () => {
     if (!builds || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     try { return { ok: true, value: await builds.skills() } } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  ipcMain.handle('build:trackSkill', async (_e, name: unknown, on: unknown) => {
+    if (typeof name !== 'string' || typeof on !== 'boolean') return settings.get().trackedSkills
+    return trackSkill(name, on)
   })
   ipcMain.handle('build:setMainSkill', async (_e, group: unknown, active: unknown) => {
     if (!builds || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
@@ -423,6 +442,9 @@ if (firstInstance) app.whenReady().then(() => {
   ipcMain.handle('overlay:toggleEdit', () => overlay.toggleEdit())
   ipcMain.handle('overlay:clear', () => overlay.clearSession())
   overlay.onCleared = () => { lastSeal = undefined; log('janela de análise limpa') }
+  overlay.onSkillTracked = (name, on) => {
+    trackSkill(name, on).catch((err: Error) => { overlay.setBusy(undefined); log(`ERRO acompanhar skill: ${err.message}`) })
+  }
   overlay.onSkillChosen = (group, active) => {
     changeMainSkill(group, active).catch((err: Error) => { overlay.setBusy(undefined); log(`ERRO trocar skill pelo overlay: ${err.message}`) })
   }

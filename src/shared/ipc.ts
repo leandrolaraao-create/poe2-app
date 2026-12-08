@@ -50,6 +50,8 @@ export interface AppSettings {
   refreshKey: HotKey | null
   /** arquivo .xml da build salvo pelo Path of Building; '' = nenhum */
   pobBuildFile: string
+  /** skills que a pessoa acompanha nas análises (pelo nome): cada uma ganha a sua linha de DPS em cada item */
+  trackedSkills: string[]
   /** penalidade de resistência usada nas contas: null = a que veio no código do PoB; senão 0, -10 … -60 */
   resistPenalty: number | null
   /** posição e tamanho da janela de análise, em % da janela do jogo */
@@ -109,6 +111,8 @@ export interface OverlaySkill {
   active: number
   name: string
   selected: boolean
+  /** acompanhada nas análises (linha de DPS própria em cada item) */
+  tracked: boolean
 }
 
 /** Uma avaliação feita pela tecla, para o painel mostrar com todos os detalhes. */
@@ -179,6 +183,8 @@ export interface AppApi {
   refreshPobFile(): Promise<Result<ImportResult>>
   getSkills(): Promise<Result<SkillList>>
   setMainSkill(group: number, active: number): Promise<Result<BuildSummary>>
+  /** marca/desmarca uma skill para acompanhar nas análises; devolve a lista nova */
+  trackSkill(name: string, on: boolean): Promise<string[]>
   /** liga/desliga o modo de mover e redimensionar a janela de análise no overlay */
   toggleOverlayEdit(): Promise<void>
   /** apaga os itens da janela de análise */
@@ -219,6 +225,8 @@ export interface OverlayApi {
   saveRect(r: PanelRect): void
   /** modo interativo: trocar a skill principal (o ranking é recalculado com ela) */
   setSkill(group: number, active: number): void
+  /** marca/desmarca uma skill para acompanhar nas análises */
+  trackSkill(name: string, on: boolean): void
   /** modo interativo: apagar os itens da janela */
   clear(): void
 }

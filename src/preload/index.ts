@@ -9,6 +9,7 @@ const api: AppApi = {
   refreshPobFile: () => ipcRenderer.invoke('build:refreshPobFile'),
   getSkills: () => ipcRenderer.invoke('build:skills'),
   setMainSkill: (group, active) => ipcRenderer.invoke('build:setMainSkill', group, active),
+  trackSkill: (name, on) => ipcRenderer.invoke('build:trackSkill', name, on),
   setResistPenalty: (value) => ipcRenderer.invoke('build:setResistPenalty', value),
   nodeGains: (maxDist) => ipcRenderer.invoke('build:nodeGains', maxDist),
   toggleOverlayEdit: () => ipcRenderer.invoke('overlay:toggleEdit'),

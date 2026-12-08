@@ -64,7 +64,7 @@ export interface ShownProps {
 export class CtrlCError extends Error {}
 
 // Rótulos vistos nas amostras.
-const RARITY_PT: Record<string, Rarity> = { 'Único': 'UNIQUE', 'Raro': 'RARE', 'Mágico': 'MAGIC' }
+const RARITY_PT: Record<string, Rarity> = { 'Único': 'UNIQUE', 'Raro': 'RARE', 'Mágico': 'MAGIC', Normal: 'NORMAL' }
 const SEP = /^-{8}\s*$/
 const CANNOT_USE = 'Você não pode usar este item. Os efeitos serão ignorados.'
 // Atributos nas exigências: "For" e "Int" vistos nas amostras. Destreza ainda não apareceu.

@@ -2,7 +2,7 @@
 // ESCOLHA DO APP (provisória até a nota da fase 4): primeiro quem não quebra nada, depois maior variação
 // de DPS, depois vida, depois ES. Variação sem dado fica abaixo das que têm número. Nenhum peso inventado.
 
-import { useNote, type SlotEvaluation } from './evaluate'
+import { formatExtra, useNote, type SkillDps, type SlotEvaluation } from './evaluate'
 
 export interface RankInput {
   /** identifica o item (texto copiado); avaliar de novo o mesmo item substitui a entrada antiga */
@@ -25,8 +25,16 @@ export interface RankedItem {
   dpsAfter?: number
   /** a troca não muda nada que o app mostra (o selo diz "sem mudança") */
   unchanged: boolean
-  /** subgrupo: pode usar agora, ou ainda não (falta nível/atributo); cada subgrupo tem a sua numeração */
-  sub: 'agora' | 'depois'
+  /** grupo dentro do slot, cada um com a sua numeração:
+   *  agora = pode usar e não piora nem quebra; futuro = ainda não pode usar (falta nível/atributo), números "se pudesse usar";
+   *  pior = piora ou quebra algo da build */
+  sub: Sub
+  /** números a mais do PoB que mudam (▲/▼ prontos) */
+  extras: string[]
+  /** tudo que soma ou reduz contra o equipado */
+  changes: string[]
+  /** DPS da principal e das skills acompanhadas (fica logo abaixo do nome) */
+  skills: SkillDps[]
   /** o que falta para usar, curto ("Nv 34 (faltam 3) · +31 Int") */
   useNote?: string
 }
@@ -49,7 +57,17 @@ function desc(a: number | undefined, b: number | undefined): number {
   return b - a
 }
 
-const later = (e: SlotEvaluation) => (e.usability.canUse === false ? 1 : 0)
+export type Sub = 'agora' | 'futuro' | 'pior'
+export const SUB_LABEL: Record<Sub, string> = { agora: 'Upgrade agora', futuro: 'Upgrade futuro', pior: 'Pior ou quebra a build' }
+const SUB_ORDER: Record<Sub, number> = { agora: 0, futuro: 1, pior: 2 }
+
+/** ESCOLHA DO APP (aprovada pelo Leandro em 08/12): quebra ou piora vai para "pior", mesmo que ainda não dê para usar. */
+export function subOf(e: SlotEvaluation): Sub {
+  if (e.breaks.length > 0 || e.verdict === 'pior') return 'pior'
+  if (e.usability.canUse === false) return 'futuro'
+  return 'agora'
+}
+const later = (e: SlotEvaluation) => SUB_ORDER[subOf(e)]
 
 export function compareSlot(a: SlotEvaluation, b: SlotEvaluation): number {
   if (later(a) !== later(b)) return later(a) - later(b)
@@ -76,12 +94,12 @@ export function rankBySlot(items: RankInput[]): SlotGroup[] {
       items: list
         .sort((x, y) => compareSlot(x.ev, y.ev))
         .map(({ item, ev }, i, all) => {
-          const sub: RankedItem['sub'] = later(ev) ? 'depois' : 'agora'
-          const rank = sub === 'agora' ? i + 1 : i + 1 - all.filter((x) => !later(x.ev)).length
+          const sub = subOf(ev)
+          const rank = i + 1 - all.filter((x) => later(x.ev) < SUB_ORDER[sub]).length
           return {
             rank, key: item.key, name: item.name, at: item.at, verdict: ev.verdict, breaks: ev.breaks.length, seal: ev.seal,
             dpsBefore: ev.dps.before, dpsAfter: ev.dps.after, unchanged: ev.seal.length === 1 && ev.seal[0] === UNCHANGED,
-            sub, useNote: useNote(ev.usability) || undefined
+            sub, useNote: useNote(ev.usability) || undefined, extras: (ev.extras ?? []).map(formatExtra), changes: ev.changes ?? ev.seal, skills: ev.skills ?? []
           }
         })
     }))
@@ -89,18 +107,17 @@ export function rankBySlot(items: RankInput[]): SlotGroup[] {
 
 /** Pedaço da lista do slot para a janela: item normal, ou vários "sem mudança" seguidos juntos numa linha. */
 export type PanelRow =
-  | { kind: 'sub'; label: string }
+  | { kind: 'sub'; sub: Sub; label: string }
   | { kind: 'item'; item: RankedItem }
   | { kind: 'unchanged'; from: number; to: number; names: string[] }
 
 export function panelRows(items: RankedItem[]): PanelRow[] {
   const out: PanelRow[] = []
-  const hasLater = items.some((i) => i.sub === 'depois')
-  let sub: RankedItem['sub'] | undefined
+  let sub: Sub | undefined
   for (const it of items) {
-    if (hasLater && it.sub !== sub) {
+    if (it.sub !== sub) {
       sub = it.sub
-      out.push({ kind: 'sub', label: sub === 'agora' ? 'Pode usar agora' : 'Ainda não pode usar' })
+      out.push({ kind: 'sub', sub, label: SUB_LABEL[sub] })
     }
     const last = out[out.length - 1]
     if (it.unchanged && last?.kind === 'unchanged') { last.to = it.rank; last.names.push(it.name); continue }
