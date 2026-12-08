@@ -17,7 +17,9 @@ cpSync(need[2], join(out, 'lua-utf8.dll'))
 cpSync(join(root, 'engine', 'bridge.lua'), join(out, 'bridge.lua'))
 // build real usada no autoteste das atualizações do motor
 cpSync(join(root, 'tests', 'fixtures', 'build-a.xml'), join(out, 'selftest.xml'))
-cpSync(join(pob, 'src'), join(out, 'pob', 'src'), { recursive: true })
+// Sem as imagens da árvore e da interface: o motor sem interface não desenha nada (~350 MB a menos no instalador).
+const IMAGE = /\.(png|jpe?g|dds|zst|webp)$/i
+cpSync(join(pob, 'src'), join(out, 'pob', 'src'), { recursive: true, filter: (f) => !IMAGE.test(f) })
 cpSync(join(pob, 'runtime', 'lua'), join(out, 'pob', 'runtime', 'lua'), { recursive: true })
 cpSync(join(pob, 'manifest.xml'), join(out, 'pob', 'manifest.xml'))
 cpSync(join(pob, 'LICENSE.md'), join(out, 'pob', 'LICENSE.md'))

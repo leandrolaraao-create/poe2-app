@@ -112,7 +112,7 @@ export class EngineUpdater {
       const file = join(this.root, `download-${Date.now()}.tar.gz`)
       await pipeline(Readable.fromWeb(res.body as import('node:stream/web').ReadableStream), createWriteStream(file))
       try {
-        await untar({ file, cwd: tmp, strip: 1, filter: (p: string) => /^[^/]+\/(src\/|runtime\/lua\/|manifest\.xml|LICENSE\.md)/.test(p) })
+        await untar({ file, cwd: tmp, strip: 1, filter: (p: string) => /^[^/]+\/(src\/|runtime\/lua\/|manifest\.xml|LICENSE\.md)/.test(p) && !/\.(png|jpe?g|dds|zst|webp)$/i.test(p) })
       } finally {
         rmSync(file, { force: true })
       }
