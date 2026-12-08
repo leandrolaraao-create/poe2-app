@@ -86,7 +86,11 @@ local function requireBuild()
 end
 
 -- Depois de carregar: o PoB avisa erro de carga por promptMsg.
+-- valores da config que vieram no código, antes de o app mexer (set_config)
+local originalConfig = {}
+
 local function finishLoad()
+	originalConfig = {}
 	build = __mainObject__.main.modes["BUILD"]
 	local msg = __mainObject__.promptMsg
 	__mainObject__.promptMsg = nil
@@ -233,7 +237,35 @@ function commands.summary()
 		level = build.characterLevel,
 		mainSkill = mainSkillInfo(env),
 		stats = pickStats(env.player.output),
+		-- Para avisar de build vazia (código exportado antes de importar o personagem no PoB).
+		equippedItems = (function()
+			local n = 0
+			for _, slot in ipairs(equipmentSlots()) do
+				if build.itemsTab.items[slot.selItemId] then n = n + 1 end
+			end
+			return n
+		end)(),
+		skillGroups = #build.skillsTab.socketGroupList,
+		-- Penalidade de resistência da config do PoB; sem valor na config, o PoB usa -60 (fim de jogo).
+		resistPenalty = env.configInput.resistancePenalty,
 	}
+end
+
+-- Muda uma opção da aba Configuration do PoB (por enquanto só a penalidade de resistência).
+-- value = nil volta ao que veio no código (ou ao padrão do PoB).
+local CONFIG_ALLOWED = { resistancePenalty = { [0] = true, [-10] = true, [-20] = true, [-30] = true, [-40] = true, [-50] = true, [-60] = true } }
+function commands.set_config(p)
+	requireBuild()
+	local allowed = CONFIG_ALLOWED[p.name]
+	assert(allowed, "opção de config não permitida: " .. tostring(p.name))
+	assert(p.value == nil or allowed[p.value], "valor não permitido")
+	local input = build.configTab.input
+	if originalConfig[p.name] == nil then originalConfig[p.name] = { value = input[p.name] } end
+	if p.value == nil then input[p.name] = originalConfig[p.name].value else input[p.name] = p.value end
+	build.configTab:BuildModList()
+	build.buildFlag = true
+	runCallback("OnFrame")
+	return commands.summary()
 end
 
 function commands.skills()

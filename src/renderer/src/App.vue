@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { PANEL_KEYS, type AppSettings, type Diagnostics, type EngineStatus, type EvaluationRecord, type ImportResult } from '@shared/ipc'
+import { PANEL_KEYS, RESIST_PENALTIES, type AppSettings, type Diagnostics, type EngineStatus, type EvaluationRecord, type ImportResult } from '@shared/ipc'
 import type { SkillList } from '@shared/engine'
 import { formatSource, formatStat } from './format'
 import EvaluationCard from './EvaluationCard.vue'
@@ -51,6 +51,14 @@ async function chooseSkill(ev: Event): Promise<void> {
   else if (!r.ok) error.value = r.error
 }
 
+async function onPenalty(v: string): Promise<void> {
+  const value = v === 'codigo' ? null : Number(v)
+  const r = await window.app.setResistPenalty(value)
+  if (r.ok && build.value) build.value = { ...build.value, summary: r.value }
+  else if (!r.ok) error.value = r.error
+  if (settings.value) settings.value = { ...settings.value, resistPenalty: value }
+}
+
 async function saveSettings(): Promise<void> {
   if (!settings.value) return
   settings.value = await window.app.setSettings(settings.value)
@@ -80,10 +88,22 @@ onMounted(async () => {
 
     <section>
       <h2>{{ build ? 'Reimportar build' : 'Importar build' }}</h2>
+      <p>
+        Aqui entram os dados do <strong>seu personagem</strong>: árvore, itens e skills. Quem busca esses dados no jogo é o
+        Path of Building (PoE2), um programa gratuito. Depois você copia um código dele e cola aqui.
+      </p>
+      <ol class="passos">
+        <li>Abra o <strong>Path of Building (PoE2)</strong> e crie uma build nova.</li>
+        <li>Vá na aba <strong>Import/Export Build</strong>.</li>
+        <li>Entre na sua conta da GGG quando ele pedir e escolha a <strong>liga</strong> e o <strong>personagem</strong>.</li>
+        <li>Clique em <strong>Passive Tree and Jewels</strong> e depois em <strong>Items and Skills</strong>.
+          <span class="erro">Não pule este passo:</span> sem ele o código sai vazio, sem os dados do seu personagem.</li>
+        <li>Em "Build Sharing", clique em <strong>Generate</strong> e depois em <strong>Copy</strong>.</li>
+        <li>Cole o código na caixa abaixo e clique em <strong>Importar</strong>.</li>
+      </ol>
       <p class="muted">
-        Cole o código de exportação do Path of Building (PoE2).
-        <span v-if="build">Trocou equipamento no jogo? Exporte de novo e cole aqui.</span>
-        O login pela conta da GGG fica desligado enquanto a GGG não aceitar cadastro de apps novos.
+        <span v-if="build">Trocou equipamento ou subiu de nível? Repita os passos 4 a 6. </span>
+        O app ainda não busca o personagem sozinho: a GGG não está aceitando cadastro de apps novos.
       </p>
       <textarea v-model="code" rows="3" placeholder="eNrtfWl..."></textarea>
       <button :disabled="busy || !code.trim() || status.state !== 'pronto'" @click="importCode">{{ busy ? 'Calculando…' : 'Importar' }}</button>
@@ -110,6 +130,11 @@ onMounted(async () => {
         </select>
       </label>
       <p v-if="build.summary.mainSkill?.disableReason" class="erro">A skill principal está desligada no PoB: {{ build.summary.mainSkill.disableReason }}</p>
+      <p v-if="build.summary.equippedItems === 0 && build.summary.skillGroups === 0" class="erro">
+        Este código veio vazio (sem itens e sem skills): parece que foi gerado antes de trazer o personagem para o PoB.
+        No PoB, escolha o personagem, clique em "Passive Tree and Jewels" e em "Items and Skills", depois em "Generate"
+        e "Copy", e cole o código novo (passos 3 a 6 acima).
+      </p>
       <table class="stats">
         <tr><th>DPS</th><td>{{ formatStat(build.summary.stats, 'CombinedDPS') }}</td></tr>
         <tr><th>Vida</th><td>{{ formatStat(build.summary.stats, 'Life') }}</td></tr>
@@ -117,6 +142,13 @@ onMounted(async () => {
         <tr><th>Fogo / Frio / Raio / Caos</th><td>
           {{ formatStat(build.summary.stats, 'FireResist') }}% / {{ formatStat(build.summary.stats, 'ColdResist') }}% /
           {{ formatStat(build.summary.stats, 'LightningResist') }}% / {{ formatStat(build.summary.stats, 'ChaosResist') }}%
+        </td></tr>
+        <tr><th>Penalidade de resistência</th><td>
+          <select :value="settings?.resistPenalty ?? 'codigo'" @change="onPenalty(($event.target as HTMLSelectElement).value)">
+            <option value="codigo">a do código do PoB ({{ build.summary.resistPenalty ?? -60 }}%)</option>
+            <option v-for="p in RESIST_PENALTIES" :key="p.value" :value="p.value">{{ p.label }}</option>
+          </select>
+          <span class="muted"> o jogo aplica a do ato em que você está; o app não tem como saber qual é</span>
         </td></tr>
       </table>
       <p class="muted">Confira estes números com o painel de personagem do jogo.</p>
@@ -179,6 +211,7 @@ section { margin-top: 1.5rem; }
 textarea, input[type='text'], input[type='number'], select { background: #22222a; color: inherit; border: 1px solid #444; }
 textarea { width: 100%; }
 label { display: block; margin: 0.3rem 0; }
+.passos { margin: 0.3rem 0 0.6rem; padding-left: 1.4rem; line-height: 1.6; }
 .muted { color: #9a9aa5; }
 .erro { color: #ff7b7b; }
 .stats th { text-align: left; padding-right: 1rem; font-weight: 400; color: #9a9aa5; }

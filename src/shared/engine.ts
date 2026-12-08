@@ -48,6 +48,12 @@ export interface BuildSummary {
   level?: number
   mainSkill?: MainSkill
   stats: Stats
+  /** itens equipados nos slots de equipamento */
+  equippedItems?: number
+  /** grupos de gema */
+  skillGroups?: number
+  /** penalidade de resistência elemental da config do PoB; ausente = padrão do PoB (-60, fim de jogo) */
+  resistPenalty?: number
 }
 
 export interface SkillGroup {
@@ -106,6 +112,7 @@ export interface EngineCommands {
   set_main_skill: { params: { group: number; active?: number }; result: BuildSummary }
   equipped: { params: Record<string, never>; result: EquippedSlot[] }
   compare: { params: { raw: string; slots?: Record<string, true> }; result: CompareResult }
+  set_config: { params: { name: 'resistancePenalty'; value: number | null }; result: BuildSummary }
   base_info: { params: { names: string[] }; result: BaseInfo[] | Record<string, never> }
 }
 

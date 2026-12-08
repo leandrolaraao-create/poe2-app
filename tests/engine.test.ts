@@ -95,3 +95,24 @@ describe.skipIf(!hasEngine)('importar pelo código do PoB (motor real)', () => {
     }
   })
 })
+
+describe.skipIf(!hasEngine)('build vazia e penalidade de resistência (caso do teste no PC, 08/12/2026)', () => {
+  const engine = new EngineProcess(testEnginePaths())
+  afterAll(() => engine.stop())
+  it('código exportado antes de importar o personagem: sem itens e sem skills', async () => {
+    const s = await engine.request('load_xml', { xml: readFileSync(resolve(__dirname, 'fixtures/build-vazia-ranger.xml'), 'utf8') })
+    expect(s.className).toBe('Ranger')
+    expect(s.equippedItems).toBe(0)
+    expect(s.skillGroups).toBe(0)
+    expect(s.resistPenalty).toBe(-60)
+  })
+  it('penalidade do ato 1 tira os −60% e null volta à do código', async () => {
+    const a = await engine.request('set_config', { name: 'resistancePenalty', value: 0 })
+    const b = await engine.request('set_config', { name: 'resistancePenalty', value: null })
+    expect(a.stats.FireResist! - b.stats.FireResist!).toBe(60)
+    expect(b.resistPenalty).toBe(-60)
+  })
+  it('valor fora da lista é recusado', async () => {
+    await expect(engine.request('set_config', { name: 'resistancePenalty', value: -35 })).rejects.toThrow(/não permitido/)
+  })
+})

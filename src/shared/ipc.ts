@@ -36,7 +36,15 @@ export interface AppSettings {
   panelKey: PanelKey
   /** tecla que apaga os números de rank em cima dos itens ('' = desligada) */
   clearKey: PanelKey
+  /** penalidade de resistência usada nas contas: null = a que veio no código do PoB; senão 0, -10 … -60 */
+  resistPenalty: number | null
 }
+
+export const RESIST_PENALTIES = [
+  { value: 0, label: 'Ato 1 (0%)' }, { value: -10, label: 'Ato 2 (−10%)' }, { value: -20, label: 'Ato 3 (−20%)' },
+  { value: -30, label: 'Ato 4 (−30%)' }, { value: -40, label: 'Ato 5 (−40%)' }, { value: -50, label: 'Ato 6 (−50%)' },
+  { value: -60, label: 'Fim de jogo (−60%)' }
+] as const
 
 export const PANEL_KEYS = ['', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'] as const
 export type PanelKey = (typeof PANEL_KEYS)[number]
@@ -103,6 +111,8 @@ export interface AppApi {
   importPobCode(code: string): Promise<Result<ImportResult>>
   getSkills(): Promise<Result<SkillList>>
   setMainSkill(group: number, active: number): Promise<Result<BuildSummary>>
+  /** null = usar a do código do PoB */
+  setResistPenalty(value: number | null): Promise<Result<BuildSummary>>
   getSettings(): Promise<AppSettings>
   setSettings(s: AppSettings): Promise<AppSettings>
   onEvaluation(cb: (r: EvaluationRecord) => void): void

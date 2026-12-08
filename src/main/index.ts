@@ -213,12 +213,27 @@ app.whenReady().then(() => {
       return { ok: true, value }
     } catch (err) { return { ok: false, error: (err as Error).message } }
   })
+  ipcMain.handle('build:setResistPenalty', async (_e, value: unknown) => {
+    if (!builds || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    const v = value === null ? null : Number(value)
+    const saved = settings.set({ ...settings.get(), resistPenalty: v })
+    try {
+      const summary = await builds.setResistPenalty(saved.resistPenalty)
+      // As resistências mudaram: o ranking antigo não vale mais.
+      overlay.clearPanel()
+      lastSeal = undefined
+      return { ok: true, value: summary }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
   ipcMain.handle('build:importPobCode', async (_e, code: unknown): Promise<Result<ImportResult>> => {
     if (!builds) return { ok: false, error: engineStatus.message ?? 'motor não está pronto' }
     if (typeof code !== 'string') return { ok: false, error: 'código inválido' }
     try {
-      const r = await builds.importPobCode(code)
+      let r = await builds.importPobCode(code)
       buildLoaded = true
+      // A penalidade escolhida no app vale para toda build importada.
+      const pen = settings.get().resistPenalty
+      if (pen !== null) r = { ...r, summary: await builds.setResistPenalty(pen) }
       overlay.clearPanel()
       lastSeal = undefined
       return { ok: true, value: r }

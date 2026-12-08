@@ -28,6 +28,11 @@ export class BuildService {
     return this.engine.request('skills')
   }
 
+  /** Penalidade de resistência da config do PoB. null = a que veio no código. */
+  setResistPenalty(value: number | null): Promise<BuildSummary> {
+    return this.engine.request('set_config', { name: 'resistancePenalty', value })
+  }
+
   setMainSkill(group: number, active: number): Promise<BuildSummary> {
     return this.engine.request('set_main_skill', { group, active })
   }

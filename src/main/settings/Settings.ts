@@ -1,13 +1,14 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { PANEL_KEYS, type AppSettings, type PanelKey } from '@shared/ipc'
+import { PANEL_KEYS, RESIST_PENALTIES, type AppSettings, type PanelKey } from '@shared/ipc'
 
 export const DEFAULT_SETTINGS: AppSettings = {
   copyKeys: { ctrlC: true, ctrlAltC: true },
   sealSeconds: 2,
   gameWindowTitle: 'Path of Exile 2',
   panelKey: 'F8',
-  clearKey: 'F12'
+  clearKey: 'F12',
+  resistPenalty: null
 }
 
 /** Configurações do usuário num JSON local (pasta de dados do app). */
@@ -49,6 +50,7 @@ export function sanitize(s: AppSettings): AppSettings {
     gameWindowTitle: typeof s.gameWindowTitle === 'string' && s.gameWindowTitle.trim() ? s.gameWindowTitle.trim() : DEFAULT_SETTINGS.gameWindowTitle,
     panelKey: fkey(s.panelKey, DEFAULT_SETTINGS.panelKey),
     // a mesma tecla não pode fazer duas coisas: se repetir a da janela, a de limpar fica desligada
-    clearKey: fkey(s.clearKey, DEFAULT_SETTINGS.clearKey) === fkey(s.panelKey, DEFAULT_SETTINGS.panelKey) ? '' : fkey(s.clearKey, DEFAULT_SETTINGS.clearKey)
+    clearKey: fkey(s.clearKey, DEFAULT_SETTINGS.clearKey) === fkey(s.panelKey, DEFAULT_SETTINGS.panelKey) ? '' : fkey(s.clearKey, DEFAULT_SETTINGS.clearKey),
+    resistPenalty: RESIST_PENALTIES.some((p) => p.value === s.resistPenalty) ? s.resistPenalty : null
   }
 }
