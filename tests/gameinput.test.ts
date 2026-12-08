@@ -77,7 +77,12 @@ describe('escuta do teclado tirada pelo Windows', () => {
     const starts = hookState.starts
     hookState.stopThrows = true
     expect(() => input.stop()).not.toThrow()
+    vi.useFakeTimers()
     input.restart('teste')
+    input.restart('de novo') // segundo pedido durante o religamento é ignorado
+    expect(hookState.starts).toBe(starts)
+    vi.advanceTimersByTime(500)
+    vi.useRealTimers()
     expect(hookState.starts).toBe(starts + 1)
     expect(logged.some((m) => m.includes('já estava desligada pelo Windows'))).toBe(true)
     expect(logged).toContain('escuta do teclado religada (teste)')

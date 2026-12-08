@@ -33,6 +33,7 @@ export class Overlay {
     // Fora do modo de ajuste, só os botões da janela pegam o clique (enquanto o mouse está em cima deles);
     // o resto da tela continua passando o clique para o jogo. A janela nunca recebe foco (focusable: false).
     ipcMain.on('overlay:interactive', (_e, on: boolean) => {
+      this.interactive = !!on
       win.setIgnoreMouseEvents(!on, { forward: true })
     })
     ipcMain.on('overlay:rect', (_e, r: PanelRect) => this.onRectChanged?.(r))
@@ -54,6 +55,10 @@ export class Overlay {
   onSkillChosen?: (group: number, active: number) => void
   /** chamado quando a pessoa marca/desmarca uma skill para acompanhar */
   onSkillTracked?: (name: string, on: boolean) => void
+
+  private interactive = false
+  /** o mouse está sobre os botões da janela (ela pega o clique agora) */
+  isInteractive(): boolean { return this.interactive }
 
   private skills: OverlaySkill[] = []
   private busy?: string

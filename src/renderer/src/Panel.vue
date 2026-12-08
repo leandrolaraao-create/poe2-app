@@ -19,7 +19,9 @@ const panel = ref<PanelPayload>({ visible: false, editing: false, groups: [], er
 const live = ref<PanelRect>()
 window.overlay.onPanel((p) => {
   panel.value = p
-  if (!p.editing) { live.value = undefined; window.overlay.setInteractive(false) }
+  // Antes: toda atualização (ex.: depois de um clique numa skill) desligava o clique da janela com o mouse ainda
+  // em cima dos botões, e o clique seguinte ia para o jogo. Agora mantém o estado do mouse.
+  if (!p.editing) { live.value = undefined; window.overlay.setInteractive(overTools) }
 })
 const rect = computed(() => live.value ?? panel.value.rect)
 
@@ -36,8 +38,17 @@ const shownGroups = computed(() => panel.value.groups
   .map((g) => ({ slot: g.slot, rows: panelRows(g.items) })))
 const slotName = (s: string) => SLOT_PT[s] ?? s
 // Fora do modo de ajuste, só a área dos botões pega o mouse, e só enquanto ele está em cima.
-function btnEnter(): void { if (!panel.value.editing) window.overlay.setInteractive(true) }
-function btnLeave(): void { if (!panel.value.editing) window.overlay.setInteractive(false) }
+// O jogo repassa o movimento do mouse para a janela (forward), então cada movimento diz se o mouse está nos botões.
+let overTools = false
+function setOver(v: boolean): void {
+  if (v === overTools) return
+  overTools = v
+  if (!panel.value.editing) window.overlay.setInteractive(v)
+}
+window.addEventListener('mousemove', (e) => setOver(!!(e.target as Element | null)?.closest?.('.panel .tools')))
+document.documentElement.addEventListener('mouseleave', () => setOver(false))
+function btnEnter(): void { setOver(true) }
+function btnLeave(): void { setOver(false) }
 
 // Rolar sem o modo de ajuste: botões ▲ ▼ (a roda do mouse só no modo de ajuste, para não prender o clique do jogo).
 const canScroll = computed(() => more.value || (list.value?.scrollTop ?? 0) > 0)
@@ -169,8 +180,8 @@ function stop(): void {
       </div>
       <div v-if="panel.skills.length > 1" class="chips">
         <span class="rowlabel">Acompanhar</span>
-        <button v-for="sk in panel.skills.filter((x) => !x.selected)" :key="'t' + sk.group + '.' + sk.active" class="chip track" :class="{ on: sk.tracked }" :disabled="!!panel.busy" @click="toggleTrack(sk)">
-          <span class="box">{{ sk.tracked ? '✓' : '' }}</span>{{ sk.name }}
+        <button v-for="sk in panel.skills" :key="'t' + sk.group + '.' + sk.active" class="chip track" :class="{ on: sk.tracked || sk.selected }" :disabled="!!panel.busy || sk.selected" :title="sk.selected ? 'principal: sempre aparece' : ''" @click="toggleTrack(sk)">
+          <span class="box">{{ sk.selected ? '★' : sk.tracked ? '✓' : '' }}</span>{{ sk.name }}
         </button>
       </div>
       <div v-if="panel.groups.length || panel.errors.length" class="chips actions">
@@ -290,6 +301,7 @@ function stop(): void {
 .panel .chip.clear { color: #f3a98b; }
 .panel .chip.clear.confirm { color: #fff; background: var(--sangue); border-color: #e2554c; }
 .panel .chip:disabled { opacity: 0.5; cursor: wait; }
+.panel .chip.track.on:disabled { opacity: 0.85; cursor: default; }
 .panel .busy { font-size: 12px; color: var(--ouro); padding: 0 10px 4px; }
 
 .panel .list { flex: 1 1 auto; min-height: 0; overflow: hidden; padding: 0 10px; }

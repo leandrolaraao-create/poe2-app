@@ -55,7 +55,8 @@ export async function startGameInput(
     if (outcome !== 'esperando o jogo copiar') deps.log?.(`tecla ${trace.key}: ${outcome}`)
     return trace
   }
-  uIOhook.on('input', () => { events++ })
+  // Qualquer evento (tecla, clique ou movimento do mouse) prova que a escuta está viva.
+  uIOhook.on('input', () => { events++; lastEvent = Date.now() })
   uIOhook.on('mousedown', () => { lastEvent = Date.now() })
   uIOhook.on('keydown', (e) => {
     lastEvent = Date.now()
@@ -91,10 +92,23 @@ export async function startGameInput(
   // (ex.: PC carregado enquanto o jogo carrega). Daí nenhuma tecla chega e o stop dá "unknown hook error".
   // restart: desliga (ignorando esse erro) e liga de novo, sem enviar nada ao jogo.
   const stop = () => { try { uIOhook.stop() } catch (err) { deps.log?.(`escuta do teclado já estava desligada pelo Windows (${(err as Error).message})`) } }
+  // O log da 0.1.27 mostrou religar logo depois de desligar deixando a escuta sem eventos por minutos:
+  // agora espera a thread da escuta terminar antes de ligar de novo, e registra se os eventos voltaram.
+  const RESTART_GAP_MS = 400
+  let restarting = false
   const restart = (why: string) => {
+    if (restarting) return
+    restarting = true
     stop()
     gate.reset(); hotkeyGates.forEach((g) => g.reset())
-    try { uIOhook.start(); lastEvent = Date.now(); deps.log?.(`escuta do teclado religada (${why})`) } catch (err) { deps.log?.(`ERRO ao religar a escuta do teclado: ${(err as Error).message}`) }
+    setTimeout(() => {
+      restarting = false
+      try {
+        uIOhook.start(); lastEvent = Date.now(); deps.log?.(`escuta do teclado religada (${why})`)
+        const before = events
+        setTimeout(() => deps.log?.(`depois de religar: ${events - before} eventos em 5 s`), 5000).unref?.()
+      } catch (err) { deps.log?.(`ERRO ao religar a escuta do teclado: ${(err as Error).message}`) }
+    }, RESTART_GAP_MS).unref?.()
   }
   return { stop, restart, idleMs: () => Date.now() - lastEvent, takeEventCount: () => { const n = events; events = 0; return n }, gate, hotkeyGates, lastCopyKey: () => trace, keysSeen: () => ({ ...seen }) }
 }

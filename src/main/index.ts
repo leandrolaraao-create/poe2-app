@@ -297,14 +297,20 @@ async function startOverlay(): Promise<void> {
     ;[panelGate, clearGate, editGate, refreshGate] = input.hotkeyGates
     gameState = game
     app.on('before-quit', () => input.stop())
-    // Vigia da escuta: com o jogo em foco, quem joga aperta tecla ou clica o tempo todo. 20 s sem nenhum evento
-    // = o Windows tirou a escuta; religa. Ao voltar para o jogo depois de um tempo fora, religa também.
+    // Vigia da escuta: com o jogo em foco, quem joga mexe o mouse ou aperta tecla o tempo todo. 30 s sem NENHUM
+    // evento (nem movimento do mouse) = o Windows tirou a escuta; religa. Não religa com o mouse sobre os botões
+    // da janela de análise. Se religar não trouxe eventos, espera cada vez mais antes de tentar de novo (até 4 min).
     let lastRestart = 0
-    const HOOK_IDLE_MS = 20_000
+    let backoff = 0
+    const HOOK_IDLE_MS = 30_000
     setInterval(() => {
-      if (!game.hasFocus() || input.idleMs() < HOOK_IDLE_MS || Date.now() - lastRestart < HOOK_IDLE_MS) return
+      if (input.idleMs() < HOOK_IDLE_MS) { backoff = 0; return }
+      if (!game.hasFocus() || overlay.isInteractive()) return
+      const wait = Math.min(HOOK_IDLE_MS * 2 ** backoff, 240_000)
+      if (Date.now() - lastRestart < wait) return
       lastRestart = Date.now()
-      input.restart(`${Math.round(input.idleMs() / 1000)} s sem tecla nem clique com o jogo em foco`)
+      backoff++
+      input.restart(`${Math.round(input.idleMs() / 1000)} s sem nenhum evento com o jogo em foco${backoff > 1 ? `, tentativa ${backoff}` : ''}`)
     }, 5000).unref()
     // Registro de saúde da escuta, a cada minuto em que o jogo esteve em foco (só a contagem; nenhuma tecla é guardada).
     let focusedThisMinute = false
