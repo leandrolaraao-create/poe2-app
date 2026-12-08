@@ -116,3 +116,15 @@ describe.skipIf(!hasEngine)('build vazia e penalidade de resistência (caso do t
     await expect(engine.request('set_config', { name: 'resistancePenalty', value: -35 })).rejects.toThrow(/não permitido/)
   })
 })
+
+describe.skipIf(!hasEngine)('ganho por nó da árvore (motor real)', () => {
+  const engine = new EngineProcess(testEnginePaths())
+  afterAll(() => engine.stop())
+  it('vizinhos da árvore da build-a: cada um com distância 1 e números do PoB', async () => {
+    await engine.request('load_xml', { xml: readFileSync(resolve(__dirname, 'fixtures/build-a.xml'), 'utf8') })
+    const g = await engine.request('node_gains', { maxDist: 1 })
+    expect(g.nodes.length).toBeGreaterThan(10)
+    for (const n of g.nodes) expect(n.dist).toBe(1)
+    expect(g.nodes.some((n) => (n.after.CombinedDPS ?? 0) > (g.before.CombinedDPS ?? 0))).toBe(true)
+  }, 30000)
+})

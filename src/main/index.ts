@@ -4,6 +4,7 @@ import type { AppSettings, Diagnostics, EngineStatus, EvaluationRecord, ImportRe
 import { electronMemory, processMemoryMB, processPrivateMB } from './engine/diagnostics'
 import type { GameWindowState } from './overlay/attach'
 import { sealContent } from '@shared/sealFormat'
+import { nodeGainRows } from '@shared/nodeGains'
 import { EngineProcess } from './engine/EngineProcess'
 import { resolveEnginePaths } from './engine/paths'
 import { EngineUpdater } from './engine/EngineUpdater'
@@ -224,6 +225,11 @@ app.whenReady().then(() => {
       lastSeal = undefined
       return { ok: true, value: summary }
     } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  ipcMain.handle('build:nodeGains', async (_e, maxDist: unknown) => {
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    const d = Math.min(3, Math.max(1, Math.round(Number(maxDist) || 1)))
+    try { return { ok: true, value: nodeGainRows(await engine.request('node_gains', { maxDist: d })) } } catch (err) { return { ok: false, error: (err as Error).message } }
   })
   ipcMain.handle('build:importPobCode', async (_e, code: unknown): Promise<Result<ImportResult>> => {
     if (!builds) return { ok: false, error: engineStatus.message ?? 'motor não está pronto' }

@@ -113,7 +113,14 @@ export interface EngineCommands {
   equipped: { params: Record<string, never>; result: EquippedSlot[] }
   compare: { params: { raw: string; slots?: Record<string, true> }; result: CompareResult }
   set_config: { params: { name: 'resistancePenalty'; value: number | null }; result: BuildSummary }
+  node_gains: { params: { maxDist: number }; result: NodeGains }
   base_info: { params: { names: string[] }; result: BaseInfo[] | Record<string, never> }
+}
+
+/** Ganho de cada nó da árvore ainda não pego (com o caminho até ele). Textos em inglês, dos dados da árvore do PoB. */
+export interface NodeGains {
+  before: Stats
+  nodes: { id: number; name: string; type?: string; dist: number; stats: string[]; after: Stats }[]
 }
 
 /** Valores de base do PoB (sem mods nem qualidade). */

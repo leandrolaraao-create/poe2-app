@@ -268,6 +268,31 @@ function commands.set_config(p)
 	return commands.summary()
 end
 
+-- Ganho de cada nó da árvore ainda não pego, até maxDist pontos de distância (como o "mapa de calor" do PoB).
+-- O ganho conta o caminho inteiro até o nó (node.path do PoB). Nomes e textos vêm em inglês (dados da árvore do PoB).
+function commands.node_gains(p)
+	requireBuild()
+	local maxDist = math.min(tonumber(p.maxDist) or 1, 5)
+	local spec = build.spec
+	local baseEnv = runCalc()
+	local base = pickStats(baseEnv.player.output)
+	local granted = baseEnv.grantedPassives or {}
+	local cache, out = {}, {}
+	for id, node in pairs(spec.nodes) do
+		local dist = node.pathDist
+		if not node.alloc and dist and dist >= 1 and dist <= maxDist and node.path and not node.ascendancyName
+			and node.modKey and node.modKey ~= "" and not granted[id] and node.type ~= "ClassStart" then
+			local pathNodes, key = {}, {}
+			for _, n in pairs(node.path) do pathNodes[n] = true; key[#key + 1] = tostring(n.id) end
+			table.sort(key)
+			local k = table.concat(key, ",")
+			if not cache[k] then cache[k] = pickStats(runCalc({ addNodes = pathNodes }).player.output) end
+			out[#out + 1] = { id = id, name = node.dn, type = node.type, dist = dist, stats = node.sd, after = cache[k] }
+		end
+	end
+	return { before = base, nodes = out }
+end
+
 function commands.skills()
 	requireBuild()
 	local groups = build.skillsTab.socketGroupList

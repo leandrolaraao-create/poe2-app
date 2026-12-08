@@ -24,6 +24,8 @@ export interface ImportResult {
 }
 
 import type { SlotGroup } from './ranking'
+import type { NodeGainRow } from './nodeGains'
+export type { NodeGainRow }
 
 export interface AppSettings {
   /** quais teclas de copiar do jogo disparam a avaliação */
@@ -113,6 +115,8 @@ export interface AppApi {
   setMainSkill(group: number, active: number): Promise<Result<BuildSummary>>
   /** null = usar a do código do PoB */
   setResistPenalty(value: number | null): Promise<Result<BuildSummary>>
+  /** ganho de cada nó da árvore até maxDist pontos de distância */
+  nodeGains(maxDist: number): Promise<Result<NodeGainRow[]>>
   getSettings(): Promise<AppSettings>
   setSettings(s: AppSettings): Promise<AppSettings>
   onEvaluation(cb: (r: EvaluationRecord) => void): void

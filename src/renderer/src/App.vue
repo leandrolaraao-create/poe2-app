@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { PANEL_KEYS, RESIST_PENALTIES, type AppSettings, type Diagnostics, type EngineStatus, type EvaluationRecord, type ImportResult } from '@shared/ipc'
+import { onMounted, ref, watch } from 'vue'
+import { PANEL_KEYS, RESIST_PENALTIES, type NodeGainRow, type AppSettings, type Diagnostics, type EngineStatus, type EvaluationRecord, type ImportResult } from '@shared/ipc'
 import type { SkillList } from '@shared/engine'
 import { formatSource, formatStat } from './format'
 import EvaluationCard from './EvaluationCard.vue'
@@ -49,6 +49,20 @@ async function chooseSkill(ev: Event): Promise<void> {
   const r = await window.app.setMainSkill(g!, a!)
   if (r.ok && build.value) build.value = { ...build.value, summary: r.value }
   else if (!r.ok) error.value = r.error
+}
+
+const nodeDist = ref(1)
+const nodeBusy = ref(false)
+const nodeRows = ref<NodeGainRow[]>()
+// build, skill principal ou penalidade mudaram: a lista antiga não vale mais
+watch(build, () => (nodeRows.value = undefined))
+const signed = (v: number, digits = 0): string => (v > 0 ? '+' : '') + v.toLocaleString('pt-BR', { maximumFractionDigits: digits, minimumFractionDigits: digits })
+async function loadNodeGains(): Promise<void> {
+  nodeBusy.value = true
+  const r = await window.app.nodeGains(nodeDist.value)
+  nodeBusy.value = false
+  if (r.ok) nodeRows.value = r.value
+  else error.value = r.error
 }
 
 async function onPenalty(v: string): Promise<void> {
@@ -154,6 +168,31 @@ onMounted(async () => {
       <p class="muted">Confira estes números com o painel de personagem do jogo.</p>
     </section>
 
+    <section v-if="build">
+      <h2>Ganho por nó da árvore</h2>
+      <p class="muted">
+        O PoB calcula quanto cada nó que você ainda não pegou muda o DPS da skill principal, a vida e o ES, contando os
+        pontos do caminho até ele. Nomes e textos vêm em inglês, como estão nos dados da árvore do PoB.
+      </p>
+      <label>Até
+        <select v-model.number="nodeDist"><option :value="1">1 ponto (vizinhos)</option><option :value="2">2 pontos</option><option :value="3">3 pontos</option></select>
+        de distância <button :disabled="nodeBusy" @click="loadNodeGains">{{ nodeBusy ? 'Calculando…' : 'Calcular' }}</button>
+      </label>
+      <table v-if="nodeRows" class="nodes">
+        <tr><th>#</th><th>Nó</th><th>Pontos</th><th>DPS</th><th>DPS por ponto</th><th>Vida</th><th>ES</th></tr>
+        <tr v-for="(r, i) in nodeRows.slice(0, 30)" :key="i">
+          <td>{{ i + 1 }}º</td>
+          <td><strong>{{ r.name }}</strong><span v-if="r.count > 1" class="muted"> ×{{ r.count }}</span><div class="muted">{{ r.stats.join(' · ') }}</div></td>
+          <td>{{ r.dist }}</td>
+          <td>{{ r.dps === undefined ? 'sem dado' : signed(r.dps) + (r.dpsPct !== undefined ? ' (' + signed(r.dpsPct, 1) + '%)' : '') }}</td>
+          <td>{{ r.dpsPerPoint === undefined ? 'sem dado' : signed(r.dpsPerPoint) }}</td>
+          <td>{{ r.life === undefined ? 'sem dado' : signed(r.life) }}</td>
+          <td>{{ r.es === undefined ? 'sem dado' : signed(r.es) }}</td>
+        </tr>
+      </table>
+      <p v-if="nodeRows && nodeRows.length > 30" class="muted">Mostrando os 30 primeiros de {{ nodeRows.length }}.</p>
+    </section>
+
     <section>
       <h2>Itens avaliados</h2>
       <p class="muted">Com o jogo aberto, passe o mouse num item e aperte Ctrl+C (ou Ctrl+Alt+C). Ou cole aqui o texto de um item:</p>
@@ -211,6 +250,7 @@ section { margin-top: 1.5rem; }
 textarea, input[type='text'], input[type='number'], select { background: #22222a; color: inherit; border: 1px solid #444; }
 textarea { width: 100%; }
 label { display: block; margin: 0.3rem 0; }
+.nodes td, .nodes th { text-align: left; padding: 2px 10px 2px 0; vertical-align: top; }
 .passos { margin: 0.3rem 0 0.6rem; padding-left: 1.4rem; line-height: 1.6; }
 .muted { color: #9a9aa5; }
 .erro { color: #ff7b7b; }
