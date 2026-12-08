@@ -3,10 +3,17 @@ import { clipboard } from 'electron'
 import { KeyGate, type Combo } from './KeyGate'
 import { captureItem } from './ItemCapture'
 
-export const DEFAULT_COMBOS: Combo[] = [
-  { keycode: 46, ctrl: true, alt: false, shift: false }, // Ctrl+C
-  { keycode: 46, ctrl: true, alt: true, shift: false } // Ctrl+Alt+C (modo avançado, usado nas amostras)
-]
+const KEY_C = 46 // código da tecla C no uiohook
+
+/** Teclas de copiar do jogo escolhidas nas configurações. */
+export function combosFor(keys: { ctrlC: boolean; ctrlAltC: boolean }): Combo[] {
+  const out: Combo[] = []
+  if (keys.ctrlC) out.push({ keycode: KEY_C, ctrl: true, alt: false, shift: false })
+  if (keys.ctrlAltC) out.push({ keycode: KEY_C, ctrl: true, alt: true, shift: false }) // modo avançado
+  return out
+}
+
+export const DEFAULT_COMBOS: Combo[] = combosFor({ ctrlC: true, ctrlAltC: true })
 
 export interface GameInputDeps {
   /** a janela do jogo está em foco? (vem do electron-overlay-window) */

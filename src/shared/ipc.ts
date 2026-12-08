@@ -1,5 +1,6 @@
 // Contrato entre o processo principal e a interface.
-import type { BuildSummary } from './engine'
+import type { BuildSummary, SkillList } from './engine'
+import type { ItemEvaluation } from './evaluate'
 
 export interface EngineStatus {
   state: 'parado' | 'iniciando' | 'pronto' | 'erro'
@@ -20,9 +21,36 @@ export interface ImportResult {
   source: BuildSource
 }
 
+export interface AppSettings {
+  /** quais teclas de copiar do jogo disparam a avaliação */
+  copyKeys: { ctrlC: boolean; ctrlAltC: boolean }
+  /** quanto tempo o selo fica na tela */
+  sealSeconds: number
+  /** título da janela do jogo (para prender o overlay) */
+  gameWindowTitle: string
+}
+
+/** Uma avaliação feita pela tecla, para o painel mostrar com todos os detalhes. */
+export interface EvaluationRecord {
+  at: string
+  itemName?: string
+  ok: boolean
+  error?: string
+  evaluation?: ItemEvaluation
+  skippedLines: string[]
+  pobUnsupported: string[]
+  mismatches: { prop: string; game: number; pob?: number }[]
+}
+
 export interface AppApi {
   getEngineStatus(): Promise<EngineStatus>
   importPobCode(code: string): Promise<Result<ImportResult>>
+  getSkills(): Promise<Result<SkillList>>
+  setMainSkill(group: number, active: number): Promise<Result<BuildSummary>>
+  getSettings(): Promise<AppSettings>
+  setSettings(s: AppSettings): Promise<AppSettings>
+  onEvaluation(cb: (r: EvaluationRecord) => void): void
+  evaluateText(text: string): Promise<void>
 }
 
 /** Selo perto do cursor (Fase 1). */
