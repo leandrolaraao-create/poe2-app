@@ -129,6 +129,8 @@ export interface Diagnostics {
   lastCopyKey?: CopyKeyTrace
   /** por que o overlay/escuta do teclado não ligou (mensagem do erro) */
   overlayError?: string
+  /** quantas teclas a escuta recebeu desde que o app abriu, e quantas com o jogo em foco (só conta; não guarda quais) */
+  keysSeen?: { total: number; withGameFocus: number }
 }
 
 export type CopyKeyOutcome =

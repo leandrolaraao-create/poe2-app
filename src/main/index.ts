@@ -31,6 +31,7 @@ let panelGate: KeyGate | undefined
 let clearGate: KeyGate | undefined
 let editGate: KeyGate | undefined
 let overlayError: string | undefined
+let keysSeen: (() => { total: number; withGameFocus: number }) | undefined
 let lastCopyKey: (() => CopyKeyTrace | undefined) | undefined
 let gameState: GameWindowState | undefined
 let engineBootMs: number | undefined
@@ -166,6 +167,7 @@ async function startOverlay(): Promise<void> {
     gates = [input.gate, ...input.hotkeyGates]
     keyGate = input.gate
     lastCopyKey = input.lastCopyKey
+    keysSeen = input.keysSeen
     ;[panelGate, clearGate, editGate] = input.hotkeyGates
     gameState = game
     app.on('before-quit', () => input.stop())
@@ -195,7 +197,8 @@ app.whenReady().then(() => {
     gameFullscreen: gameState?.fullscreen(),
     keyboardHook: keyGate !== undefined,
     lastCopyKey: lastCopyKey?.(),
-    overlayError
+    overlayError,
+    keysSeen: keysSeen?.()
     }
   })
   ipcMain.handle('settings:set', (_e, s: AppSettings) => {

@@ -33,7 +33,7 @@ export async function startGameInput(
   deps: GameInputDeps,
   combos: Combo[] = DEFAULT_COMBOS,
   hotkeys: AppHotkey[] = []
-): Promise<{ stop(): void; gate: KeyGate; hotkeyGates: KeyGate[]; lastCopyKey(): CopyKeyTrace | undefined }> {
+): Promise<{ stop(): void; gate: KeyGate; hotkeyGates: KeyGate[]; lastCopyKey(): CopyKeyTrace | undefined; keysSeen(): { total: number; withGameFocus: number } }> {
   const { uIOhook } = await import('uiohook-napi')
   const gate = new KeyGate(combos)
   const hotkeyGates = hotkeys.map((h) => new KeyGate(h.combos))
@@ -41,13 +41,17 @@ export async function startGameInput(
   // Diagnóstico: o que aconteceu com o último aperto da tecla de copiar (só registra; não muda o comportamento).
   let trace: CopyKeyTrace | undefined
   let ignoredNoFocus = 0
+  const seen = { total: 0, withGameFocus: 0 }
   const note = (e: { ctrlKey: boolean; altKey: boolean }, outcome: CopyKeyOutcome): CopyKeyTrace => {
     trace = { at: new Date().toISOString(), key: e.altKey ? 'Ctrl+Alt+C' : 'Ctrl+C', outcome, ignoredNoFocus }
     return trace
   }
   uIOhook.on('keydown', (e) => {
     const isCopy = gate.matches(e)
-    if (!deps.gameHasFocus()) {
+    seen.total++
+    const focused = deps.gameHasFocus()
+    if (focused) seen.withGameFocus++
+    if (!focused) {
       if (isCopy) { ignoredNoFocus++; note(e, 'jogo sem foco') }
       return
     }
@@ -69,5 +73,5 @@ export async function startGameInput(
   })
   uIOhook.on('keyup', (e) => { gate.up(e); hotkeyGates.forEach((g) => g.up(e)) })
   uIOhook.start()
-  return { stop: () => uIOhook.stop(), gate, hotkeyGates, lastCopyKey: () => trace }
+  return { stop: () => uIOhook.stop(), gate, hotkeyGates, lastCopyKey: () => trace, keysSeen: () => ({ ...seen }) }
 }

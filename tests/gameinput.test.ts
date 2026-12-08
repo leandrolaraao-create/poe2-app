@@ -61,5 +61,6 @@ describe('tecla de copiar com os atalhos do app ligados', () => {
     focus = false
     fire('keydown', ev(C, { ctrl: true })); fire('keyup', ev(C))
     expect(input.lastCopyKey()).toMatchObject({ outcome: 'jogo sem foco', ignoredNoFocus: 1 })
+    expect(input.keysSeen().total).toBeGreaterThan(input.keysSeen().withGameFocus)
   })
 })
