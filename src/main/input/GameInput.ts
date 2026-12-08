@@ -20,22 +20,28 @@ export interface GameInputDeps {
   gameHasFocus(): boolean
   /** cursor = posição do mouse (tela) no instante da tecla */
   onItemText(text: string, fresh: boolean, cursor: { x: number; y: number }): void
-  /** tecla de limpar os números de rank (só mostra/apaga) */
-  onClearKey?(): void
-  /** tecla da janela de análise (só mostra/esconde) */
-  onPanelKey?(): void
 }
 
-export async function startGameInput(deps: GameInputDeps, combos: Combo[] = DEFAULT_COMBOS, panel: Combo[] = [], clear: Combo[] = []): Promise<{ stop(): void; gate: KeyGate; panelGate: KeyGate; clearGate: KeyGate }> {
+/** Atalho do app (janela de análise, limpar números, modo de ajuste): só mostra/esconde coisas no overlay. */
+export interface AppHotkey {
+  combos: Combo[]
+  onPress(): void
+}
+
+export async function startGameInput(
+  deps: GameInputDeps,
+  combos: Combo[] = DEFAULT_COMBOS,
+  hotkeys: AppHotkey[] = []
+): Promise<{ stop(): void; gate: KeyGate; hotkeyGates: KeyGate[] }> {
   const { uIOhook } = await import('uiohook-napi')
   const gate = new KeyGate(combos)
-  const panelGate = new KeyGate(panel)
-  const clearGate = new KeyGate(clear)
+  const hotkeyGates = hotkeys.map((h) => new KeyGate(h.combos))
   let busy = false
   uIOhook.on('keydown', (e) => {
     if (!deps.gameHasFocus()) return
-    if (panelGate.down(e)) { deps.onPanelKey?.(); return }
-    if (clearGate.down(e)) { deps.onClearKey?.(); return }
+    for (let i = 0; i < hotkeys.length; i++) {
+      if (hotkeyGates[i]!.down(e)) { hotkeys[i]!.onPress(); return }
+    }
     if (!gate.down(e)) return
     if (busy) return
     busy = true
@@ -45,7 +51,7 @@ export async function startGameInput(deps: GameInputDeps, combos: Combo[] = DEFA
       .then((c) => { if (c) deps.onItemText(c.text, c.fresh, cursor) })
       .finally(() => { busy = false })
   })
-  uIOhook.on('keyup', (e) => { gate.up(e); panelGate.up(e); clearGate.up(e) })
+  uIOhook.on('keyup', (e) => { gate.up(e); hotkeyGates.forEach((g) => g.up(e)) })
   uIOhook.start()
-  return { stop: () => uIOhook.stop(), gate, panelGate, clearGate }
+  return { stop: () => uIOhook.stop(), gate, hotkeyGates }
 }

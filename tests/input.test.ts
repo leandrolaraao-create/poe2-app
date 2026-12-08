@@ -79,11 +79,12 @@ describe('memória do Electron', () => {
 })
 
 describe('teclas da janela de análise e de limpar', () => {
-  it('padrão F8 e F12; a mesma tecla nas duas desliga a de limpar', async () => {
+  it('padrão F8 e F12; repetida ou Ctrl+C fica desligada', async () => {
     const { sanitize, DEFAULT_SETTINGS } = await import('../src/main/settings/Settings')
-    expect([DEFAULT_SETTINGS.panelKey, DEFAULT_SETTINGS.clearKey]).toEqual(['F8', 'F12'])
-    expect(sanitize({ ...DEFAULT_SETTINGS, clearKey: 'F8' }).clearKey).toBe('')
-    expect(sanitize({ ...DEFAULT_SETTINGS, clearKey: 'X' as never }).clearKey).toBe('F12')
+    expect([DEFAULT_SETTINGS.panelKey?.code, DEFAULT_SETTINGS.clearKey?.code]).toEqual(['F8', 'F12'])
+    expect(sanitize({ ...DEFAULT_SETTINGS, clearKey: DEFAULT_SETTINGS.panelKey }).clearKey).toBeNull()
+    expect(sanitize({ ...DEFAULT_SETTINGS, clearKey: 'X' as never }).clearKey?.code).toBe('F12')
+    expect(sanitize({ ...DEFAULT_SETTINGS, panelKey: { code: 'KeyC', ctrl: true, alt: false, shift: false } }).panelKey).toBeNull()
   })
 })
 

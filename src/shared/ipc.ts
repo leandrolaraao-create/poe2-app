@@ -27,6 +27,7 @@ export interface ImportResult {
 }
 
 import type { SlotGroup } from './ranking'
+import type { HotKey } from './hotkeys'
 import type { NodeGainRow } from './nodeGains'
 export type { NodeGainRow }
 
@@ -38,9 +39,11 @@ export interface AppSettings {
   /** título da janela do jogo (para prender o overlay) */
   gameWindowTitle: string
   /** tecla que mostra/esconde a janela de análise no overlay ('' = desligada) */
-  panelKey: PanelKey
+  panelKey: HotKey | null
   /** tecla que apaga os números de rank em cima dos itens ('' = desligada) */
-  clearKey: PanelKey
+  clearKey: HotKey | null
+  /** tecla que liga/desliga o modo de mover e redimensionar a janela de análise com o mouse */
+  editKey: HotKey | null
   /** penalidade de resistência usada nas contas: null = a que veio no código do PoB; senão 0, -10 … -60 */
   resistPenalty: number | null
   /** posição e tamanho da janela de análise, em % da janela do jogo */
@@ -64,8 +67,6 @@ export const RESIST_PENALTIES = [
   { value: -60, label: 'Fim de jogo (−60%)' }
 ] as const
 
-export const PANEL_KEYS = ['', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'] as const
-export type PanelKey = (typeof PANEL_KEYS)[number]
 
 /** Item que não deu para avaliar (fica fora do ranking, listado à parte). */
 export interface PanelError {
@@ -89,6 +90,8 @@ export interface PanelPayload {
   errors: PanelError[]
   markers: RankMarker[]
   rect: PanelRect
+  /** modo de ajuste: a janela pode ser arrastada e redimensionada com o mouse */
+  editing: boolean
 }
 
 /** Uma avaliação feita pela tecla, para o painel mostrar com todos os detalhes. */
@@ -130,8 +133,8 @@ export interface AppApi {
   importPobCode(code: string): Promise<Result<ImportResult>>
   getSkills(): Promise<Result<SkillList>>
   setMainSkill(group: number, active: number): Promise<Result<BuildSummary>>
-  /** mostra a janela de análise no lugar e tamanho dados, para ajustar (não salva) */
-  previewPanel(rect: PanelRect | null): Promise<void>
+  /** liga/desliga o modo de mover e redimensionar a janela de análise no overlay */
+  toggleOverlayEdit(): Promise<void>
   /** null = usar a do código do PoB */
   setResistPenalty(value: number | null): Promise<Result<BuildSummary>>
   /** ganho de cada nó da árvore até maxDist pontos de distância */
@@ -158,4 +161,8 @@ export interface SealPayload {
 export interface OverlayApi {
   onSeal(cb: (p: SealPayload) => void): void
   onPanel(cb: (p: PanelPayload) => void): void
+  /** modo de ajuste: receber clique só sobre a janela de análise */
+  setInteractive(on: boolean): void
+  /** posição/tamanho novos da janela de análise (fim do arrasto) */
+  saveRect(r: PanelRect): void
 }

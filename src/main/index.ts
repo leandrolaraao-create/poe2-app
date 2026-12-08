@@ -1,6 +1,6 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
-import type { AppSettings, Diagnostics, EngineStatus, EvaluationRecord, ImportResult, Result, SealPayload, PanelRect } from '@shared/ipc'
+import type { AppSettings, Diagnostics, EngineStatus, EvaluationRecord, ImportResult, Result, SealPayload } from '@shared/ipc'
 import { electronMemory, processMemoryMB, processPrivateMB } from './engine/diagnostics'
 import type { GameWindowState } from './overlay/attach'
 import { sealContent } from '@shared/sealFormat'
@@ -29,6 +29,7 @@ let mainWindow: BrowserWindow | undefined
 let keyGate: KeyGate | undefined
 let panelGate: KeyGate | undefined
 let clearGate: KeyGate | undefined
+let editGate: KeyGate | undefined
 let gameState: GameWindowState | undefined
 let engineBootMs: number | undefined
 let lastEvaluationMs: number | undefined
@@ -150,16 +151,19 @@ async function startOverlay(): Promise<void> {
   try {
     let gates: { reset(): void }[] = []
     const game = await attachToGame(win, (b) => overlay.setGameBounds(b), () => gates.forEach((g) => g.reset()), settings.get().gameWindowTitle)
+    const s = settings.get()
     const input = await startGameInput(
-      { gameHasFocus: () => game.hasFocus(), onItemText: onGameCopy, onPanelKey: () => overlay.togglePanel(), onClearKey: () => overlay.clearMarkers() },
-      combosFor(settings.get().copyKeys),
-      panelCombos(settings.get().panelKey),
-      panelCombos(settings.get().clearKey)
+      { gameHasFocus: () => game.hasFocus(), onItemText: onGameCopy },
+      combosFor(s.copyKeys),
+      [
+        { combos: panelCombos(s.panelKey), onPress: () => overlay.togglePanel() },
+        { combos: panelCombos(s.clearKey), onPress: () => overlay.clearMarkers() },
+        { combos: panelCombos(s.editKey), onPress: () => overlay.toggleEdit() }
+      ]
     )
-    gates = [input.gate, input.panelGate, input.clearGate]
+    gates = [input.gate, ...input.hotkeyGates]
     keyGate = input.gate
-    panelGate = input.panelGate
-    clearGate = input.clearGate
+    ;[panelGate, clearGate, editGate] = input.hotkeyGates
     gameState = game
     app.on('before-quit', () => input.stop())
   } catch (err) {
@@ -189,11 +193,12 @@ app.whenReady().then(() => {
     }
   })
   ipcMain.handle('settings:set', (_e, s: AppSettings) => {
-    const saved = settings.set(s)
+    // posição/tamanho da janela de análise só muda pelo modo de ajuste no jogo
+    const saved = settings.set({ ...s, panelRect: settings.get().panelRect })
     keyGate?.setCombos(combosFor(saved.copyKeys))
     panelGate?.setCombos(panelCombos(saved.panelKey))
-    overlay.setPanelRect(saved.panelRect)
     clearGate?.setCombos(panelCombos(saved.clearKey))
+    editGate?.setCombos(panelCombos(saved.editKey))
     return saved
   })
   // Avaliar um texto de item colado no painel (mesmo caminho da tecla, sem o jogo).
@@ -228,9 +233,12 @@ app.whenReady().then(() => {
       return { ok: true, value: summary }
     } catch (err) { return { ok: false, error: (err as Error).message } }
   })
-  ipcMain.handle('overlay:previewPanel', (_e, rect: unknown) => {
-    overlay.previewPanel(rect ? sanitizeRect(rect as PanelRect) : null)
-  })
+  // Modo de ajuste: o overlay manda a posição/tamanho novos da janela de análise; o app guarda.
+  overlay.onRectChanged = (rect) => {
+    const saved = settings.set({ ...settings.get(), panelRect: sanitizeRect(rect) })
+    overlay.setPanelRect(saved.panelRect)
+  }
+  ipcMain.handle('overlay:toggleEdit', () => overlay.toggleEdit())
   ipcMain.handle('build:nodeGains', async (_e, maxDist: unknown) => {
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     const d = Math.min(3, Math.max(1, Math.round(Number(maxDist) || 1)))

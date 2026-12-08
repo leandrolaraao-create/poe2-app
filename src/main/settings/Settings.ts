@@ -1,13 +1,15 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { PANEL_KEYS, RESIST_PENALTIES, type AppSettings, type PanelKey, type PanelRect } from '@shared/ipc'
+import { RESIST_PENALTIES, type AppSettings, type PanelRect } from '@shared/ipc'
+import { hotKeyProblem, isHotKey, type HotKey } from '@shared/hotkeys'
 
 export const DEFAULT_SETTINGS: AppSettings = {
   copyKeys: { ctrlC: true, ctrlAltC: true },
   sealSeconds: 2,
   gameWindowTitle: 'Path of Exile 2',
-  panelKey: 'F8',
-  clearKey: 'F12',
+  panelKey: { code: 'F8', ctrl: false, alt: false, shift: false },
+  clearKey: { code: 'F12', ctrl: false, alt: false, shift: false },
+  editKey: { code: 'F8', ctrl: false, alt: false, shift: true },
   resistPenalty: null,
   panelRect: { x: 76, y: 12, w: 22, h: 76 }
 }
@@ -39,8 +41,12 @@ export class Settings {
   }
 }
 
-function fkey(v: unknown, fallback: PanelKey): PanelKey {
-  return (PANEL_KEYS as readonly unknown[]).includes(v) ? (v as PanelKey) : fallback
+/** Atalho válido e sem conflito com os anteriores; inválido volta ao padrão, conflito fica desligado. */
+function hotkey(v: unknown, fallback: HotKey | null, before: (HotKey | null)[]): HotKey | null {
+  if (v === null) return null
+  const k = isHotKey(v) ? { code: v.code, ctrl: v.ctrl, alt: v.alt, shift: v.shift } : fallback
+  if (!k) return null
+  return hotKeyProblem(k, before) ? null : k
 }
 
 const clamp = (v: unknown, lo: number, hi: number, def: number): number => {
@@ -56,15 +62,21 @@ export function sanitizeRect(r: Partial<PanelRect> | undefined): PanelRect {
   return { x: clamp(r?.x, 0, 100 - w, Math.min(d.x, 100 - w)), y: clamp(r?.y, 0, 100 - h, Math.min(d.y, 100 - h)), w, h }
 }
 
+function keys(s: AppSettings): Pick<AppSettings, 'panelKey' | 'clearKey' | 'editKey'> {
+  // a mesma tecla não pode fazer duas coisas: a que repetir uma anterior fica desligada
+  const panelKey = hotkey(s.panelKey, DEFAULT_SETTINGS.panelKey, [])
+  const clearKey = hotkey(s.clearKey, DEFAULT_SETTINGS.clearKey, [panelKey])
+  const editKey = hotkey(s.editKey, DEFAULT_SETTINGS.editKey, [panelKey, clearKey])
+  return { panelKey, clearKey, editKey }
+}
+
 export function sanitize(s: AppSettings): AppSettings {
   const secs = Number(s.sealSeconds)
   return {
     copyKeys: { ctrlC: !!s.copyKeys?.ctrlC, ctrlAltC: !!s.copyKeys?.ctrlAltC },
     sealSeconds: Number.isFinite(secs) ? Math.min(10, Math.max(1, secs)) : DEFAULT_SETTINGS.sealSeconds,
     gameWindowTitle: typeof s.gameWindowTitle === 'string' && s.gameWindowTitle.trim() ? s.gameWindowTitle.trim() : DEFAULT_SETTINGS.gameWindowTitle,
-    panelKey: fkey(s.panelKey, DEFAULT_SETTINGS.panelKey),
-    // a mesma tecla não pode fazer duas coisas: se repetir a da janela, a de limpar fica desligada
-    clearKey: fkey(s.clearKey, DEFAULT_SETTINGS.clearKey) === fkey(s.panelKey, DEFAULT_SETTINGS.panelKey) ? '' : fkey(s.clearKey, DEFAULT_SETTINGS.clearKey),
+    ...keys(s),
     resistPenalty: RESIST_PENALTIES.some((p) => p.value === s.resistPenalty) ? s.resistPenalty : null,
     panelRect: sanitizeRect(s.panelRect)
   }

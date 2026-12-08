@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
-import { PANEL_KEYS, RESIST_PENALTIES, type NodeGainRow, type AppSettings, type Diagnostics, type EngineStatus, type EvaluationRecord, type ImportResult } from '@shared/ipc'
+import HotkeyInput from './HotkeyInput.vue'
+import { RESIST_PENALTIES, type NodeGainRow, type AppSettings, type Diagnostics, type EngineStatus, type EvaluationRecord, type ImportResult } from '@shared/ipc'
 import type { SkillList } from '@shared/engine'
 import { formatSource, formatStat } from './format'
 import EvaluationCard from './EvaluationCard.vue'
@@ -73,19 +74,13 @@ async function onPenalty(v: string): Promise<void> {
   if (settings.value) settings.value = { ...settings.value, resistPenalty: value }
 }
 
-function previewRect(): void {
-  if (settings.value) void window.app.previewPanel({ ...settings.value.panelRect })
-}
-function resetRect(): void {
-  if (!settings.value) return
-  settings.value.panelRect = { x: 76, y: 12, w: 22, h: 76 }
-  previewRect()
+function adjustInGame(): void {
+  void window.app.toggleOverlayEdit()
 }
 
 async function saveSettings(): Promise<void> {
   if (!settings.value) return
   settings.value = await window.app.setSettings(settings.value)
-  void window.app.previewPanel(null)
   savedMsg.value = 'salvo'
   setTimeout(() => (savedMsg.value = ''), 1500)
 }
@@ -221,25 +216,18 @@ onMounted(async () => {
       <label><input v-model="settings.copyKeys.ctrlAltC" type="checkbox" /> Avaliar com Ctrl+Alt+C (modo avançado)</label>
       <label>Tempo do selo na tela (segundos): <input v-model.number="settings.sealSeconds" type="number" min="1" max="10" /></label>
       <label>Título da janela do jogo: <input v-model="settings.gameWindowTitle" type="text" /></label>
-      <label>Tecla da janela de análise no overlay:
-        <select v-model="settings.panelKey">
-          <option v-for="k in PANEL_KEYS" :key="k" :value="k">{{ k || 'desligada' }}</option>
-        </select>
-      </label>
-      <fieldset class="rect">
-        <legend>Janela de análise no overlay: posição e tamanho (% da tela do jogo)</legend>
-        <p class="muted">Mexa com o jogo aberto: a janela aparece por cima dele enquanto você ajusta. Clique em Salvar para guardar.</p>
-        <label>Esquerda <input v-model.number="settings.panelRect.x" type="range" min="0" max="90" @input="previewRect" /> {{ settings.panelRect.x }}%</label>
-        <label>Topo <input v-model.number="settings.panelRect.y" type="range" min="0" max="85" @input="previewRect" /> {{ settings.panelRect.y }}%</label>
-        <label>Largura <input v-model.number="settings.panelRect.w" type="range" min="10" max="60" @input="previewRect" /> {{ settings.panelRect.w }}%</label>
-        <label>Altura máxima <input v-model.number="settings.panelRect.h" type="range" min="15" max="95" @input="previewRect" /> {{ settings.panelRect.h }}%</label>
-        <button @click="resetRect">Voltar ao padrão</button>
-      </fieldset>
-      <label>Tecla para apagar os números de rank em cima dos itens:
-        <select v-model="settings.clearKey">
-          <option v-for="k in PANEL_KEYS" :key="k" :value="k">{{ k || 'desligada' }}</option>
-        </select>
-      </label>
+      <p class="muted">Para trocar um atalho, clique nele e aperte a tecla (pode ser com Ctrl, Alt ou Shift).</p>
+      <label>Mostrar/esconder a janela de análise no jogo:
+        <HotkeyInput v-model="settings.panelKey" :others="[settings.clearKey, settings.editKey]" /></label>
+      <label>Apagar os números de rank em cima dos itens:
+        <HotkeyInput v-model="settings.clearKey" :others="[settings.panelKey, settings.editKey]" /></label>
+      <label>Mover e redimensionar a janela de análise com o mouse:
+        <HotkeyInput v-model="settings.editKey" :others="[settings.panelKey, settings.clearKey]" />
+        <button @click="adjustInGame">ajustar agora</button></label>
+      <p class="muted">
+        No modo de ajuste, a janela aparece no jogo com bordas amarelas: arraste pelo título para mover e puxe as bordas
+        ou os cantos para mudar o tamanho. Aperte a mesma tecla para terminar; a posição fica salva.
+      </p>
       <p class="muted">Os números ficam onde o mouse estava na tecla. Se você mexer o item ou trocar de aba, apague com esta tecla.</p>
       <button @click="saveSettings">Salvar</button> <span class="muted">{{ savedMsg }}</span>
       <p class="muted">O título da janela vale a partir da próxima vez que o app abrir.</p>

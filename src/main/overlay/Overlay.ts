@@ -1,4 +1,4 @@
-import { BrowserWindow, screen } from 'electron'
+import { BrowserWindow, ipcMain, screen } from 'electron'
 import { join } from 'node:path'
 import type { PanelError, PanelPayload, PanelRect, RankMarker, SealPayload } from '@shared/ipc'
 import { rankBySlot, type RankInput } from '@shared/ranking'
@@ -27,7 +27,28 @@ export class Overlay {
     if (rendererUrl) void win.loadURL(rendererUrl + '/overlay.html')
     else void win.loadFile(join(rendererDir, 'overlay.html'))
     this.win = win
+    // Modo de ajuste: o overlay pede para receber clique só enquanto o mouse está sobre a janela de análise
+    // (o resto da tela continua passando o clique para o jogo). A janela nunca recebe foco (focusable: false).
+    ipcMain.on('overlay:interactive', (_e, on: boolean) => {
+      if (this.editing) win.setIgnoreMouseEvents(!on, { forward: true })
+    })
+    ipcMain.on('overlay:rect', (_e, r: PanelRect) => this.onRectChanged?.(r))
     return win
+  }
+
+  /** chamado quando a pessoa termina de arrastar ou redimensionar */
+  onRectChanged?: (r: PanelRect) => void
+  private editing = false
+
+  /** Liga/desliga o modo de mover e redimensionar a janela de análise com o mouse. */
+  toggleEdit(): void {
+    const win = this.win
+    if (!win) return
+    this.editing = !this.editing
+    // forward: o overlay continua recebendo o movimento do mouse para saber quando ele entra na janela
+    if (this.editing) win.setIgnoreMouseEvents(true, { forward: true })
+    else win.setIgnoreMouseEvents(true)
+    this.sendPanel()
   }
 
   setGameBounds(b: { x: number; y: number; width: number; height: number }): void {
@@ -36,23 +57,12 @@ export class Overlay {
 
   private panelVisible = false
   private rect: PanelRect = { x: 76, y: 12, w: 22, h: 76 }
-  /** ajuste em andamento nas Configurações: mostra a janela mesmo fechada */
-  private preview?: PanelRect
 
   setPanelRect(r: PanelRect): void {
     this.rect = r
     this.sendPanel()
   }
 
-  private previewTimer?: ReturnType<typeof setTimeout>
-
-  /** Prévia some sozinha 8 s depois do último ajuste (se a pessoa não salvar). */
-  previewPanel(r: PanelRect | null): void {
-    this.preview = r ?? undefined
-    if (this.previewTimer) clearTimeout(this.previewTimer)
-    if (r) this.previewTimer = setTimeout(() => this.previewPanel(null), 8000)
-    this.sendPanel()
-  }
   private ranked: RankInput[] = []
   private errors: PanelError[] = []
   static readonly MAX_ITEMS = 30
@@ -100,7 +110,7 @@ export class Overlay {
     if (!win) return
     const groups = rankBySlot(this.ranked)
     const payload: PanelPayload = {
-      visible: this.panelVisible || !!this.preview, groups, errors: this.errors, markers: this.rankMarkers(groups), rect: this.preview ?? this.rect
+      visible: this.panelVisible || this.editing, editing: this.editing, groups, errors: this.errors, markers: this.rankMarkers(groups), rect: this.rect
     }
     win.webContents.send('panel:update', payload)
     if ((payload.visible || payload.markers.length > 0) && !win.isVisible()) win.showInactive()
