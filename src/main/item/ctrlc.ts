@@ -42,6 +42,18 @@ export interface ParsedItem {
   warnings: string[]
   /** true se o texto copiado é o do modo avançado (Ctrl+Alt+C) */
   advanced: boolean
+  /** propriedades que o jogo mostrou (para conferir com o que o PoB calcula) */
+  shown: ShownProps
+}
+
+export interface ShownProps {
+  armour?: number
+  energyShield?: number
+  spirit?: number
+  physMin?: number
+  physMax?: number
+  attackRate?: number
+  critChance?: number
 }
 
 export class CtrlCError extends Error {}
@@ -76,7 +88,7 @@ export function parseCtrlC(text: string, dict: ModDictionary, bases?: BaseResolv
     if (SEP.test(l)) sections.push([])
     else if (l.trim() !== '') sections[sections.length - 1]!.push(l)
   }
-  const item: ParsedItem = { attrReq: {}, corrupted: false, cannotUseNotice: false, lines: [], warnings: [], advanced: false }
+  const item: ParsedItem = { attrReq: {}, corrupted: false, cannotUseNotice: false, lines: [], warnings: [], advanced: false, shown: {} }
 
   // Cabeçalho: classe, raridade, aviso de uso e (às vezes) os nomes.
   const head = sections[0] ?? []
@@ -125,6 +137,13 @@ export function parseCtrlC(text: string, dict: ModDictionary, bases?: BaseResolv
       else if ((m = l.match(/^Encaixes: (.+)$/))) item.sockets = m[1]!.trim().split(/\s+/).filter((s) => s === 'S').length
       else if (l.startsWith('Requer: ')) parseReq(item, l.slice('Requer: '.length))
       else if (l === 'Corrompido') item.corrupted = true
+      // Propriedades: só os rótulos vistos nas amostras.
+      else if ((m = l.match(/^Armadura: (\d+)/))) item.shown.armour = Number(m[1])
+      else if ((m = l.match(/^Escudo de Energia: (\d+)/))) item.shown.energyShield = Number(m[1])
+      else if ((m = l.match(/^Espírito: (\d+)/))) item.shown.spirit = Number(m[1])
+      else if ((m = l.match(/^Dano Físico: (\d+)-(\d+)/))) { item.shown.physMin = Number(m[1]); item.shown.physMax = Number(m[2]) }
+      else if ((m = l.match(/^Ataques por Segundo: (\d+[.,]\d+)/))) item.shown.attackRate = Number(m[1]!.replace(',', '.'))
+      else if ((m = l.match(/^Chance de Golpe Crítico: (\d+[.,]\d+)%/))) item.shown.critChance = Number(m[1]!.replace(',', '.'))
       else if (/\s\(rune\)$/.test(l)) addLine(item, dict, cleanModLine(l.replace(/\s\(rune\)$/, '')), 'rune')
     }
   }
@@ -158,7 +177,8 @@ export function toPobRaw(item: ParsedItem): { raw: string; skipped: ParsedLine[]
   if (item.rarity === 'RARE' || item.rarity === 'UNIQUE') out.push(item.name ?? 'Item')
   out.push(item.baseEn)
   if (item.itemLevel) out.push(`Item Level: ${item.itemLevel}`)
-  if (item.quality !== undefined) out.push(`Quality: ${item.quality}`)
+  // Sem a linha de qualidade no jogo = qualidade 0 (o PoB, sozinho, suporia 20).
+  out.push(`Quality: ${item.quality ?? 0}`)
   if (item.sockets) out.push(`Sockets: ${Array(item.sockets).fill('S').join(' ')}`)
   if (item.levelReq) out.push(`LevelReq: ${item.levelReq}`)
   const ok = item.lines.filter((l) => l.status === 'traduzida' && l.en)
@@ -172,4 +192,25 @@ export function toPobRaw(item: ParsedItem): { raw: string; skipped: ParsedLine[]
   for (const l of ok.filter((x) => x.kind === 'explicit')) out.push(l.en!)
   if (item.corrupted) out.push('Corrupted')
   return { raw: out.join('\n'), skipped }
+}
+
+export interface PropMismatch {
+  prop: keyof ShownProps
+  game: number
+  pob?: number
+}
+
+/**
+ * Confere o que o jogo mostrou com o que o PoB calculou para o mesmo item.
+ * Diferença = tradução de base/mod errada ou mecânica que o PoB não entende. O selo avisa.
+ */
+export function crossCheck(shown: ShownProps, pob: Partial<Record<keyof ShownProps, number>> | undefined): PropMismatch[] {
+  const out: PropMismatch[] = []
+  for (const k of Object.keys(shown) as (keyof ShownProps)[]) {
+    const g = shown[k]!
+    const p = pob?.[k]
+    const tol = k === 'attackRate' || k === 'critChance' ? 0.011 : 0
+    if (typeof p !== 'number' || Math.abs(p - g) > tol) out.push({ prop: k, game: g, pob: p })
+  }
+  return out
 }

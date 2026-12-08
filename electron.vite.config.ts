@@ -6,10 +6,13 @@ export default defineConfig({
   main: {
     resolve: { alias: { '@shared': resolve('src/shared') } }
   },
-  preload: {},
+  preload: {
+    build: { rollupOptions: { input: { index: resolve('src/preload/index.ts'), overlay: resolve('src/preload/overlay.ts') } } }
+  },
   renderer: {
     root: resolve('src/renderer'),
     resolve: { alias: { '@shared': resolve('src/shared') } },
-    plugins: [vue()]
+    plugins: [vue()],
+    build: { rollupOptions: { input: { index: resolve('src/renderer/index.html'), overlay: resolve('src/renderer/overlay.html') } } }
   }
 })

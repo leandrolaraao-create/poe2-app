@@ -149,6 +149,25 @@ local function unsupportedLines(item)
 	return lines
 end
 
+-- Propriedades que o PoB calculou para o item (para conferir com o texto do jogo).
+local function itemProps(item)
+	local p = {}
+	local a = item.armourData
+	if a then
+		if (a.Armour or 0) > 0 then p.armour = a.Armour end
+		if (a.Evasion or 0) > 0 then p.evasion = a.Evasion end
+		if (a.EnergyShield or 0) > 0 then p.energyShield = a.EnergyShield end
+	end
+	local w = item.weaponData and item.weaponData[1]
+	if w then
+		p.physMin, p.physMax = w.PhysicalMin, w.PhysicalMax
+		p.attackRate, p.critChance = w.AttackRate, w.CritChance
+	end
+	if item.spiritValue then p.spirit = item.spiritValue end
+	p.quality = item.quality
+	return p
+end
+
 local function itemInfo(item)
 	local req = item.requirements or {}
 	return {
@@ -163,6 +182,7 @@ local function itemInfo(item)
 			int = req.intMod or req.int,
 		},
 		unsupportedLines = unsupportedLines(item),
+		props = itemProps(item),
 	}
 end
 
@@ -267,7 +287,8 @@ function commands.compare(p)
 	assert(type(p.raw) == "string" and #p.raw > 0, "texto do item vazio")
 	local item = new("Item"):Item(p.raw)
 	if not item.base then error("o PoB não reconheceu a base do item") end
-	item:NormaliseQuality()
+	-- Sem NormaliseQuality: ela supõe qualidade 20 em item sem qualidade. Aqui vale só o que o texto diz.
+	if not item.quality then item.quality = 0 end
 	local baseEnv = runCalc()
 	local res = { item = itemInfo(item), before = pickStats(baseEnv.player.output), reqSourcesBefore = reqSources(baseEnv.player.output), mainSkillBefore = mainSkillInfo(baseEnv), level = build.characterLevel, slots = {} }
 	for _, slot in ipairs(equipmentSlots()) do

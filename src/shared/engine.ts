@@ -26,6 +26,20 @@ export interface ItemInfo {
   requirements: { level?: number; str?: number; dex?: number; int?: number }
   /** linhas que o PoB não entendeu */
   unsupportedLines: string[]
+  /** propriedades calculadas pelo PoB, para conferir com o texto do jogo */
+  props?: ItemProps
+}
+
+export interface ItemProps {
+  armour?: number
+  evasion?: number
+  energyShield?: number
+  physMin?: number
+  physMax?: number
+  attackRate?: number
+  critChance?: number
+  spirit?: number
+  quality?: number
 }
 
 export interface BuildSummary {
