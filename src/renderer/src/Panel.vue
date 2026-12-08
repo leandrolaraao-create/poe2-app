@@ -29,6 +29,19 @@ const shownGroups = computed(() => panel.value.groups
   .filter((g) => !hidden.value.has(g.slot))
   .map((g) => ({ slot: g.slot, rows: panelRows(g.items) })))
 const slotName = (s: string) => SLOT_PT[s] ?? s
+// Fora do modo de ajuste, só a área dos botões pega o mouse, e só enquanto ele está em cima.
+function btnEnter(): void { if (!panel.value.editing) window.overlay.setInteractive(true) }
+function btnLeave(): void { if (!panel.value.editing) window.overlay.setInteractive(false) }
+
+// Rolar sem o modo de ajuste: botões ▲ ▼ (a roda do mouse só no modo de ajuste, para não prender o clique do jogo).
+const canScroll = computed(() => more.value || (list.value?.scrollTop ?? 0) > 0)
+function scrollBy(dir: number): void {
+  const el = list.value
+  if (!el) return
+  el.scrollTop += dir * el.clientHeight * 0.8
+  measure()
+}
+
 // Limpar pede dois cliques (o segundo em até 3 s), para um clique sem querer não apagar a sessão.
 const confirmClear = ref(false)
 let clearTimer: ReturnType<typeof setTimeout> | undefined
@@ -118,10 +131,15 @@ function stop(): void {
     <template v-if="panel.editing">
       <div class="hint">Arraste pelo título para mover; puxe as bordas ou os cantos para mudar o tamanho; role a lista com a roda do mouse. Aperte a tecla de novo para terminar.</div>
       <div v-for="h in HANDLES" :key="h" class="handle" :class="h" @mousedown.stop="start(h, $event)"></div>
+    </template>
+    <!-- Botões: pegam o clique só enquanto o mouse está em cima deles (o resto da janela deixa o clique ir para o jogo). -->
+    <div class="tools" @mouseenter="btnEnter" @mouseleave="btnLeave">
       <div v-if="panel.groups.length || panel.errors.length" class="chips">
         <button class="chip clear" :class="{ confirm: confirmClear }" @click="clearClick">{{ confirmClear ? 'Clique de novo para apagar tudo' : 'Limpar janela' }}</button>
+        <button v-if="canScroll" class="chip" title="Rolar para cima" @click="scrollBy(-1)">▲</button>
+        <button v-if="canScroll" class="chip" title="Rolar para baixo" @click="scrollBy(1)">▼</button>
       </div>
-      <div v-if="panel.groups.length" class="chips">
+      <div v-if="panel.groups.length > 1" class="chips">
         <span class="label">Slots:</span>
         <button v-for="g in panel.groups" :key="g.slot" class="chip" :class="{ on: !hidden.has(g.slot) }" @click="toggleSlot(g.slot)">{{ slotName(g.slot) }}</button>
       </div>
@@ -129,16 +147,18 @@ function stop(): void {
         <span class="label">Skill:</span>
         <button v-for="sk in panel.skills" :key="sk.group + '.' + sk.active" class="chip" :class="{ on: sk.selected }" :disabled="!!panel.busy" @click="chooseSkill(sk)">{{ sk.name }}</button>
       </div>
-    </template>
+    </div>
     <div v-if="panel.busy" class="busy">{{ panel.busy }}</div>
     <div ref="list" class="list" @scroll="measure">
       <div v-if="panel.groups.length === 0 && panel.errors.length === 0" class="empty">Nenhum item avaliado ainda.</div>
       <div v-for="g in shownGroups" :key="g.slot" class="group">
         <div class="slot">{{ slotName(g.slot) }}</div>
-        <template v-for="row in g.rows" :key="row.kind === 'item' ? row.item.key : 'u' + row.from">
-          <div v-if="row.kind === 'item'" class="entry" :class="row.item.verdict">
+        <template v-for="(row, ri) in g.rows" :key="row.kind === 'item' ? row.item.key : row.kind + ri">
+          <div v-if="row.kind === 'sub'" class="sub">{{ row.label }}</div>
+          <div v-else-if="row.kind === 'item'" class="entry" :class="[row.item.verdict, row.item.sub]">
             <span class="rank">{{ row.item.rank }}º</span>
             <span class="name">{{ row.item.name }}</span>
+            <div v-if="row.item.useNote" class="line use">🔒 {{ row.item.useNote }}</div>
             <div class="line">{{ row.item.seal.join(' · ') }}</div>
             <div v-if="row.item.dpsBefore !== undefined && row.item.dpsAfter !== undefined && row.item.dpsBefore !== row.item.dpsAfter" class="line dps">
               dano: {{ fmt(row.item.dpsBefore) }} → {{ fmt(row.item.dpsAfter) }}
@@ -160,7 +180,7 @@ function stop(): void {
         </div>
       </div>
     </div>
-    <div v-if="more && !panel.editing" class="more">▼ mais itens abaixo: use a tecla do modo interativo para rolar</div>
+    <div v-if="more && !panel.editing" class="more">▼ mais itens abaixo: use o botão ▼ lá em cima</div>
   </div>
 </template>
 
@@ -193,6 +213,7 @@ function stop(): void {
 .panel .list::-webkit-scrollbar { width: 8px; }
 .panel .list::-webkit-scrollbar-thumb { background: #e0b84c; border-radius: 4px; }
 .panel .list::-webkit-scrollbar-track { background: rgba(255, 255, 255, 0.08); }
+.panel .tools { pointer-events: auto; align-self: flex-start; max-width: 100%; }
 .panel .chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 6px; }
 .panel .chips .label { font-size: 11px; opacity: 0.7; margin-right: 2px; }
 .panel .chip { font: 11px system-ui, sans-serif; color: #ccc; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 10px; padding: 1px 8px; cursor: pointer; }
@@ -203,6 +224,9 @@ function stop(): void {
 .panel .busy { font-size: 12px; color: #e0b84c; margin-bottom: 4px; }
 .panel .more { font-size: 11px; opacity: 0.75; padding-top: 4px; border-top: 1px solid rgba(255, 255, 255, 0.15); }
 .panel .line.dps { opacity: 0.75; }
+.panel .sub { font-size: 11px; font-weight: 700; color: #e0b84c; margin: 4px 0 3px; }
+.panel .entry.depois { opacity: 0.85; }
+.panel .line.use { color: #e0b84c; }
 .panel .entry.unchanged { border-left-color: #555; opacity: 0.75; }
 .panel .group { margin-bottom: 8px; }
 .panel .slot { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.7; margin-bottom: 3px; }

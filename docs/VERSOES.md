@@ -19,4 +19,5 @@ instalador** (todo push para o GitHub gera um).
 | 0.1.22 | 81a0378 | importar pelo arquivo da build salvo no PoB; tecla (padrão F9) e botão "Atualizar personagem" que releem o arquivo e recalculam a janela de análise |
 | 0.1.23 | 1ffe66e | não precisa mais reiniciar o PC: cópia travada é encerrada ao abrir de novo, motor órfão é encerrado, instalador fecha o app antes de instalar |
 | 0.1.24 | 5a5811c | escuta do teclado tirada pelo Windows é religada sozinha (20 s sem tecla/clique com o jogo em foco, ou ao voltar ao jogo); fechar não trava mais no erro do hook |
-| 0.1.25 | este commit | registro da saúde da escuta (eventos por minuto com o jogo em foco) e se o app roda como administrador |
+| 0.1.25 | e6e9a24 | registro da saúde da escuta (eventos por minuto com o jogo em foco) e se o app roda como administrador |
+| 0.1.26 | este commit | subgrupos "Pode usar agora" / "Ainda não pode usar"; requisito do próprio item não é mais "quebra"; botões da janela clicáveis sem modo; tradução de "reduzidos/menos"; nomes com acento não saem mais corrompidos nos avisos |

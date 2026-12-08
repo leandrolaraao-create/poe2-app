@@ -84,6 +84,21 @@ export class ModDictionary {
   }
 
   translateLine(line: string): LineTranslation {
+    const direct = this.translateExact(line)
+    if (direct.status !== 'sem-traducao') return direct
+    // O trade só lista a forma "aumentado/mais"; no jogo o mesmo mod com valor negativo aparece como
+    // "reduzido/menos" (em inglês "reduced/less"). Tenta a forma positiva e troca só essa palavra no inglês.
+    for (const [ptNeg, ptPos, enPos, enNeg] of INVERSE) {
+      if (!ptNeg.test(line)) continue
+      const pos = this.translateExact(line.replace(ptNeg, (w) => ptPos(w)))
+      if (pos.status === 'traduzida' && pos.en && enPos.test(pos.en)) {
+        return { ...pos, en: pos.en.replace(enPos, enNeg) }
+      }
+    }
+    return direct
+  }
+
+  private translateExact(line: string): LineTranslation {
     const clean = line.trim()
     const cands = (this.byKey.get(skeleton(clean)) ?? []).filter((t) => t.regex.test(clean))
     const ens = [...new Set(cands.map((t) => fill(t, clean)))]
@@ -93,6 +108,12 @@ export class ModDictionary {
     return { status: 'traduzida', en: ens[0], multiValue: t.slots > 1 || undefined }
   }
 }
+
+/** pares negativo -> positivo (pt) e positivo -> negativo (en); a palavra mantém gênero e número */
+const INVERSE: [RegExp, (w: string) => string, RegExp, string][] = [
+  [/\breduzid([oa]s?)\b/i, (w) => w.replace(/reduzid/i, (m) => (m[0] === 'R' ? 'Aumentad' : 'aumentad')), /\bincreased\b/i, 'reduced'],
+  [/\bmenos\b/i, (w) => (w[0] === 'M' ? 'Mais' : 'mais'), /\bmore\b/i, 'less']
+]
 
 function fill(t: Template, line: string): string {
   const m = t.regex.exec(line)!

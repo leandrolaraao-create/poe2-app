@@ -1,4 +1,4 @@
-import type { ItemEvaluation, Verdict } from './evaluate'
+import { useNote, type ItemEvaluation, type Verdict } from './evaluate'
 
 export const SLOT_PT: Record<string, string> = {
   'Weapon 1': 'Arma 1', 'Weapon 2': 'Arma 2', Helmet: 'Elmo', 'Body Armour': 'Peitoral', Gloves: 'Luvas', Boots: 'Botas',
@@ -18,12 +18,7 @@ export function sealContent(ev: ItemEvaluation, skippedLines: number): SealConte
   const lines = ev.slots.map((s) => (multi ? `${SLOT_PT[s.slot] ?? s.slot}: ` : '') + s.seal.join(' · '))
   const first = ev.slots[0]
   const u = first?.usability
-  if (u?.canUse === false) {
-    const parts: string[] = []
-    if (u.levelsToGo) parts.push(`libera em ${u.levelsToGo} nível(is)`)
-    for (const m of u.missingAttrs) parts.push(`falta ${m.need - m.have} ${m.attr === 'Str' ? 'For' : m.attr === 'Dex' ? 'Des' : 'Int'}`)
-    lines.push('Ainda não pode usar: ' + parts.join(', '))
-  }
+  if (u?.canUse === false) lines.push('Ainda não pode usar: ' + useNote(u))
   if (skippedLines > 0) lines.push(`${skippedLines} linha(s) sem dado (não entraram na conta)`)
   // Veredito do selo: um slot só = o dele; dois slots = verde só se os dois melhoram, vermelho só se os dois pioram.
   const vs = ev.slots.map((s) => s.verdict)

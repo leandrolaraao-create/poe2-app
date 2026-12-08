@@ -112,6 +112,9 @@ function findBreaks(r: CompareResult, s: SlotComparison): Breakage[] {
     const okBefore = typeof needB === 'number' && typeof haveB === 'number' ? needB <= haveB : true
     if (needA > haveA && okBefore) {
       const src: ReqSources[Attr] = s.reqSourcesAfter?.[attr]
+      // Quem pede é o próprio item novo: isso não quebra nada, é "ainda não pode usar" (usabilidade).
+      // "Quebra" é quando o item novo tira atributo que outra gema/item já equipado precisa.
+      if (src?.slot === s.slot) continue
       out.push({ kind: 'requisito', attr, need: needA, have: haveA, source: src?.name })
     }
   }
@@ -162,6 +165,17 @@ function usability(r: CompareResult, s: SlotComparison): Usability {
   if (u.missingAttrs.length > 0 || (u.levelsToGo ?? 0) > 0) u.canUse = false
   else if (!unknown) u.canUse = true
   return u
+}
+
+const ATTR_SHORT: Record<Attr, string> = { Str: 'For', Dex: 'Des', Int: 'Int' }
+
+/** Resumo curto do que falta para usar: "Nv 34 (faltam 3) · +31 Int". Vazio se pode usar ou sem dado. */
+export function useNote(u: Usability | undefined): string {
+  if (!u || u.canUse !== false) return ''
+  const parts: string[] = []
+  if (u.levelsToGo) parts.push(`Nv ${u.levelReq} (faltam ${u.levelsToGo})`)
+  for (const m of u.missingAttrs) parts.push(`+${nf0.format(m.need - m.have)} ${ATTR_SHORT[m.attr]}`)
+  return parts.join(' · ')
 }
 
 function verdictOf(deltas: Delta[], breaks: Breakage[]): Verdict {

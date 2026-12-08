@@ -23,22 +23,24 @@ export class Overlay {
       alwaysOnTop: true,
       webPreferences: { preload: join(__dirname, '../preload/overlay.js'), contextIsolation: true, sandbox: true }
     })
-    win.setIgnoreMouseEvents(true)
+    win.setIgnoreMouseEvents(true, { forward: true })
     win.setAlwaysOnTop(true, 'screen-saver')
     if (rendererUrl) void win.loadURL(rendererUrl + '/overlay.html')
     else void win.loadFile(join(rendererDir, 'overlay.html'))
     this.win = win
     // Modo de ajuste: o overlay pede para receber clique só enquanto o mouse está sobre a janela de análise
     // (o resto da tela continua passando o clique para o jogo). A janela nunca recebe foco (focusable: false).
+    // Fora do modo de ajuste, só os botões da janela pegam o clique (enquanto o mouse está em cima deles);
+    // o resto da tela continua passando o clique para o jogo. A janela nunca recebe foco (focusable: false).
     ipcMain.on('overlay:interactive', (_e, on: boolean) => {
-      if (this.editing) win.setIgnoreMouseEvents(!on, { forward: true })
+      win.setIgnoreMouseEvents(!on, { forward: true })
     })
     ipcMain.on('overlay:rect', (_e, r: PanelRect) => this.onRectChanged?.(r))
     // trocar a skill só vale no modo interativo (o clique só chega à janela nesse modo)
     // botão "limpar" da janela (só no modo interativo)
-    ipcMain.on('overlay:clear', () => { if (this.editing) this.clearSession() })
+    ipcMain.on('overlay:clear', () => this.clearSession())
     ipcMain.on('overlay:skill', (_e, group: unknown, active: unknown) => {
-      if (this.editing && typeof group === 'number' && typeof active === 'number') this.onSkillChosen?.(group, active)
+      if (typeof group === 'number' && typeof active === 'number') this.onSkillChosen?.(group, active)
     })
     return win
   }
@@ -84,8 +86,8 @@ export class Overlay {
     if (!win) return
     this.editing = !this.editing
     // forward: o overlay continua recebendo o movimento do mouse para saber quando ele entra na janela
-    if (this.editing) win.setIgnoreMouseEvents(true, { forward: true })
-    else win.setIgnoreMouseEvents(true)
+    // forward sempre: o overlay precisa saber quando o mouse passa por cima de um botão
+    win.setIgnoreMouseEvents(true, { forward: true })
     this.sendPanel()
   }
 
@@ -173,7 +175,7 @@ export class Overlay {
     for (const [key, p] of this.markers) {
       const hits = groups.flatMap((g) => g.items.filter((i) => i.key === key))
       if (hits.length === 0) continue
-      out.push({ x: p.x - this.gameBounds.x, y: p.y - this.gameBounds.y, label: hits.map((h) => h.rank).join('/'), verdict: hits[0]!.verdict })
+      out.push({ x: p.x - this.gameBounds.x, y: p.y - this.gameBounds.y, label: hits.map((h) => (h.sub === 'depois' ? '🔒' : '') + h.rank).join('/'), verdict: hits[0]!.verdict })
     }
     return out
   }

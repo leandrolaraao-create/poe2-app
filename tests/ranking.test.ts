@@ -30,9 +30,28 @@ import { panelRows, type RankedItem } from '../src/shared/ranking'
 
 describe('linhas da janela de análise', () => {
   const it0 = (rank: number, unchanged: boolean): RankedItem =>
-    ({ rank, key: 'k' + rank, name: 'item ' + rank, at: '', verdict: unchanged ? 'neutro' : 'melhor', breaks: 0, seal: unchanged ? ['sem mudança'] : ['+1% DPS'], unchanged }) as RankedItem
+    ({ rank, key: 'k' + rank, name: 'item ' + rank, at: '', verdict: unchanged ? 'neutro' : 'melhor', breaks: 0, seal: unchanged ? ['sem mudança'] : ['+1% DPS'], unchanged, sub: 'agora' }) as RankedItem
   it('junta os "sem mudança" seguidos numa linha e mantém os outros', () => {
     const rows = panelRows([it0(1, false), it0(2, true), it0(3, true), it0(4, true), it0(5, false), it0(6, true)])
-    expect(rows.map((r) => (r.kind === 'item' ? r.item.rank : `${r.from}-${r.to}:${r.names.length}`))).toEqual([1, '2-4:3', 5, '6-6:1'])
+    expect(rows.map((r) => (r.kind === 'item' ? r.item.rank : r.kind === 'unchanged' ? `${r.from}-${r.to}:${r.names.length}` : r.label))).toEqual([1, '2-4:3', 5, '6-6:1'])
+  })
+})
+
+describe('pode usar agora x ainda não pode usar', () => {
+  it('quem não pode usar vai para o subgrupo de baixo, com numeração própria, mesmo com mais DPS', () => {
+    const ev = (dps: number, canUse: boolean) => ({
+      slot: 'Weapon 1', dps: { key: 'CombinedDPS', before: 100, after: 100 + dps, diff: dps }, life: { key: 'Life', diff: 0 }, es: { key: 'EnergyShield', diff: 0 },
+      resists: [], breaks: [], verdict: dps > 0 ? 'melhor' : 'pior', seal: [`${dps}`],
+      usability: canUse ? { canUse: true, missingAttrs: [] } : { canUse: false, levelReq: 34, levelsToGo: 3, missingAttrs: [{ attr: 'Int', need: 50, have: 19 }] }
+    }) as never
+    const g = rankBySlot([
+      { key: 'a', name: 'A', at: '', slots: [ev(10, true)] },
+      { key: 'b', name: 'B', at: '', slots: [ev(500, false)] },
+      { key: 'c', name: 'C', at: '', slots: [ev(-5, true)] },
+      { key: 'd', name: 'D', at: '', slots: [ev(30, false)] }
+    ])[0]!
+    expect(g.items.map((i) => `${i.sub}:${i.rank}:${i.name}`)).toEqual(['agora:1:A', 'agora:2:C', 'depois:1:B', 'depois:2:D'])
+    expect(g.items[2]!.useNote).toBe('Nv 34 (faltam 3) · +31 Int')
+    expect(panelRows(g.items).filter((r) => r.kind === 'sub').map((r) => (r as { label: string }).label)).toEqual(['Pode usar agora', 'Ainda não pode usar'])
   })
 })
