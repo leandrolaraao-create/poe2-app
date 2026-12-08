@@ -3,9 +3,12 @@ import { join } from 'node:path'
 import type { EngineStatus } from '@shared/ipc'
 import { EngineProcess } from './engine/EngineProcess'
 import { resolveEnginePaths } from './engine/paths'
+import { BuildService } from './build/BuildService'
+import type { ImportResult, Result } from '@shared/ipc'
 
 let engineStatus: EngineStatus = { state: 'parado' }
 let engine: EngineProcess | undefined
+let builds: BuildService | undefined
 
 function createMainWindow(): BrowserWindow {
   const win = new BrowserWindow({
@@ -35,6 +38,7 @@ async function startEngine(): Promise<void> {
   }
   engineStatus = { state: 'iniciando' }
   engine = new EngineProcess(paths)
+  builds = new BuildService(engine)
   try {
     const ready = await engine.start()
     engineStatus = { state: 'pronto', pobVersion: ready.pobVersion }
@@ -45,6 +49,15 @@ async function startEngine(): Promise<void> {
 
 app.whenReady().then(() => {
   ipcMain.handle('engine:status', () => engineStatus)
+  ipcMain.handle('build:importPobCode', async (_e, code: unknown): Promise<Result<ImportResult>> => {
+    if (!builds) return { ok: false, error: engineStatus.message ?? 'motor não está pronto' }
+    if (typeof code !== 'string') return { ok: false, error: 'código inválido' }
+    try {
+      return { ok: true, value: await builds.importPobCode(code) }
+    } catch (err) {
+      return { ok: false, error: (err as Error).message }
+    }
+  })
   createMainWindow()
   void startEngine()
   app.on('activate', () => {
