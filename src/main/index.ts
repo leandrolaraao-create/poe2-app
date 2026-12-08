@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { readFile } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
 import { initLog, log } from './log'
 import { APP_EXE, ENGINE_EXE, isStale, killIfNamed, readAlive, writeAlive } from './instance'
 import { hotKeyLabel } from '@shared/hotkeys'
@@ -290,6 +291,14 @@ async function startOverlay(): Promise<void> {
       lastRestart = Date.now()
       input.restart(`${Math.round(input.idleMs() / 1000)} s sem tecla nem clique com o jogo em foco`)
     }, 5000).unref()
+    // Registro de saúde da escuta, a cada minuto em que o jogo esteve em foco (só a contagem; nenhuma tecla é guardada).
+    let focusedThisMinute = false
+    setInterval(() => { if (game.hasFocus()) focusedThisMinute = true }, 5000).unref()
+    setInterval(() => {
+      const n = input.takeEventCount()
+      if (focusedThisMinute) log(`escuta do teclado: ${n} eventos no último minuto${n === 0 ? ' (NENHUM com o jogo em foco: escuta morta?)' : ''}`)
+      focusedThisMinute = false
+    }, 60_000).unref()
     onGameFocus = () => {
       if (input.idleMs() < HOOK_IDLE_MS || Date.now() - lastRestart < 5000) return
       lastRestart = Date.now()
@@ -341,6 +350,8 @@ if (firstInstance) app.whenReady().then(() => {
   beat()
   setInterval(beat, 2000).unref()
   log(`app iniciou: versão ${app.getVersion()} (${typeof __APP_COMMIT__ === 'string' ? __APP_COMMIT__ : 'dev'}), ${process.platform} ${process.arch}`)
+  // Se o jogo rodar como administrador e o app não, o Windows não deixa a escuta ver as teclas do jogo.
+  if (process.platform === 'win32') execFile('net', ['session'], { windowsHide: true }, (err) => log(`app ${err ? 'sem' : 'com'} permissão de administrador`))
   settings = new Settings(join(app.getPath('userData'), 'config.json'))
   ipcMain.handle('app:openLogs', () => shell.openPath(join(app.getPath('userData'), 'logs')))
   ipcMain.handle('engine:status', () => ({ ...engineStatus, appVersion: app.getVersion(), appCommit: typeof __APP_COMMIT__ === 'string' ? __APP_COMMIT__ : undefined }))

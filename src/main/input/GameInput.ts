@@ -37,7 +37,7 @@ export async function startGameInput(
   deps: GameInputDeps,
   combos: Combo[] = DEFAULT_COMBOS,
   hotkeys: AppHotkey[] = []
-): Promise<{ stop(): void; restart(why: string): void; idleMs(): number; gate: KeyGate; hotkeyGates: KeyGate[]; lastCopyKey(): CopyKeyTrace | undefined; keysSeen(): { total: number; withGameFocus: number } }> {
+): Promise<{ stop(): void; restart(why: string): void; idleMs(): number; takeEventCount(): number; gate: KeyGate; hotkeyGates: KeyGate[]; lastCopyKey(): CopyKeyTrace | undefined; keysSeen(): { total: number; withGameFocus: number } }> {
   const { uIOhook } = await import('uiohook-napi')
   const gate = new KeyGate(combos)
   const hotkeyGates = hotkeys.map((h) => new KeyGate(h.combos))
@@ -48,11 +48,14 @@ export async function startGameInput(
   const seen = { total: 0, withGameFocus: 0 }
   // última vez que a escuta recebeu qualquer tecla ou clique (só a hora; nada é guardado)
   let lastEvent = Date.now()
+  // quantos eventos (qualquer tecla, clique ou movimento do mouse) a escuta recebeu: 0 com o jogo em foco = escuta morta
+  let events = 0
   const note = (e: { ctrlKey: boolean; altKey: boolean }, outcome: CopyKeyOutcome): CopyKeyTrace => {
     trace = { at: new Date().toISOString(), key: e.altKey ? 'Ctrl+Alt+C' : 'Ctrl+C', outcome, ignoredNoFocus }
     if (outcome !== 'esperando o jogo copiar') deps.log?.(`tecla ${trace.key}: ${outcome}`)
     return trace
   }
+  uIOhook.on('input', () => { events++ })
   uIOhook.on('mousedown', () => { lastEvent = Date.now() })
   uIOhook.on('keydown', (e) => {
     lastEvent = Date.now()
@@ -93,5 +96,5 @@ export async function startGameInput(
     gate.reset(); hotkeyGates.forEach((g) => g.reset())
     try { uIOhook.start(); lastEvent = Date.now(); deps.log?.(`escuta do teclado religada (${why})`) } catch (err) { deps.log?.(`ERRO ao religar a escuta do teclado: ${(err as Error).message}`) }
   }
-  return { stop, restart, idleMs: () => Date.now() - lastEvent, gate, hotkeyGates, lastCopyKey: () => trace, keysSeen: () => ({ ...seen }) }
+  return { stop, restart, idleMs: () => Date.now() - lastEvent, takeEventCount: () => { const n = events; events = 0; return n }, gate, hotkeyGates, lastCopyKey: () => trace, keysSeen: () => ({ ...seen }) }
 }
