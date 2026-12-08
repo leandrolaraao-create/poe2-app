@@ -8,6 +8,7 @@ const api: AppApi = {
   choosePobFile: () => ipcRenderer.invoke('build:choosePobFile'),
   refreshPobFile: () => ipcRenderer.invoke('build:refreshPobFile'),
   getSkills: () => ipcRenderer.invoke('build:skills'),
+  supportRanking: () => ipcRenderer.invoke('build:supportRanking'),
   setMainSkill: (group, active) => ipcRenderer.invoke('build:setMainSkill', group, active),
   trackSkill: (name, on) => ipcRenderer.invoke('build:trackSkill', name, on),
   setResistPenalty: (value) => ipcRenderer.invoke('build:setResistPenalty', value),

@@ -80,6 +80,29 @@ describe.skipIf(!hasEngine)('motor do PoB (real)', () => {
     expect(s.stats.CombinedDPS).toBeCloseTo(spark.CombinedDPS!, 3)
   })
 
+  it('ranking de suportes: valor de cada suporte e trocas entre skills, sem mudar a build', async () => {
+    const before = await engine.request('summary')
+    const r = await engine.request('support_ranking', {})
+    const skills = r.skills as import('../src/shared/engine').SkillSupports[]
+    expect(skills.length).toBeGreaterThan(0)
+    const dmg = skills.filter((k) => (k.dps ?? 0) > 0)
+    expect(dmg.length).toBeGreaterThan(0)
+    const withSup = dmg.find((k) => Array.isArray(k.supports) && k.supports.length > 0)
+    if (withSup) {
+      for (const s of withSup.supports as { dpsWithout?: number }[]) expect(typeof s.dpsWithout).toBe('number')
+    }
+    for (const k of dmg) for (const w of (Array.isArray(k.swaps) ? k.swaps : [])) {
+      expect(w.out).not.toBe(w.in)
+      expect(typeof w.after.Str).toBe('number')
+    }
+    const now = await engine.request('summary')
+    expect(now.stats.CombinedDPS).toBe(before.stats.CombinedDPS)
+    expect(now.mainSkill?.name).toBe(before.mainSkill?.name)
+    // a build continua igual: rodar de novo dá o mesmo resultado
+    const again = await engine.request('support_ranking', {})
+    expect((again.skills as { dps?: number }[]).map((k) => k.dps)).toEqual(skills.map((k) => k.dps))
+  })
+
   it('skills acompanhadas: DPS de cada uma antes e depois, sem mudar a principal', async () => {
     const sk = await engine.request('skills')
     const all = sk.groups.flatMap((g) => g.actives.filter((a) => typeof a.CombinedDPS === 'number' && a.CombinedDPS > 0).map((a) => ({ group: g.index, active: a.index, name: a.name, dps: a.CombinedDPS! })))

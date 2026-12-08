@@ -6,6 +6,7 @@ import { RESIST_PENALTIES, type NodeGainRow, type AppSettings, type Diagnostics,
 import type { SkillList } from '@shared/engine'
 import { formatSource, formatStat } from './format'
 import EvaluationCard from './EvaluationCard.vue'
+import SupportRanking from './SupportRanking.vue'
 
 const status = ref<EngineStatus>({ state: 'parado' })
 const code = ref('')
@@ -242,6 +243,8 @@ onMounted(async () => {
       </table>
       <p class="muted">Confira estes números com o painel de personagem do jogo.</p>
     </section>
+
+    <SupportRanking v-if="build" />
 
     <section v-if="build">
       <h2>Ganho por nó da árvore</h2>

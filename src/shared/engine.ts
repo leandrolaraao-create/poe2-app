@@ -126,6 +126,7 @@ export interface EngineCommands {
   skills: { params: Record<string, never>; result: SkillList }
   set_main_skill: { params: { group: number; active?: number }; result: BuildSummary }
   equipped: { params: Record<string, never>; result: EquippedSlot[] }
+  support_ranking: { params: { seconds?: number }; result: SupportRanking }
   compare: { params: { raw: string; slots?: Record<string, true>; track?: { group: number; active: number }[] }; result: CompareResult }
   set_config: { params: { name: 'resistancePenalty'; value: number | null }; result: BuildSummary }
   node_gains: { params: { maxDist: number }; result: NodeGains }
@@ -151,4 +152,41 @@ export interface BaseInfo {
   evasion?: number
   energyShield?: number
   spirit?: number
+}
+
+/** Números de requisito/recurso depois de uma troca (do PoB). */
+export type ReqStats = Partial<Record<'Str' | 'Dex' | 'Int' | 'ReqStr' | 'ReqDex' | 'ReqInt' | 'SpiritUnreserved' | 'ManaUnreserved' | 'ManaCost' | 'LifeUnreserved' | 'LifeCost', number>>
+
+export interface SupportSwap {
+  /** suporte que sai desta skill (vai para a outra) */
+  out: string
+  /** suporte que entra (vem da outra skill) */
+  in: string
+  fromGroup: number
+  fromSkill?: string
+  /** DPS desta skill com a troca */
+  dps?: number
+  /** DPS da outra skill antes e depois (ela recebe o suporte que saiu) */
+  otherBefore?: number
+  otherDps?: number
+  disableReason?: string
+  after: ReqStats
+}
+
+export interface SkillSupports {
+  group: number
+  name?: string
+  dps?: number
+  disableReason?: string
+  /** suportes ligados nesta skill e o DPS dela sem cada um */
+  supports: { index: number; name: string; dpsWithout?: number }[] | Record<string, never>
+  swaps: SupportSwap[] | Record<string, never>
+}
+
+export interface SupportRanking {
+  skills: SkillSupports[] | Record<string, never>
+  /** true = o tempo acabou antes de testar tudo */
+  partial: boolean
+  seconds?: number
+  before: ReqStats
 }

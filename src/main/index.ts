@@ -11,6 +11,7 @@ import { electronMemory, processMemoryMB, processPrivateMB } from './engine/diag
 import type { GameWindowState } from './overlay/attach'
 import { sealContent } from '@shared/sealFormat'
 import { nodeGainRows } from '@shared/nodeGains'
+import { supportView } from '@shared/supportRanking'
 import { EngineProcess } from './engine/EngineProcess'
 import { resolveEnginePaths } from './engine/paths'
 import { EngineUpdater } from './engine/EngineUpdater'
@@ -461,6 +462,15 @@ if (firstInstance) app.whenReady().then(() => {
   ipcMain.handle('item:evaluateText', async (_e, text: unknown) => {
     if (typeof text !== 'string' || !text.trim()) return
     await onItemText(text.trim())
+  })
+  ipcMain.handle('build:supportRanking', async () => {
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try {
+      const t0 = Date.now()
+      const r = await engine.request('support_ranking', { seconds: 20 })
+      log(`ranking de suportes em ${Date.now() - t0} ms${r.partial ? ' (parcial)' : ''}`)
+      return { ok: true, value: supportView(r) }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
   })
   ipcMain.handle('build:skills', async () => {
     if (!builds || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }

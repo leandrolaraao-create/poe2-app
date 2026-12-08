@@ -447,6 +447,107 @@ function commands.compare(p)
 	return res
 end
 
+-- Ranking de skills e suportes: só com as gemas que JÁ estão na build (o PoB não sabe quais outras a pessoa tem).
+-- Para cada skill com dano: (1) quanto cada suporte dela vale (DPS sem ele); (2) trocar um suporte dela por um
+-- suporte de outra skill da build (as duas gemas trocam de lugar): DPS das duas skills e os números de requisito.
+-- Tudo calculado pelo PoB; nada é suposto. Limite de tempo para não travar o motor (resultado marcado "parcial").
+local function isSupport(gem)
+	return gem.gemData and gem.gemData.grantedEffect and gem.gemData.grantedEffect.support and true or false
+end
+local function gemName(gem)
+	return (gem.gemData and gem.gemData.name) or gem.nameSpec or "?"
+end
+local function reqStats(env)
+	local o = env.player.output
+	local t = {}
+	for _, k in ipairs({ "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt", "SpiritUnreserved", "ManaUnreserved", "ManaCost", "LifeUnreserved", "LifeCost" }) do
+		if type(o[k]) == "number" and o[k] == o[k] then t[k] = o[k] end
+	end
+	return t
+end
+
+function commands.support_ranking(p)
+	requireBuild()
+	local groups = build.skillsTab.socketGroupList
+	local t0 = os.clock()
+	local budget = (p and p.seconds) or 20
+	local partial = false
+	local function overBudget()
+		if os.clock() - t0 > budget then partial = true end
+		return partial
+	end
+	-- DPS da skill principal do grupo gi (com a escolha de skill ativa que o grupo tem)
+	local function groupCalc(gi)
+		local env = runCalc({ mainSocketGroup = gi })
+		return dpsOf(env), env
+	end
+	local base = runCalc()
+	local res = { skills = {}, partial = false, before = reqStats(base) }
+	-- quais grupos têm skill com dano
+	local damaging = {}
+	for gi, g in ipairs(groups) do
+		if g.enabled ~= false then
+			local dps, env = groupCalc(gi)
+			local ms = mainSkillInfo(env) or {}
+			local entry = { group = gi, name = ms.name, dps = dps, disableReason = ms.disableReason, supports = {}, swaps = {} }
+			for k, gem in ipairs(g.gemList or {}) do
+				if isSupport(gem) and gem.enabled ~= false then entry.supports[#entry.supports + 1] = { index = k, name = gemName(gem) } end
+			end
+			res.skills[#res.skills + 1] = entry
+			if dps and dps > 0 then damaging[#damaging + 1] = entry end
+		end
+	end
+	-- todos os suportes ativos da build, com o grupo onde estão
+	local pool = {}
+	for _, e in ipairs(res.skills) do
+		for _, s in ipairs(e.supports) do pool[#pool + 1] = { group = e.group, index = s.index, name = s.name } end
+	end
+	local byGroup = {}
+	for _, e in ipairs(res.skills) do byGroup[e.group] = e end
+	for _, e in ipairs(damaging) do
+		local g = groups[e.group]
+		-- (1) valor de cada suporte: DPS sem ele
+		for _, s in ipairs(e.supports) do
+			if overBudget() then break end
+			local gem = g.gemList[s.index]
+			gem.enabled = false
+			local ok, dps = pcall(groupCalc, e.group)
+			gem.enabled = true
+			s.dpsWithout = ok and dps or nil
+		end
+		-- (2) trocas com suportes de outras skills
+		local names = {}
+		for _, s in ipairs(e.supports) do names[s.name] = true end
+		for _, s in ipairs(e.supports) do
+			for _, c in ipairs(pool) do
+				if overBudget() then break end
+				if c.group ~= e.group and not names[c.name] then
+					local h = groups[c.group]
+					local a, b = g.gemList[s.index], h.gemList[c.index]
+					g.gemList[s.index], h.gemList[c.index] = b, a
+					local ok, err = pcall(function()
+						local dps, env = groupCalc(e.group)
+						local ms = mainSkillInfo(env) or {}
+						local other = byGroup[c.group]
+						local otherDps
+						if other and other.dps and other.dps > 0 then otherDps = groupCalc(c.group) end
+						e.swaps[#e.swaps + 1] = {
+							out = s.name, ["in"] = c.name, fromGroup = c.group, fromSkill = other and other.name or nil,
+							dps = dps, otherBefore = other and other.dps or nil, otherDps = otherDps,
+							disableReason = ms.disableReason, after = reqStats(env),
+						}
+					end)
+					g.gemList[s.index], h.gemList[c.index] = a, b
+					if not ok then error(err) end
+				end
+			end
+		end
+	end
+	res.partial = partial
+	res.seconds = os.clock() - t0
+	return res
+end
+
 local function encode(t)
 	return json.encode(t, { exception = function() return "null" end })
 end
