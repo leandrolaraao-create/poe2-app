@@ -96,3 +96,14 @@ describe('posição e tamanho da janela de análise', () => {
     expect(sanitizeRect(undefined)).toEqual({ x: 76, y: 12, w: 22, h: 76 })
   })
 })
+
+describe('tecla e arquivo de atualizar personagem', () => {
+  it('padrão F9; arquivo só .xml; tecla repetida fica desligada', async () => {
+    const { sanitize, DEFAULT_SETTINGS } = await import('../src/main/settings/Settings')
+    const s = sanitize({ ...DEFAULT_SETTINGS })
+    expect(s.refreshKey).toEqual({ code: 'F9', ctrl: false, alt: false, shift: false })
+    expect(sanitize({ ...DEFAULT_SETTINGS, pobBuildFile: 'C:\\b\\minha.xml' }).pobBuildFile).toBe('C:\\b\\minha.xml')
+    expect(sanitize({ ...DEFAULT_SETTINGS, pobBuildFile: 'C:\\b\\virus.exe' }).pobBuildFile).toBe('')
+    expect(sanitize({ ...DEFAULT_SETTINGS, refreshKey: DEFAULT_SETTINGS.panelKey }).refreshKey).toBeNull()
+  })
+})

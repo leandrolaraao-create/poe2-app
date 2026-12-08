@@ -5,6 +5,8 @@ const api: AppApi = {
   getEngineStatus: () => ipcRenderer.invoke('engine:status'),
   getDiagnostics: () => ipcRenderer.invoke('diagnostics'),
   importPobCode: (code) => ipcRenderer.invoke('build:importPobCode', code),
+  choosePobFile: () => ipcRenderer.invoke('build:choosePobFile'),
+  refreshPobFile: () => ipcRenderer.invoke('build:refreshPobFile'),
   getSkills: () => ipcRenderer.invoke('build:skills'),
   setMainSkill: (group, active) => ipcRenderer.invoke('build:setMainSkill', group, active),
   setResistPenalty: (value) => ipcRenderer.invoke('build:setResistPenalty', value),
@@ -15,6 +17,9 @@ const api: AppApi = {
   getSettings: () => ipcRenderer.invoke('settings:get'),
   openLogs: () => ipcRenderer.invoke('app:openLogs'),
   setSettings: (s) => ipcRenderer.invoke('settings:set', s),
+  onRefreshed: (cb) => {
+    ipcRenderer.on('build:refreshed', (_e, r) => cb(r))
+  },
   onSummary: (cb) => {
     ipcRenderer.on('build:summary', (_e, s) => cb(s))
   },

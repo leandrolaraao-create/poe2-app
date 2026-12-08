@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
 import HotkeyInput from './HotkeyInput.vue'
-import { RESIST_PENALTIES, type NodeGainRow, type AppSettings, type Diagnostics, type EngineStatus, type EvaluationRecord, type ImportResult } from '@shared/ipc'
+import { hotKeyLabel } from '@shared/hotkeys'
+import { RESIST_PENALTIES, type NodeGainRow, type AppSettings, type Diagnostics, type EngineStatus, type EvaluationRecord, type ImportResult, type Result } from '@shared/ipc'
 import type { SkillList } from '@shared/engine'
 import { formatSource, formatStat } from './format'
 import EvaluationCard from './EvaluationCard.vue'
@@ -32,6 +33,31 @@ async function refreshStatus(): Promise<void> {
   const waiting = status.value.state === 'iniciando' || status.value.state === 'parado' || (status.value.state === 'pronto' && !status.value.update)
   // O resultado da procura por versão nova do PoB chega depois; para de perguntar depois de ~2 minutos.
   if (waiting && polls++ < 120) setTimeout(refreshStatus, 1000)
+}
+
+async function chooseFile(): Promise<void> {
+  busy.value = true
+  error.value = ''
+  const r = await window.app.choosePobFile()
+  busy.value = false
+  if (!r) return
+  settings.value = await window.app.getSettings()
+  await applyImport(r)
+}
+
+async function refreshFile(): Promise<void> {
+  busy.value = true
+  error.value = ''
+  const r = await window.app.refreshPobFile()
+  busy.value = false
+  await applyImport(r)
+}
+
+async function applyImport(r: Result<ImportResult>): Promise<void> {
+  if (!r.ok) { error.value = r.error; return }
+  build.value = r.value
+  const s = await window.app.getSkills()
+  skills.value = s.ok ? s.value : undefined
 }
 
 async function importCode(): Promise<void> {
@@ -103,6 +129,8 @@ onMounted(async () => {
     const s = await window.app.getSkills()
     skills.value = s.ok ? s.value : undefined
   })
+  // tecla de atualizar apertada no jogo
+  window.app.onRefreshed((r) => void applyImport({ ok: true, value: r }))
   window.app.onEvaluation((r) => {
     evaluations.value = [r, ...evaluations.value].slice(0, 30)
   })
@@ -125,8 +153,21 @@ onMounted(async () => {
       <h2>{{ build ? 'Reimportar build' : 'Importar build' }}</h2>
       <p>
         Aqui entram os dados do <strong>seu personagem</strong>: árvore, itens e skills. Quem busca esses dados no jogo é o
-        Path of Building (PoE2), um programa gratuito. Depois você copia um código dele e cola aqui.
+        Path of Building (PoE2), um programa gratuito. O app lê o que ele montou de um destes jeitos:
       </p>
+      <h3>Jeito 1 (recomendado): arquivo da build salvo no PoB</h3>
+      <ol class="passos">
+        <li>No PoB, importe o personagem (passos 2 a 4 do Jeito 2) e salve a build com <strong>Ctrl+S</strong>.</li>
+        <li>Aqui, clique em <strong>Escolher arquivo da build</strong> e escolha esse arquivo (fica em Documentos &gt; Path of Building (PoE2) &gt; Builds).</li>
+        <li>Trocou equipamento ou subiu de nível? No PoB, clique de novo em <strong>Passive Tree and Jewels</strong> e <strong>Items and Skills</strong>, salve (Ctrl+S) e aperte
+          <strong>{{ settings ? hotKeyLabel(settings.refreshKey) : 'a tecla de atualizar' }}</strong> no jogo (ou o botão abaixo). Os itens da janela de análise são recalculados com o personagem novo.</li>
+      </ol>
+      <p>
+        <button :disabled="busy || status.state !== 'pronto'" @click="chooseFile">Escolher arquivo da build</button>
+        <button :disabled="busy || !settings?.pobBuildFile || status.state !== 'pronto'" @click="refreshFile">Atualizar personagem</button>
+        <span class="muted"> {{ settings?.pobBuildFile || 'nenhum arquivo escolhido' }}</span>
+      </p>
+      <h3>Jeito 2: colar o código do PoB</h3>
       <ol class="passos">
         <li>Abra o <strong>Path of Building (PoE2)</strong> e crie uma build nova (só na primeira vez; depois, abra e salve sempre a mesma).</li>
         <li>Vá na aba <strong>Import/Export Build</strong>.</li>
@@ -232,11 +273,13 @@ onMounted(async () => {
       <label>Título da janela do jogo: <input v-model="settings.gameWindowTitle" type="text" /></label>
       <p class="muted">Para trocar um atalho, clique nele e aperte a tecla (pode ser com Ctrl, Alt ou Shift).</p>
       <label>Mostrar/esconder a janela de análise no jogo:
-        <HotkeyInput v-model="settings.panelKey" :others="[settings.clearKey, settings.editKey]" /></label>
+        <HotkeyInput v-model="settings.panelKey" :others="[settings.clearKey, settings.editKey, settings.refreshKey]" /></label>
       <label>Apagar os números de rank em cima dos itens:
-        <HotkeyInput v-model="settings.clearKey" :others="[settings.panelKey, settings.editKey]" /></label>
+        <HotkeyInput v-model="settings.clearKey" :others="[settings.panelKey, settings.editKey, settings.refreshKey]" /></label>
+      <label>Atualizar personagem (relê o arquivo da build salvo pelo PoB):
+        <HotkeyInput v-model="settings.refreshKey" :others="[settings.panelKey, settings.clearKey, settings.editKey]" /></label>
       <label>Modo interativo da janela de análise (mover, redimensionar, rolar, escolher slots e skill):
-        <HotkeyInput v-model="settings.editKey" :others="[settings.panelKey, settings.clearKey]" />
+        <HotkeyInput v-model="settings.editKey" :others="[settings.panelKey, settings.clearKey, settings.refreshKey]" />
         <button @click="adjustInGame">ajustar agora</button></label>
       <p><button @click="clearOverlay">Limpar a janela de análise</button> <span class="muted">{{ clearedMsg }}</span></p>
       <p class="muted">

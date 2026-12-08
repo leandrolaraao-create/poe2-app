@@ -1,4 +1,5 @@
-import { app, BrowserWindow, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { readFile } from 'node:fs/promises'
 import { initLog, log } from './log'
 import { hotKeyLabel } from '@shared/hotkeys'
 import { join } from 'node:path'
@@ -33,6 +34,7 @@ let keyGate: KeyGate | undefined
 let panelGate: KeyGate | undefined
 let clearGate: KeyGate | undefined
 let editGate: KeyGate | undefined
+let refreshGate: KeyGate | undefined
 let overlayError: string | undefined
 let keysSeen: (() => { total: number; withGameFocus: number }) | undefined
 let lastCopyKey: (() => CopyKeyTrace | undefined) | undefined
@@ -210,6 +212,48 @@ async function afterImport(r: ImportResult): Promise<ImportResult> {
   return r
 }
 
+/** Relê o arquivo da build salvo pelo PoB. Mantém os itens da janela de análise e recalcula com o personagem novo. */
+let refreshing = false
+async function loadPobFile(file: string, keepRanking: boolean): Promise<ImportResult> {
+  if (!builds) throw new Error(engineStatus.message ?? 'motor não está pronto')
+  let xml: string
+  try { xml = await readFile(file, 'utf8') } catch { throw new Error('não achei o arquivo da build (foi movido ou apagado?); escolha de novo') }
+  if (!/<PathOfBuilding/.test(xml)) throw new Error('esse arquivo não é uma build do Path of Building')
+  const r = await builds.importPobFile(xml, file)
+  log(`build importada (arquivo do PoB${keepRanking ? ', atualização' : ''})`)
+  if (!keepRanking) return afterImport(r)
+  buildLoaded = true
+  const pen = settings.get().resistPenalty
+  const out = pen !== null ? { ...r, summary: await builds.setResistPenalty(pen) } : r
+  await recalcRanked()
+  await refreshOverlaySkills()
+  return out
+}
+
+async function refreshPobFile(): Promise<Result<ImportResult>> {
+  const file = settings.get().pobBuildFile
+  if (!file) return { ok: false, error: 'escolha primeiro o arquivo da build salvo pelo PoB' }
+  if (refreshing) return { ok: false, error: 'já estou atualizando' }
+  refreshing = true
+  try {
+    const r = await loadPobFile(file, buildLoaded)
+    mainWindow?.webContents.send('build:refreshed', r)
+    return { ok: true, value: r }
+  } catch (err) {
+    log(`ERRO atualizar personagem: ${(err as Error).message}`)
+    return { ok: false, error: (err as Error).message }
+  } finally { refreshing = false }
+}
+
+/** Tecla de atualizar no jogo: relê o arquivo e mostra um selo com o resultado (só desenha; não mexe no jogo). */
+async function refreshFromKey(): Promise<void> {
+  const r = await refreshPobFile()
+  const s = r.ok ? r.value.summary : undefined
+  overlay.showSeal(r.ok
+    ? { verdict: 'igual', title: 'Personagem atualizado', lines: [`${s?.className ?? ''} ${s?.ascendancy ?? ''} · nível ${s?.level ?? 'sem dado'}`.trim(), `DPS ${s?.stats.CombinedDPS !== undefined ? Math.round(s.stats.CombinedDPS).toLocaleString('pt-BR') : 'sem dado'} · vida ${s?.stats.Life ?? 'sem dado'}`], ttlMs: sealTtl() }
+    : { verdict: 'erro', lines: [r.error], ttlMs: sealTtl() })
+}
+
 async function startOverlay(): Promise<void> {
   const win = overlay.create(process.env['ELECTRON_RENDERER_URL'], join(__dirname, '../renderer'))
   overlay.setPanelRect(settings.get().panelRect)
@@ -223,14 +267,15 @@ async function startOverlay(): Promise<void> {
       [
         { name: 'janela de análise', combos: panelCombos(s.panelKey), onPress: () => overlay.togglePanel() },
         { name: 'limpar números', combos: panelCombos(s.clearKey), onPress: () => overlay.clearMarkers() },
-        { name: 'modo de ajuste', combos: panelCombos(s.editKey), onPress: () => overlay.toggleEdit() }
+        { name: 'modo de ajuste', combos: panelCombos(s.editKey), onPress: () => overlay.toggleEdit() },
+        { name: 'atualizar personagem', combos: panelCombos(s.refreshKey), onPress: () => void refreshFromKey() }
       ]
     )
     gates = [input.gate, ...input.hotkeyGates]
     keyGate = input.gate
     lastCopyKey = input.lastCopyKey
     keysSeen = input.keysSeen
-    ;[panelGate, clearGate, editGate] = input.hotkeyGates
+    ;[panelGate, clearGate, editGate, refreshGate] = input.hotkeyGates
     gameState = game
     app.on('before-quit', () => input.stop())
   } catch (err) {
@@ -281,12 +326,15 @@ if (firstInstance) app.whenReady().then(() => {
   })
   ipcMain.handle('settings:set', (_e, s: AppSettings) => {
     // posição/tamanho da janela de análise só muda pelo modo de ajuste no jogo
-    const saved = settings.set({ ...s, panelRect: settings.get().panelRect })
+    // posição da janela e arquivo do PoB só mudam pelos próprios caminhos (a tela pode ter uma cópia velha)
+    const cur = settings.get()
+    const saved = settings.set({ ...s, panelRect: cur.panelRect, pobBuildFile: cur.pobBuildFile })
     keyGate?.setCombos(combosFor(saved.copyKeys))
     panelGate?.setCombos(panelCombos(saved.panelKey))
     clearGate?.setCombos(panelCombos(saved.clearKey))
     editGate?.setCombos(panelCombos(saved.editKey))
-    log(`configurações salvas: copiar ${[saved.copyKeys.ctrlC && 'Ctrl+C', saved.copyKeys.ctrlAltC && 'Ctrl+Alt+C'].filter(Boolean).join(', ') || 'desligado'}; janela ${hotKeyLabel(saved.panelKey)}; limpar ${hotKeyLabel(saved.clearKey)}; ajuste ${hotKeyLabel(saved.editKey)}`)
+    refreshGate?.setCombos(panelCombos(saved.refreshKey))
+    log(`configurações salvas: copiar ${[saved.copyKeys.ctrlC && 'Ctrl+C', saved.copyKeys.ctrlAltC && 'Ctrl+Alt+C'].filter(Boolean).join(', ') || 'desligado'}; janela ${hotKeyLabel(saved.panelKey)}; limpar ${hotKeyLabel(saved.clearKey)}; ajuste ${hotKeyLabel(saved.editKey)}; atualizar ${hotKeyLabel(saved.refreshKey)}`)
     return saved
   })
   // Avaliar um texto de item colado no painel (mesmo caminho da tecla, sem o jogo).
@@ -343,6 +391,21 @@ if (firstInstance) app.whenReady().then(() => {
       return { ok: false, error: (err as Error).message }
     }
   })
+  ipcMain.handle('build:choosePobFile', async (): Promise<Result<ImportResult> | undefined> => {
+    const docs = app.getPath('documents')
+    const guess = join(docs, 'Path of Building (PoE2)', 'Builds')
+    const pick = await dialog.showOpenDialog(mainWindow!, {
+      title: 'Arquivo da build salvo pelo Path of Building (PoE2)',
+      defaultPath: existsSync(guess) ? guess : docs,
+      filters: [{ name: 'Build do Path of Building', extensions: ['xml'] }],
+      properties: ['openFile']
+    })
+    const file = pick.filePaths[0]
+    if (pick.canceled || !file) return undefined
+    settings.set({ ...settings.get(), pobBuildFile: file })
+    try { return { ok: true, value: await loadPobFile(file, false) } } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  ipcMain.handle('build:refreshPobFile', () => refreshPobFile())
   mainWindow = createMainWindow()
   // A janela do overlay continua existindo depois que a principal fecha; sem isto o app ficava rodando escondido.
   mainWindow.on('closed', () => { log('janela principal fechada: encerrando o app'); app.quit() })

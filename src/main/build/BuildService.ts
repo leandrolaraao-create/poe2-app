@@ -17,6 +17,13 @@ export class BuildService {
     return { summary, source: this.source }
   }
 
+  /** Arquivo .xml que o próprio PoB salvou (Ctrl+S): mesmo conteúdo do código, sem copiar e colar. */
+  async importPobFile(xml: string, file: string): Promise<{ summary: BuildSummary; source: BuildSource }> {
+    const summary = await this.engine.request('load_xml', { xml, name: 'arquivo' })
+    this.source = { kind: 'arquivo-pob', file, importedAt: new Date().toISOString() }
+    return { summary, source: this.source }
+  }
+
   /** Caminho principal: JSON do personagem vindo da API oficial (GET /character/poe2/<nome>). */
   async importCharacterJson(json: string, characterName: string, kind: 'api-ggg' = 'api-ggg'): Promise<{ summary: BuildSummary; source: BuildSource }> {
     const summary = await this.engine.request('load_character_json', { json })

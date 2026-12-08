@@ -10,6 +10,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   panelKey: { code: 'F8', ctrl: false, alt: false, shift: false },
   clearKey: { code: 'F12', ctrl: false, alt: false, shift: false },
   editKey: { code: 'F8', ctrl: false, alt: false, shift: true },
+  refreshKey: { code: 'F9', ctrl: false, alt: false, shift: false },
+  pobBuildFile: '',
   resistPenalty: null,
   panelRect: { x: 76, y: 12, w: 22, h: 76 }
 }
@@ -62,12 +64,13 @@ export function sanitizeRect(r: Partial<PanelRect> | undefined): PanelRect {
   return { x: clamp(r?.x, 0, 100 - w, Math.min(d.x, 100 - w)), y: clamp(r?.y, 0, 100 - h, Math.min(d.y, 100 - h)), w, h }
 }
 
-function keys(s: AppSettings): Pick<AppSettings, 'panelKey' | 'clearKey' | 'editKey'> {
+function keys(s: AppSettings): Pick<AppSettings, 'panelKey' | 'clearKey' | 'editKey' | 'refreshKey'> {
   // a mesma tecla não pode fazer duas coisas: a que repetir uma anterior fica desligada
   const panelKey = hotkey(s.panelKey, DEFAULT_SETTINGS.panelKey, [])
   const clearKey = hotkey(s.clearKey, DEFAULT_SETTINGS.clearKey, [panelKey])
   const editKey = hotkey(s.editKey, DEFAULT_SETTINGS.editKey, [panelKey, clearKey])
-  return { panelKey, clearKey, editKey }
+  const refreshKey = hotkey(s.refreshKey, DEFAULT_SETTINGS.refreshKey, [panelKey, clearKey, editKey])
+  return { panelKey, clearKey, editKey, refreshKey }
 }
 
 export function sanitize(s: AppSettings): AppSettings {
@@ -78,6 +81,7 @@ export function sanitize(s: AppSettings): AppSettings {
     gameWindowTitle: typeof s.gameWindowTitle === 'string' && s.gameWindowTitle.trim() ? s.gameWindowTitle.trim() : DEFAULT_SETTINGS.gameWindowTitle,
     ...keys(s),
     resistPenalty: RESIST_PENALTIES.some((p) => p.value === s.resistPenalty) ? s.resistPenalty : null,
-    panelRect: sanitizeRect(s.panelRect)
+    panelRect: sanitizeRect(s.panelRect),
+    pobBuildFile: typeof s.pobBuildFile === 'string' && /\.xml$/i.test(s.pobBuildFile.trim()) ? s.pobBuildFile.trim() : ''
   }
 }

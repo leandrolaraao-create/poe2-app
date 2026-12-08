@@ -18,6 +18,7 @@ export interface EngineStatus {
 export type BuildSource =
   | { kind: 'codigo-pob'; importedAt: string }
   | { kind: 'api-ggg'; characterName: string; importedAt: string }
+  | { kind: 'arquivo-pob'; file: string; importedAt: string }
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string }
 
@@ -45,6 +46,10 @@ export interface AppSettings {
   clearKey: HotKey | null
   /** tecla que liga/desliga o modo de mover e redimensionar a janela de análise com o mouse */
   editKey: HotKey | null
+  /** tecla que relê o arquivo da build salvo pelo PoB (atualizar personagem) */
+  refreshKey: HotKey | null
+  /** arquivo .xml da build salvo pelo Path of Building; '' = nenhum */
+  pobBuildFile: string
   /** penalidade de resistência usada nas contas: null = a que veio no código do PoB; senão 0, -10 … -60 */
   resistPenalty: number | null
   /** posição e tamanho da janela de análise, em % da janela do jogo */
@@ -168,6 +173,10 @@ export interface AppApi {
   openLogs(): Promise<void>
   getEngineStatus(): Promise<EngineStatus>
   importPobCode(code: string): Promise<Result<ImportResult>>
+  /** escolhe o arquivo da build salvo pelo PoB (abre a janela de arquivos) e importa */
+  choosePobFile(): Promise<Result<ImportResult> | undefined>
+  /** relê o arquivo da build já escolhido */
+  refreshPobFile(): Promise<Result<ImportResult>>
   getSkills(): Promise<Result<SkillList>>
   setMainSkill(group: number, active: number): Promise<Result<BuildSummary>>
   /** liga/desliga o modo de mover e redimensionar a janela de análise no overlay */
@@ -183,6 +192,8 @@ export interface AppApi {
   onEvaluation(cb: (r: EvaluationRecord) => void): void
   /** a skill principal mudou pelo overlay: resumo novo da build */
   onSummary(cb: (s: BuildSummary) => void): void
+  /** o personagem foi atualizado pela tecla no jogo */
+  onRefreshed(cb: (r: ImportResult) => void): void
   evaluateText(text: string): Promise<void>
 }
 
