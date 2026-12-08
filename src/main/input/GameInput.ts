@@ -4,7 +4,6 @@ import { KeyGate, type Combo } from './KeyGate'
 import { captureItem } from './ItemCapture'
 
 const KEY_C = 46 // código da tecla C no uiohook
-const KEY_ESC = 1
 
 /** Teclas de copiar do jogo escolhidas nas configurações. */
 export function combosFor(keys: { ctrlC: boolean; ctrlAltC: boolean }): Combo[] {
@@ -21,21 +20,22 @@ export interface GameInputDeps {
   gameHasFocus(): boolean
   /** cursor = posição do mouse (tela) no instante da tecla */
   onItemText(text: string, fresh: boolean, cursor: { x: number; y: number }): void
-  /** clique do mouse ou Esc com o jogo em foco (só escuta): o que estava na tela pode ter mudado de lugar */
-  onSceneChange?(): void
+  /** tecla de limpar os números de rank (só mostra/apaga) */
+  onClearKey?(): void
   /** tecla da janela de análise (só mostra/esconde) */
   onPanelKey?(): void
 }
 
-export async function startGameInput(deps: GameInputDeps, combos: Combo[] = DEFAULT_COMBOS, panel: Combo[] = []): Promise<{ stop(): void; gate: KeyGate; panelGate: KeyGate }> {
+export async function startGameInput(deps: GameInputDeps, combos: Combo[] = DEFAULT_COMBOS, panel: Combo[] = [], clear: Combo[] = []): Promise<{ stop(): void; gate: KeyGate; panelGate: KeyGate; clearGate: KeyGate }> {
   const { uIOhook } = await import('uiohook-napi')
   const gate = new KeyGate(combos)
   const panelGate = new KeyGate(panel)
+  const clearGate = new KeyGate(clear)
   let busy = false
   uIOhook.on('keydown', (e) => {
     if (!deps.gameHasFocus()) return
     if (panelGate.down(e)) { deps.onPanelKey?.(); return }
-    if (e.keycode === KEY_ESC) deps.onSceneChange?.()
+    if (clearGate.down(e)) { deps.onClearKey?.(); return }
     if (!gate.down(e)) return
     if (busy) return
     busy = true
@@ -45,8 +45,7 @@ export async function startGameInput(deps: GameInputDeps, combos: Combo[] = DEFA
       .then((c) => { if (c) deps.onItemText(c.text, c.fresh, cursor) })
       .finally(() => { busy = false })
   })
-  uIOhook.on('keyup', (e) => { gate.up(e); panelGate.up(e) })
-  uIOhook.on('mousedown', () => { if (deps.gameHasFocus()) deps.onSceneChange?.() })
+  uIOhook.on('keyup', (e) => { gate.up(e); panelGate.up(e); clearGate.up(e) })
   uIOhook.start()
-  return { stop: () => uIOhook.stop(), gate, panelGate }
+  return { stop: () => uIOhook.stop(), gate, panelGate, clearGate }
 }

@@ -27,6 +27,7 @@ let settings: Settings
 let mainWindow: BrowserWindow | undefined
 let keyGate: KeyGate | undefined
 let panelGate: KeyGate | undefined
+let clearGate: KeyGate | undefined
 let gameState: GameWindowState | undefined
 let engineBootMs: number | undefined
 let lastEvaluationMs: number | undefined
@@ -146,15 +147,17 @@ async function startOverlay(): Promise<void> {
   const win = overlay.create(process.env['ELECTRON_RENDERER_URL'], join(__dirname, '../renderer'))
   try {
     let gates: { reset(): void }[] = []
-    const game = await attachToGame(win, (b) => overlay.setGameBounds(b), () => { gates.forEach((g) => g.reset()); overlay.clearMarkers() }, settings.get().gameWindowTitle)
+    const game = await attachToGame(win, (b) => overlay.setGameBounds(b), () => gates.forEach((g) => g.reset()), settings.get().gameWindowTitle)
     const input = await startGameInput(
-      { gameHasFocus: () => game.hasFocus(), onItemText: onGameCopy, onPanelKey: () => overlay.togglePanel(), onSceneChange: () => overlay.clearMarkers() },
+      { gameHasFocus: () => game.hasFocus(), onItemText: onGameCopy, onPanelKey: () => overlay.togglePanel(), onClearKey: () => overlay.clearMarkers() },
       combosFor(settings.get().copyKeys),
-      panelCombos(settings.get().panelKey)
+      panelCombos(settings.get().panelKey),
+      panelCombos(settings.get().clearKey)
     )
-    gates = [input.gate, input.panelGate]
+    gates = [input.gate, input.panelGate, input.clearGate]
     keyGate = input.gate
     panelGate = input.panelGate
+    clearGate = input.clearGate
     gameState = game
     app.on('before-quit', () => input.stop())
   } catch (err) {
@@ -187,6 +190,7 @@ app.whenReady().then(() => {
     const saved = settings.set(s)
     keyGate?.setCombos(combosFor(saved.copyKeys))
     panelGate?.setCombos(panelCombos(saved.panelKey))
+    clearGate?.setCombos(panelCombos(saved.clearKey))
     return saved
   })
   // Avaliar um texto de item colado no painel (mesmo caminho da tecla, sem o jogo).

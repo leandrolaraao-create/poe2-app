@@ -34,6 +34,8 @@ export interface AppSettings {
   gameWindowTitle: string
   /** tecla que mostra/esconde a janela de análise no overlay ('' = desligada) */
   panelKey: PanelKey
+  /** tecla que apaga os números de rank em cima dos itens ('' = desligada) */
+  clearKey: PanelKey
 }
 
 export const PANEL_KEYS = ['', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'] as const

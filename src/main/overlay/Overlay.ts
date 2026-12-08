@@ -51,7 +51,7 @@ export class Overlay {
     this.sendPanel()
   }
 
-  /** Clique ou Esc no jogo: o item pode ter mudado de lugar, então os números somem (o ranking continua). */
+  /** Tecla de limpar: os números somem (o ranking da janela de análise continua). */
   clearMarkers(): void {
     if (this.markers.size === 0) return
     this.markers.clear()

@@ -10,7 +10,7 @@ window.overlay.onPanel((p) => (panel.value = p))
 </script>
 
 <template>
-  <!-- Número do rank onde o mouse estava na tecla. Some no primeiro clique ou Esc (o item pode ter mudado de lugar). -->
+  <!-- Número do rank onde o mouse estava na tecla. Some com a tecla de limpar (o app não sabe se o item mudou de lugar). -->
   <div v-for="(m, i) in panel.markers" :key="i" class="marker" :class="m.verdict" :style="{ left: m.x - 22 + 'px', top: m.y - 22 + 'px' }">{{ m.label }}</div>
   <div v-if="panel.visible" class="panel">
     <div class="head">Análises da sessão</div>

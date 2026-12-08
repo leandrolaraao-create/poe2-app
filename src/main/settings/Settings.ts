@@ -6,7 +6,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   copyKeys: { ctrlC: true, ctrlAltC: true },
   sealSeconds: 2,
   gameWindowTitle: 'Path of Exile 2',
-  panelKey: 'F8'
+  panelKey: 'F8',
+  clearKey: 'F12'
 }
 
 /** Configurações do usuário num JSON local (pasta de dados do app). */
@@ -36,12 +37,18 @@ export class Settings {
   }
 }
 
+function fkey(v: unknown, fallback: PanelKey): PanelKey {
+  return (PANEL_KEYS as readonly unknown[]).includes(v) ? (v as PanelKey) : fallback
+}
+
 export function sanitize(s: AppSettings): AppSettings {
   const secs = Number(s.sealSeconds)
   return {
     copyKeys: { ctrlC: !!s.copyKeys?.ctrlC, ctrlAltC: !!s.copyKeys?.ctrlAltC },
     sealSeconds: Number.isFinite(secs) ? Math.min(10, Math.max(1, secs)) : DEFAULT_SETTINGS.sealSeconds,
     gameWindowTitle: typeof s.gameWindowTitle === 'string' && s.gameWindowTitle.trim() ? s.gameWindowTitle.trim() : DEFAULT_SETTINGS.gameWindowTitle,
-    panelKey: (PANEL_KEYS as readonly string[]).includes(s.panelKey) ? (s.panelKey as PanelKey) : DEFAULT_SETTINGS.panelKey
+    panelKey: fkey(s.panelKey, DEFAULT_SETTINGS.panelKey),
+    // a mesma tecla não pode fazer duas coisas: se repetir a da janela, a de limpar fica desligada
+    clearKey: fkey(s.clearKey, DEFAULT_SETTINGS.clearKey) === fkey(s.panelKey, DEFAULT_SETTINGS.panelKey) ? '' : fkey(s.clearKey, DEFAULT_SETTINGS.clearKey)
   }
 }

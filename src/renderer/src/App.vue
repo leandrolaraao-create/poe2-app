@@ -142,6 +142,12 @@ onMounted(async () => {
           <option v-for="k in PANEL_KEYS" :key="k" :value="k">{{ k || 'desligada' }}</option>
         </select>
       </label>
+      <label>Tecla para apagar os números de rank em cima dos itens:
+        <select v-model="settings.clearKey">
+          <option v-for="k in PANEL_KEYS" :key="k" :value="k">{{ k || 'desligada' }}</option>
+        </select>
+      </label>
+      <p class="muted">Os números ficam onde o mouse estava na tecla. Se você mexer o item ou trocar de aba, apague com esta tecla.</p>
       <button @click="saveSettings">Salvar</button> <span class="muted">{{ savedMsg }}</span>
       <p class="muted">O título da janela vale a partir da próxima vez que o app abrir.</p>
     </section>
