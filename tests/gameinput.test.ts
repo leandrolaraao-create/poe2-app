@@ -28,13 +28,14 @@ describe('tecla de copiar com os atalhos do app ligados', () => {
     let focus = true
     const got: string[] = []
     const pressed: string[] = []
+    const logged: string[] = []
     const input = await startGameInput(
-      { gameHasFocus: () => focus, onItemText: (t) => got.push(t) },
+      { gameHasFocus: () => focus, onItemText: (t) => got.push(t), log: (m) => logged.push(m) },
       combosFor({ ctrlC: true, ctrlAltC: true }),
       [
-        { combos: panelCombos({ code: 'F8', ctrl: false, alt: false, shift: false }), onPress: () => pressed.push('painel') },
-        { combos: panelCombos({ code: 'F12', ctrl: false, alt: false, shift: false }), onPress: () => pressed.push('limpar') },
-        { combos: panelCombos({ code: 'F8', ctrl: false, alt: false, shift: true }), onPress: () => pressed.push('ajuste') }
+        { name: 'painel', combos: panelCombos({ code: 'F8', ctrl: false, alt: false, shift: false }), onPress: () => pressed.push('painel') },
+        { name: 'limpar', combos: panelCombos({ code: 'F12', ctrl: false, alt: false, shift: false }), onPress: () => pressed.push('limpar') },
+        { name: 'ajuste', combos: panelCombos({ code: 'F8', ctrl: false, alt: false, shift: true }), onPress: () => pressed.push('ajuste') }
       ]
     )
     // atalhos do app
@@ -61,6 +62,9 @@ describe('tecla de copiar com os atalhos do app ligados', () => {
     focus = false
     fire('keydown', ev(C, { ctrl: true })); fire('keyup', ev(C))
     expect(input.lastCopyKey()).toMatchObject({ outcome: 'jogo sem foco', ignoredNoFocus: 1 })
+    expect(logged).toContain('tecla Ctrl+C: item lido')
+    expect(logged).toContain('atalho: painel')
+    expect(logged).toContain('tecla Ctrl+C: jogo sem foco')
     expect(input.keysSeen().total).toBeGreaterThan(input.keysSeen().withGameFocus)
   })
 })

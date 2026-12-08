@@ -152,6 +152,8 @@ export interface CopyKeyTrace {
 
 export interface AppApi {
   getDiagnostics(): Promise<Diagnostics>
+  /** abre a pasta do registro (logs) no Explorer */
+  openLogs(): Promise<void>
   getEngineStatus(): Promise<EngineStatus>
   importPobCode(code: string): Promise<Result<ImportResult>>
   getSkills(): Promise<Result<SkillList>>

@@ -1,4 +1,5 @@
 import type { BrowserWindow } from 'electron'
+import { log } from '../log'
 
 export const DEFAULT_GAME_TITLE = 'Path of Exile 2'
 
@@ -22,12 +23,15 @@ export async function attachToGame(
   OverlayController.events.on('attach', (e: { x: number; y: number; width: number; height: number; isFullscreen?: boolean }) => {
     attached = true
     fullscreen = e.isFullscreen
+    log(`jogo encontrado (${e.width}x${e.height}${e.isFullscreen ? ', tela cheia exclusiva' : ''})`)
     onBounds(e)
   })
-  OverlayController.events.on('detach', () => { attached = false })
+  OverlayController.events.on('detach', () => { attached = false; log('jogo fechado ou janela perdida') })
+  OverlayController.events.on('focus', () => log('jogo ganhou o foco'))
   OverlayController.events.on('fullscreen', (e: { isFullscreen: boolean }) => { fullscreen = e.isFullscreen })
   OverlayController.events.on('moveresize', (e: { x: number; y: number; width: number; height: number }) => onBounds(e))
-  OverlayController.events.on('blur', () => onBlur())
+  OverlayController.events.on('blur', () => { log('jogo perdeu o foco'); onBlur() })
+  log(`procurando a janela do jogo: "${title}"`)
   OverlayController.attachByTitle(overlayWin, title)
   return { hasFocus: () => OverlayController.targetHasFocus, attached: () => attached, fullscreen: () => fullscreen }
 }

@@ -12,6 +12,7 @@ const api: AppApi = {
   toggleOverlayEdit: () => ipcRenderer.invoke('overlay:toggleEdit'),
   evaluateText: (text) => ipcRenderer.invoke('item:evaluateText', text),
   getSettings: () => ipcRenderer.invoke('settings:get'),
+  openLogs: () => ipcRenderer.invoke('app:openLogs'),
   setSettings: (s) => ipcRenderer.invoke('settings:set', s),
   onEvaluation: (cb) => {
     ipcRenderer.on('evaluation', (_e, r: EvaluationRecord) => cb(r))

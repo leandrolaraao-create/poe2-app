@@ -17,6 +17,7 @@ const settings = ref<AppSettings>()
 const savedMsg = ref('')
 const itemText = ref('')
 const diag = ref<Diagnostics>()
+function openLogs(): void { void window.app.openLogs() }
 async function loadDiag(): Promise<void> { diag.value = await window.app.getDiagnostics() }
 const mb = (v: number | undefined): string => (v !== undefined ? Math.round(v) + ' MB' : 'sem dado')
 
@@ -236,6 +237,8 @@ onMounted(async () => {
     <section>
       <h2>Diagnóstico</h2>
       <button @click="loadDiag">Medir agora</button>
+      <button @click="openLogs">Abrir pasta do registro (logs)</button>
+      <p class="muted">Se algo parar de funcionar, mande o arquivo app.log dessa pasta. Ele não guarda o texto dos itens nem o que você digita.</p>
       <table v-if="diag" class="stats">
         <tr><th>Sistema</th><td>{{ diag.platform }}</td></tr>
         <tr><th>Motor pronto em</th><td>{{ diag.engineBootMs !== undefined ? (diag.engineBootMs / 1000).toFixed(1) + ' s' : 'sem dado' }}</td></tr>

@@ -21,10 +21,14 @@ export interface GameInputDeps {
   gameHasFocus(): boolean
   /** cursor = posição do mouse (tela) no instante da tecla */
   onItemText(text: string, fresh: boolean, cursor: { x: number; y: number }): void
+  /** registro: o que aconteceu com cada aperto de atalho (sem guardar outras teclas) */
+  log?(msg: string): void
 }
 
 /** Atalho do app (janela de análise, limpar números, modo de ajuste): só mostra/esconde coisas no overlay. */
 export interface AppHotkey {
+  /** nome no registro */
+  name: string
   combos: Combo[]
   onPress(): void
 }
@@ -44,6 +48,7 @@ export async function startGameInput(
   const seen = { total: 0, withGameFocus: 0 }
   const note = (e: { ctrlKey: boolean; altKey: boolean }, outcome: CopyKeyOutcome): CopyKeyTrace => {
     trace = { at: new Date().toISOString(), key: e.altKey ? 'Ctrl+Alt+C' : 'Ctrl+C', outcome, ignoredNoFocus }
+    if (outcome !== 'esperando o jogo copiar') deps.log?.(`tecla ${trace.key}: ${outcome}`)
     return trace
   }
   uIOhook.on('keydown', (e) => {
@@ -56,7 +61,7 @@ export async function startGameInput(
       return
     }
     for (let i = 0; i < hotkeys.length; i++) {
-      if (hotkeyGates[i]!.down(e)) { hotkeys[i]!.onPress(); return }
+      if (hotkeyGates[i]!.down(e)) { deps.log?.(`atalho: ${hotkeys[i]!.name}`); hotkeys[i]!.onPress(); return }
     }
     if (!gate.down(e)) { if (isCopy) note(e, 'tecla segurada (ignorada)'); return }
     if (busy) { note(e, 'ainda lendo a anterior'); return }
@@ -67,11 +72,13 @@ export async function startGameInput(
       .then((before) => captureItem(clipboard, before))
       .then((c) => {
         t.outcome = !c ? 'o jogo não copiou item' : c.fresh ? 'item lido' : 'mesmo texto da cópia anterior'
+        deps.log?.(`tecla ${t.key}: ${t.outcome}`)
         if (c) deps.onItemText(c.text, c.fresh, cursor)
       })
       .finally(() => { busy = false })
   })
   uIOhook.on('keyup', (e) => { gate.up(e); hotkeyGates.forEach((g) => g.up(e)) })
   uIOhook.start()
+  deps.log?.('escuta do teclado ligada')
   return { stop: () => uIOhook.stop(), gate, hotkeyGates, lastCopyKey: () => trace, keysSeen: () => ({ ...seen }) }
 }

@@ -1,4 +1,6 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, ipcMain, shell } from 'electron'
+import { initLog, log } from './log'
+import { hotKeyLabel } from '@shared/hotkeys'
 import { join } from 'node:path'
 import type { AppSettings, CopyKeyTrace, Diagnostics, EngineStatus, EvaluationRecord, ImportResult, Result, SealPayload } from '@shared/ipc'
 import { electronMemory, processMemoryMB, processPrivateMB } from './engine/diagnostics'
@@ -66,6 +68,7 @@ async function startEngine(): Promise<void> {
   const paths = resolveEnginePaths(app.getAppPath(), app.isPackaged ? process.resourcesPath : undefined)
   if (!paths) {
     engineStatus = { state: 'erro', message: 'motor não encontrado (rode npm run engine:setup)' }
+    log('ERRO motor não encontrado')
     return
   }
   engineStatus = { state: 'iniciando' }
@@ -88,6 +91,7 @@ async function startEngine(): Promise<void> {
     const ready = await engine.start()
     engineBootMs = Date.now() - t0
     engineStatus = { state: 'pronto', pobVersion: ready.pobVersion }
+    log(`motor pronto em ${engineBootMs} ms (PoB ${ready.pobVersion})`)
     if (updater) {
       void updater.checkAndUpdate().then((r) => {
         engineStatus.update =
@@ -98,6 +102,7 @@ async function startEngine(): Promise<void> {
     }
   } catch (err) {
     engineStatus = { state: 'erro', message: (err as Error).message }
+    log(`ERRO motor: ${(err as Error).message}`)
   }
 }
 
@@ -135,6 +140,7 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
     skippedLines: out.skippedLines.map((l) => l.pt), pobUnsupported: out.pobUnsupported, mismatches: out.mismatches
   }
   mainWindow?.webContents.send('evaluation', record)
+  log(out.ok ? `item avaliado em ${lastEvaluationMs} ms` : `item não avaliado: ${out.error ?? 'sem motivo'}`)
   if (!out.ok || !out.evaluation) {
     showAndRemember(text, { verdict: 'erro', lines: [out.error ?? 'não deu para avaliar'], ttlMs: sealTtl() })
     overlay.addPanelError({ at: record.at, name: out.itemName ?? 'item', error: out.error ?? 'não deu para avaliar' })
@@ -156,12 +162,12 @@ async function startOverlay(): Promise<void> {
     const game = await attachToGame(win, (b) => overlay.setGameBounds(b), () => gates.forEach((g) => g.reset()), settings.get().gameWindowTitle)
     const s = settings.get()
     const input = await startGameInput(
-      { gameHasFocus: () => game.hasFocus(), onItemText: onGameCopy },
+      { gameHasFocus: () => game.hasFocus(), onItemText: onGameCopy, log },
       combosFor(s.copyKeys),
       [
-        { combos: panelCombos(s.panelKey), onPress: () => overlay.togglePanel() },
-        { combos: panelCombos(s.clearKey), onPress: () => overlay.clearMarkers() },
-        { combos: panelCombos(s.editKey), onPress: () => overlay.toggleEdit() }
+        { name: 'janela de análise', combos: panelCombos(s.panelKey), onPress: () => overlay.togglePanel() },
+        { name: 'limpar números', combos: panelCombos(s.clearKey), onPress: () => overlay.clearMarkers() },
+        { name: 'modo de ajuste', combos: panelCombos(s.editKey), onPress: () => overlay.toggleEdit() }
       ]
     )
     gates = [input.gate, ...input.hotkeyGates]
@@ -174,12 +180,28 @@ async function startOverlay(): Promise<void> {
   } catch (err) {
     // Sem as libs nativas (ex.: ambiente de teste sem tela): o app segue sem overlay.
     overlayError = (err as Error).message
-    console.error('overlay indisponível:', overlayError)
+    log(`ERRO overlay/teclado não ligou: ${overlayError}`)
   }
 }
 
-app.whenReady().then(() => {
+// Uma cópia do app por vez: abrir de novo só traz a janela que já está aberta para a frente.
+const firstInstance = app.requestSingleInstanceLock()
+if (!firstInstance) app.quit()
+app.on('second-instance', () => {
+  log('tentaram abrir outra cópia: trazendo a janela existente')
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+})
+process.on('uncaughtException', (err) => log(`ERRO inesperado: ${err.stack ?? err.message}`))
+process.on('unhandledRejection', (err) => log(`ERRO inesperado (promessa): ${(err as Error)?.stack ?? String(err)}`))
+
+if (firstInstance) app.whenReady().then(() => {
+  initLog(join(app.getPath('userData'), 'logs', 'app.log'))
+  log(`app iniciou: versão ${app.getVersion()} (${typeof __APP_COMMIT__ === 'string' ? __APP_COMMIT__ : 'dev'}), ${process.platform} ${process.arch}`)
   settings = new Settings(join(app.getPath('userData'), 'config.json'))
+  ipcMain.handle('app:openLogs', () => shell.openPath(join(app.getPath('userData'), 'logs')))
   ipcMain.handle('engine:status', () => ({ ...engineStatus, appVersion: app.getVersion(), appCommit: typeof __APP_COMMIT__ === 'string' ? __APP_COMMIT__ : undefined }))
   ipcMain.handle('settings:get', () => settings.get())
   ipcMain.handle('diagnostics', async (): Promise<Diagnostics> => {
@@ -208,6 +230,7 @@ app.whenReady().then(() => {
     panelGate?.setCombos(panelCombos(saved.panelKey))
     clearGate?.setCombos(panelCombos(saved.clearKey))
     editGate?.setCombos(panelCombos(saved.editKey))
+    log(`configurações salvas: copiar ${[saved.copyKeys.ctrlC && 'Ctrl+C', saved.copyKeys.ctrlAltC && 'Ctrl+Alt+C'].filter(Boolean).join(', ') || 'desligado'}; janela ${hotKeyLabel(saved.panelKey)}; limpar ${hotKeyLabel(saved.clearKey)}; ajuste ${hotKeyLabel(saved.editKey)}`)
     return saved
   })
   // Avaliar um texto de item colado no painel (mesmo caminho da tecla, sem o jogo).
@@ -259,6 +282,7 @@ app.whenReady().then(() => {
     try {
       let r = await builds.importPobCode(code)
       buildLoaded = true
+      log('build importada')
       // A penalidade escolhida no app vale para toda build importada.
       const pen = settings.get().resistPenalty
       if (pen !== null) r = { ...r, summary: await builds.setResistPenalty(pen) }
@@ -270,6 +294,8 @@ app.whenReady().then(() => {
     }
   })
   mainWindow = createMainWindow()
+  // A janela do overlay continua existindo depois que a principal fecha; sem isto o app ficava rodando escondido.
+  mainWindow.on('closed', () => { log('janela principal fechada: encerrando o app'); app.quit() })
   void startEngine()
   void startOverlay()
   app.on('activate', () => {
@@ -282,5 +308,6 @@ app.on('window-all-closed', () => {
 })
 
 app.on('before-quit', () => {
+  log('app encerrando')
   void engine?.stop()
 })
