@@ -38,10 +38,10 @@ const usos = (m: ManaSim) => (m.uses === undefined ? 'sem dado' : m.uses === Inf
 function mana(r: GemRankRow) {
   const p = best(r)
   const pool = p?.manaFree ?? r.manaFree, regen = p?.manaRegen ?? r.manaRegen
-  const lines: { label: string; m: ManaSim }[] = [{ label: gemPt(r.name) + (r.supports.length ? ' (com os suportes)' : ''), m: manaSim(pool, regen, [{ cost: r.manaCost, speed: r.speed }]) }]
+  const lines: { label: string; cost?: number; m: ManaSim }[] = [{ label: gemPt(r.name) + (r.supports.length ? ' (com os suportes)' : ''), cost: r.manaCost, m: manaSim(pool, regen, [{ cost: r.manaCost, speed: r.speed }]) }]
   if (p) {
-    lines.push({ label: gemPt(p.partner)!, m: manaSim(pool, regen, [{ cost: p.partnerManaCost, speed: p.partnerSpeed }]) })
-    lines.push({ label: 'As duas, alternando', m: manaSim(pool, regen, [{ cost: r.manaCost, speed: r.speed }, { cost: p.partnerManaCost, speed: p.partnerSpeed }]) })
+    lines.push({ label: gemPt(p.partner)!, cost: p.partnerManaCost, m: manaSim(pool, regen, [{ cost: p.partnerManaCost, speed: p.partnerSpeed }]) })
+    lines.push({ label: 'As duas, alternando', cost: r.manaCost !== undefined && p.partnerManaCost !== undefined ? r.manaCost + p.partnerManaCost : undefined, m: manaSim(pool, regen, [{ cost: r.manaCost, speed: r.speed }, { cost: p.partnerManaCost, speed: p.partnerSpeed }]) })
   }
   return { pool, regen, lines, full: manaSim(pool, regen, [{ cost: 0 }]).regenFull }
 }
@@ -138,9 +138,10 @@ async function cancel(): Promise<void> {
         <div class="linha"><b>Monte assim:</b> <span class="chip">💎 {{ gemPt(r.name) }}</span>
           <template v-for="sp in r.supports" :key="sp"> + <span class="chip">🔗 {{ gemPt(sp) }}</span></template>
           <span v-if="!r.supports.length" class="muted">nenhum suporte aumenta o dano desta</span>
-          <span v-else class="muted">({{ r.supports.length === 1 ? 'suporte ligado' : 'suportes ligados' }} na mesma gema)</span></div>
+          <span v-else class="muted">({{ r.supports.length === 1 ? 'suporte ligado' : 'suportes ligados' }} na mesma gema)</span>
+          <span class="custo">💧 {{ num(r.manaCost) }} de mana por uso</span></div>
         <template v-if="best(r)">
-          <div class="linha"><b>E use junto:</b> <span class="chip">{{ gemPt(best(r)!.partner) }}</span>
+          <div class="linha"><b>E use junto:</b> <span class="chip">{{ gemPt(best(r)!.partner) }}</span> <span class="custo">💧 {{ num(best(r)!.partnerManaCost) }} de mana por uso</span> ·
             <span class="ganho">+{{ num(gain(r)) }} de dano ({{ pp(best(r)!.pct) }})</span>
             <span class="muted"> · {{ best(r)!.checks.length ? 'o PoB supõe sempre: ' + best(r)!.checks.join(' · ') + ' (en)' : 'efeito automático: o PoB aplica sempre que ela está na build' }}</span></div>
           <div v-for="b in best(r)!.breaks" :key="b" class="erro">⚠ {{ b }}</div>
@@ -160,14 +161,13 @@ async function cancel(): Promise<void> {
           <span v-if="best(r)?.spiritFree !== undefined" :class="{ erro: best(r)!.spiritFree! < 0 }">{{ best(r)!.spiritFree! < 0 ? '⚠ espírito: faltam ' + num(-best(r)!.spiritFree!) + ' com as duas' : 'espírito livre com as duas: ' + num(best(r)!.spiritFree) }}</span>
           <span v-if="r.currentDps !== undefined" :class="(r.dps ?? 0) >= r.currentDps ? 'ganho' : 'perda'">hoje {{ num(r.currentDps) }} → {{ num(r.dps) }} ({{ vs(r.dps, r.currentDps) }})</span>
         </div>
-        <details class="mana">
-          <summary>💧 Mana em combate: {{ usos(mana(r).lines[mana(r).lines.length - 1]!.m) }}</summary>
+        <details class="mana" open>
+          <summary class="mtit">💧 Mana em combate <span class="muted">(mana livre {{ num(mana(r).pool) }} · regenera {{ mana(r).regen === undefined ? 'sem dado' : mana(r).regen!.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) }}/s · encher do zero: {{ sec(mana(r).full) }})</span></summary>
           <table>
-            <tr><th></th><th>Usando sem parar</th><th>Recupera 1 uso em</th></tr>
-            <tr v-for="l in mana(r).lines" :key="l.label"><td>{{ l.label }}</td><td>{{ usos(l.m) }}</td><td>{{ sec(l.m.regenOneUse) }}</td></tr>
+            <tr><th></th><th>Custo por uso</th><th>Usando sem parar</th><th>Recupera 1 uso em</th></tr>
+            <tr v-for="l in mana(r).lines" :key="l.label"><td>{{ l.label }}</td><td>{{ num(l.cost) }}</td><td>{{ usos(l.m) }}</td><td>{{ sec(l.m.regenOneUse) }}</td></tr>
           </table>
-          <div class="muted">Mana livre {{ num(mana(r).pool) }}, regenera {{ mana(r).regen === undefined ? 'sem dado' : mana(r).regen!.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) }}/s: encher do zero leva {{ sec(mana(r).full) }}.
-            Números do PoB com o seu personagem. Não conta frascos nem mana ganha por acerto ou abate.<template v-if="best(r)"> "Alternando" = uma de cada por vez, cada uma na velocidade dela.</template></div>
+          <div class="muted mnota">Números do PoB com o seu personagem. Não conta frascos nem mana ganha por acerto ou abate.<template v-if="best(r)"> "As duas, alternando" = uma de cada por vez, cada uma na velocidade dela.</template></div>
         </details>
         <div v-if="(r.pairs ?? []).length > 1" class="outras">
           Outras que também ajudam:
@@ -221,7 +221,10 @@ async function cancel(): Promise<void> {
 .total { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; border-top: 1px dashed #4a3b2a; margin-top: 8px; padding-top: 8px; }
 .total .t { color: #9a9184; font-size: .75em; text-transform: uppercase; letter-spacing: .08em; }
 .mana { margin-top: 6px; font-size: .92em; }
-.mana summary { cursor: pointer; color: #e8cd8e; }
+.mana { border: 1px solid #3a3027; border-radius: 6px; padding: 6px 10px; background: rgba(11, 10, 9, .35); }
+.mtit { color: #e8cd8e; font-weight: 600; cursor: pointer; }
+.mnota { font-size: .85em; }
+.custo { color: #7cc4f0; font-size: .92em; margin-left: 6px; }
 .mana table { border-collapse: collapse; margin: 4px 0; }
 .mana td, .mana th { padding: 1px 14px 1px 0; text-align: left; }
 .mana th { color: #9a9184; font-weight: 600; font-size: .9em; }

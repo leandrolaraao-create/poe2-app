@@ -353,6 +353,8 @@ onMounted(async () => {
           <div class="kv"><span class="k">Dano/s</span><span class="v">{{ formatStat(build.summary.stats, 'CombinedDPS') }}</span></div>
           <div class="kv"><span class="k">Vida</span><span class="v">{{ formatStat(build.summary.stats, 'Life') }}</span></div>
           <div class="kv"><span class="k">Escudo</span><span class="v">{{ formatStat(build.summary.stats, 'EnergyShield') }}</span></div>
+          <div class="kv"><span class="k">Mana</span><span class="v">{{ formatStat(build.summary.stats, 'Mana') }}</span><span class="muted mini">livre {{ formatStat(build.summary.stats, 'ManaUnreserved') }}</span></div>
+          <div class="kv" title="ManaRegenRecovery do PoB: o PoB não separa regeneração dentro e fora de combate"><span class="k">Regen. mana</span><span class="v">{{ formatStat(build.summary.stats, 'ManaRegenRecovery') }}/s</span></div>
           <div class="kv"><span class="k">Resist.</span><span class="v"><span class="fogo">{{ formatStat(build.summary.stats, 'FireResist') }}</span> / <span class="frio">{{ formatStat(build.summary.stats, 'ColdResist') }}</span> / <span class="raio">{{ formatStat(build.summary.stats, 'LightningResist') }}</span> / <span class="caos">{{ formatStat(build.summary.stats, 'ChaosResist') }}</span></span></div>
         </div>
         <div class="muted mini">Confira com o painel de personagem do jogo.</div>
