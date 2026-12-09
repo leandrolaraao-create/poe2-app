@@ -1,0 +1,127 @@
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { createInterface } from 'node:readline'
+import type { EngineCommands } from '@shared/engine'
+
+export interface EnginePaths {
+  /** executável do LuaJIT */
+  luajit: string
+  /** pasta src/ do Path of Building (vira o diretório de trabalho do motor) */
+  pobSrc: string
+  /** engine/bridge.lua */
+  bridge: string
+  /** LUA_CPATH extra (ex.: onde está lua-utf8.so/.dll) */
+  luaCPath?: string
+}
+
+interface Pending {
+  resolve: (v: unknown) => void
+  reject: (e: Error) => void
+  timer: NodeJS.Timeout
+}
+
+export class EngineError extends Error {}
+
+/**
+ * Um processo LuaJIT com o PoB. Um pedido por linha (JSON), respostas casadas por id.
+ * Se o processo morrer, todos os pedidos pendentes falham e quem usa decide reiniciar.
+ */
+export class EngineProcess {
+  private child?: ChildProcessWithoutNullStreams
+  private nextId = 1
+  private pending = new Map<number, Pending>()
+  private readyPromise?: Promise<{ pobVersion?: string; bootSeconds?: number }>
+  private stderrTail: string[] = []
+
+  constructor(private readonly paths: EnginePaths, private readonly timeoutMs = 30000) {}
+
+  start(): Promise<{ pobVersion?: string; bootSeconds?: number }> {
+    if (this.readyPromise) return this.readyPromise
+    const env = { ...process.env }
+    if (this.paths.luaCPath) env['LUA_CPATH'] = `${this.paths.luaCPath};;`
+    const child = spawn(this.paths.luajit, [this.paths.bridge], { cwd: this.paths.pobSrc, env, windowsHide: true })
+    this.child = child
+    child.stderr.setEncoding('utf8')
+    child.stderr.on('data', (chunk: string) => {
+      for (const line of chunk.split('\n')) if (line.trim()) this.stderrTail.push(line)
+      if (this.stderrTail.length > 50) this.stderrTail.splice(0, this.stderrTail.length - 50)
+    })
+    this.readyPromise = new Promise((resolve, reject) => {
+      const bootTimer = setTimeout(() => reject(new EngineError('o motor não respondeu ao iniciar')), this.timeoutMs)
+      this.pending.set(0, {
+        resolve: (v) => { clearTimeout(bootTimer); resolve(v as { pobVersion?: string }) },
+        reject: (e) => { clearTimeout(bootTimer); reject(e) },
+        timer: bootTimer
+      })
+    })
+    const rl = createInterface({ input: child.stdout })
+    rl.on('line', (line) => this.onLine(line))
+    child.on('error', (err) => this.failAll(new EngineError(`não foi possível iniciar o motor: ${err.message}`)))
+    child.on('exit', (code) => {
+      this.failAll(new EngineError(`o motor parou (código ${code}). ${this.stderrTail.slice(-5).join(' | ')}`))
+      this.child = undefined
+      this.readyPromise = undefined
+    })
+    return this.readyPromise
+  }
+
+  private onLine(line: string): void {
+    let msg: { id?: number; ok?: boolean; result?: unknown; error?: string }
+    try {
+      msg = JSON.parse(line)
+    } catch {
+      this.stderrTail.push(`linha inválida do motor: ${line.slice(0, 200)}`)
+      return
+    }
+    if (typeof msg.id !== 'number') return
+    const p = this.pending.get(msg.id)
+    if (!p) return
+    this.pending.delete(msg.id)
+    clearTimeout(p.timer)
+    if (msg.ok) p.resolve(msg.result)
+    else p.reject(new EngineError(msg.error ?? 'erro sem mensagem'))
+  }
+
+  private failAll(err: Error): void {
+    for (const [, p] of this.pending) {
+      clearTimeout(p.timer)
+      p.reject(err)
+    }
+    this.pending.clear()
+  }
+
+  async request<K extends keyof EngineCommands>(
+    cmd: K,
+    params: EngineCommands[K]['params'] = {} as EngineCommands[K]['params']
+  ): Promise<EngineCommands[K]['result']> {
+    await this.start()
+    const child = this.child
+    if (!child) throw new EngineError('motor parado')
+    const id = this.nextId++
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id)
+        reject(new EngineError(`o motor demorou mais de ${this.timeoutMs} ms em "${cmd}"`))
+      }, this.timeoutMs)
+      this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer })
+      child.stdin.write(JSON.stringify({ id, cmd, params }) + '\n')
+    })
+  }
+
+  get running(): boolean {
+    return this.child !== undefined
+  }
+
+  get lastStderr(): string[] {
+    return [...this.stderrTail]
+  }
+
+  async stop(): Promise<void> {
+    const child = this.child
+    if (!child) return
+    await new Promise<void>((resolve) => {
+      const t = setTimeout(() => { child.kill(); resolve() }, 2000)
+      child.once('exit', () => { clearTimeout(t); resolve() })
+      child.stdin.write(JSON.stringify({ id: this.nextId++, cmd: 'quit' }) + '\n')
+    })
+  }
+}

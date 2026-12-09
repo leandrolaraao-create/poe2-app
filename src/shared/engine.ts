@@ -1,0 +1,88 @@
+// Tipos do protocolo com a ponte Lua (engine/bridge.lua).
+// Todo campo numérico é opcional: ausente = o PoB não calculou = "sem dado" na tela.
+
+export type StatKey =
+  | 'CombinedDPS' | 'TotalDPS' | 'TotalDot' | 'AverageHit' | 'Speed' | 'CritChance' | 'HitChance'
+  | 'Life' | 'LifeUnreserved' | 'EnergyShield' | 'Mana' | 'ManaUnreserved' | 'ManaCost' | 'LifeCost' | 'ESCost'
+  | 'FireResist' | 'ColdResist' | 'LightningResist' | 'ChaosResist'
+  | 'MissingFireResist' | 'MissingColdResist' | 'MissingLightningResist' | 'MissingChaosResist'
+  | 'FireResistOverCap' | 'ColdResistOverCap' | 'LightningResistOverCap' | 'ChaosResistOverCap'
+  | 'Str' | 'Dex' | 'Int' | 'ReqStr' | 'ReqDex' | 'ReqInt'
+  | 'Armour' | 'Evasion' | 'TotalEHP'
+
+export type Stats = Partial<Record<StatKey, number>>
+
+export interface MainSkill {
+  name?: string
+  /** motivo dado pelo PoB quando a skill fica desligada (ex.: "This skill requires a Shield") */
+  disableReason?: string
+}
+
+export interface ItemInfo {
+  name?: string
+  baseName?: string
+  type?: string
+  rarity?: string
+  requirements: { level?: number; str?: number; dex?: number; int?: number }
+  /** linhas que o PoB não entendeu */
+  unsupportedLines: string[]
+}
+
+export interface BuildSummary {
+  className?: string
+  ascendancy?: string
+  level?: number
+  mainSkill?: MainSkill
+  stats: Stats
+}
+
+export interface SkillGroup {
+  index: number
+  label: string
+  enabled: boolean
+  slot?: string
+  mainActive?: number
+  actives: { index: number; name?: string; disableReason?: string; CombinedDPS?: number }[]
+}
+
+export interface SkillList {
+  mainGroup?: number
+  groups: SkillGroup[]
+}
+
+export interface EquippedSlot {
+  slot: string
+  item?: ItemInfo
+  raw?: string
+}
+
+export interface SlotComparison {
+  slot: string
+  current?: ItemInfo
+  after: Stats
+  mainSkillAfter?: MainSkill
+}
+
+export interface CompareResult {
+  item: ItemInfo
+  before: Stats
+  mainSkillBefore?: MainSkill
+  slots: SlotComparison[]
+}
+
+export interface Hello {
+  pobVersion?: string
+  bootSeconds?: number
+  luaVersion?: string
+}
+
+export interface EngineCommands {
+  hello: { params: Record<string, never>; result: Hello }
+  load_xml: { params: { xml: string; name?: string }; result: BuildSummary }
+  load_character_json: { params: { json: string }; result: BuildSummary }
+  summary: { params: Record<string, never>; result: BuildSummary }
+  skills: { params: Record<string, never>; result: SkillList }
+  set_main_skill: { params: { group: number; active?: number }; result: BuildSummary }
+  equipped: { params: Record<string, never>; result: EquippedSlot[] }
+  compare: { params: { raw: string; slots?: Record<string, true> }; result: CompareResult }
+}

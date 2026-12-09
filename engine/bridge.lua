@@ -1,0 +1,307 @@
+-- Ponte entre o app e o Path of Building PoE2 sem interface.
+-- Roda no LuaJIT com o diretório de trabalho = pasta src/ do PoB.
+-- Protocolo: uma linha JSON por pedido no stdin, uma linha JSON por resposta no stdout.
+--   pedido:   {"id": 1, "cmd": "load_xml", "params": {...}}
+--   resposta: {"id": 1, "ok": true, "result": {...}}  ou  {"id": 1, "ok": false, "error": "..."}
+-- Regra nº 1: a ponte só repassa o que o PoB calculou. Campo ausente = o app mostra "sem dado".
+
+-- O HeadlessWrapper sobrescreve a tabela global `arg`; nada daqui depende dela.
+local stdout = io.stdout
+local stderr = io.stderr
+
+-- Só respostas vão para o stdout. Tudo que o PoB imprime vai para o stderr.
+print = function(...)
+	local parts = {}
+	for i = 1, select("#", ...) do parts[#parts + 1] = tostring(select(i, ...)) end
+	stderr:write(table.concat(parts, "\t"), "\n")
+end
+io.write = function(...) return stderr:write(...) end
+
+-- Bibliotecas Lua que o PoB traz (repositório: ../runtime/lua; versão instalada no Windows: lua/).
+package.path = "../runtime/lua/?.lua;../runtime/lua/?/init.lua;lua/?.lua;lua/?/init.lua;./?.lua;" .. package.path
+
+-- Alguns arquivos do PoB começam com uma linha "#@"; removemos antes de compilar.
+local function loadStripped(name)
+	local f, err = io.open(name, "rb")
+	if not f then return nil, err end
+	local src = f:read("*a")
+	f:close()
+	src = src:gsub("^\239\187\191", ""):gsub("^#[^\n]*", "")
+	return loadstring(src, "@" .. name)
+end
+loadfile = loadStripped
+function dofile(name)
+	local fn = assert(loadStripped(name))
+	return fn()
+end
+table.insert(package.loaders, 2, function(mod)
+	local p = package.searchpath and package.searchpath(mod, package.path)
+	if p then return assert(loadStripped(p)) end
+end)
+
+local t0 = os.clock()
+dofile("HeadlessWrapper.lua")
+local bootSeconds = os.clock() - t0
+local json = require("dkjson")
+
+local function readPobVersion()
+	for _, path in ipairs({ "../manifest.xml", "manifest.xml" }) do
+		local f = io.open(path, "rb")
+		if f then
+			local s = f:read("*a")
+			f:close()
+			local v = s:match('<Version number="([^"]+)"')
+			if v then return v end
+		end
+	end
+	return nil
+end
+
+-- Campos de saída do PoB que a Fase 1 usa. Só números entram; o que o PoB não calculou não aparece.
+local STAT_KEYS = {
+	"CombinedDPS", "TotalDPS", "TotalDot", "AverageHit", "Speed", "CritChance", "HitChance",
+	"Life", "LifeUnreserved", "EnergyShield", "Mana", "ManaUnreserved", "ManaCost", "LifeCost", "ESCost",
+	"FireResist", "ColdResist", "LightningResist", "ChaosResist",
+	"MissingFireResist", "MissingColdResist", "MissingLightningResist", "MissingChaosResist",
+	"FireResistOverCap", "ColdResistOverCap", "LightningResistOverCap", "ChaosResistOverCap",
+	"Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt",
+	"Armour", "Evasion", "TotalEHP",
+}
+
+local function pickStats(output)
+	local t = {}
+	for _, k in ipairs(STAT_KEYS) do
+		local v = output[k]
+		if type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge then t[k] = v end
+	end
+	return t
+end
+
+local buildLoaded = false
+
+local function requireBuild()
+	if not buildLoaded or not build or not build.calcsTab or not build.itemsTab then
+		error("nenhuma build carregada")
+	end
+end
+
+-- Depois de carregar: o PoB avisa erro de carga por promptMsg.
+local function finishLoad()
+	build = __mainObject__.main.modes["BUILD"]
+	local msg = __mainObject__.promptMsg
+	__mainObject__.promptMsg = nil
+	if msg then
+		buildLoaded = false
+		error("o PoB não conseguiu carregar a build: " .. tostring(msg))
+	end
+	buildLoaded = build and build.calcsTab ~= nil and build.itemsTab ~= nil
+	if not buildLoaded then error("o PoB não conseguiu carregar a build") end
+end
+
+local function runCalc(override)
+	local calcs = build.calcsTab.calcs
+	local env = calcs.initEnv(build, "CALCULATOR", override or {})
+	env.override = override or {}
+	calcs.perform(env)
+	return env
+end
+
+local function mainSkillInfo(env)
+	local ms = env.player.mainSkill
+	if not ms then return nil end
+	return {
+		name = ms.activeEffect and ms.activeEffect.grantedEffect and ms.activeEffect.grantedEffect.name or nil,
+		disableReason = ms.disableReason,
+	}
+end
+
+local function groupLabel(g)
+	local names = {}
+	for _, gem in ipairs(g.gemList or {}) do
+		names[#names + 1] = gem.nameSpec or "?"
+	end
+	return table.concat(names, " + ")
+end
+
+-- Linhas do item que o PoB não entendeu (mostradas como "sem dado", nunca ignoradas em silêncio).
+local function unsupportedLines(item)
+	local lines = {}
+	for _, group in ipairs({ item.enchantModLines, item.runeModLines, item.implicitModLines, item.explicitModLines }) do
+		for _, ml in ipairs(group or {}) do
+			if ml.extra then lines[#lines + 1] = ml.line end
+		end
+	end
+	return lines
+end
+
+local function itemInfo(item)
+	local req = item.requirements or {}
+	return {
+		name = item.name,
+		baseName = item.baseName,
+		type = item.type,
+		rarity = item.rarity,
+		requirements = {
+			level = req.level,
+			str = req.strMod or req.str,
+			dex = req.dexMod or req.dex,
+			int = req.intMod or req.int,
+		},
+		unsupportedLines = unsupportedLines(item),
+	}
+end
+
+-- Slots de equipamento comuns (sem troca de arma, sem jewel da árvore).
+local function equipmentSlots()
+	local list = {}
+	for _, slot in ipairs(build.itemsTab.orderedSlots) do
+		local name = slot.slotName
+		-- `shown` é a regra do próprio PoB para o slot existir nesta build (ex.: Ring 3 só com "AdditionalRingSlot").
+		local okShown, shown = pcall(function() return type(slot.shown) ~= "function" or slot.shown() end)
+		if not slot.nodeId and not name:match("Swap") and not name:match("Jewel") and okShown and shown then
+			list[#list + 1] = slot
+		end
+	end
+	return list
+end
+
+local commands = {}
+
+function commands.hello()
+	return { pobVersion = readPobVersion(), bootSeconds = bootSeconds, luaVersion = jit and jit.version or _VERSION }
+end
+
+function commands.load_xml(p)
+	assert(type(p.xml) == "string" and #p.xml > 0, "xml vazio")
+	buildLoaded = false
+	loadBuildFromXML(p.xml, p.name or "build")
+	finishLoad()
+	return commands.summary()
+end
+
+-- Resposta da API oficial (GET /character/<nome>), usada na etapa 3.
+function commands.load_character_json(p)
+	assert(type(p.json) == "string" and #p.json > 0, "json vazio")
+	buildLoaded = false
+	loadBuildFromJSON(p.json)
+	runCallback("OnFrame")
+	finishLoad()
+	return commands.summary()
+end
+
+function commands.summary()
+	requireBuild()
+	local env = runCalc()
+	return {
+		className = build.spec and build.spec.curClassName,
+		ascendancy = build.spec and build.spec.curAscendClassName,
+		level = build.characterLevel,
+		mainSkill = mainSkillInfo(env),
+		stats = pickStats(env.player.output),
+	}
+end
+
+function commands.skills()
+	requireBuild()
+	local groups = build.skillsTab.socketGroupList
+	local res = { mainGroup = build.mainSocketGroup, groups = {} }
+	for gi, g in ipairs(groups) do
+		local entry = { index = gi, label = (g.label ~= "" and g.label) or groupLabel(g), enabled = g.enabled ~= false, slot = g.slot, mainActive = g.mainActiveSkill, actives = {} }
+		if entry.enabled then
+			local old = g.mainActiveSkill
+			-- Garante que displaySkillList exista.
+			runCalc({ mainSocketGroup = gi })
+			for k = 1, #(g.displaySkillList or {}) do
+				g.mainActiveSkill = k
+				local env = runCalc({ mainSocketGroup = gi })
+				local ms = mainSkillInfo(env) or {}
+				local o = env.player.output
+				entry.actives[#entry.actives + 1] = { index = k, name = ms.name, disableReason = ms.disableReason, CombinedDPS = type(o.CombinedDPS) == "number" and o.CombinedDPS or nil }
+			end
+			g.mainActiveSkill = old
+		end
+		res.groups[#res.groups + 1] = entry
+	end
+	return res
+end
+
+function commands.set_main_skill(p)
+	requireBuild()
+	local g = build.skillsTab.socketGroupList[p.group]
+	assert(g, "grupo de skill inexistente")
+	build.mainSocketGroup = p.group
+	if p.active then g.mainActiveSkill = p.active end
+	build.buildFlag = true
+	runCallback("OnFrame")
+	return commands.summary()
+end
+
+function commands.equipped()
+	requireBuild()
+	local list = {}
+	for _, slot in ipairs(equipmentSlots()) do
+		local item = build.itemsTab.items[slot.selItemId]
+		list[#list + 1] = { slot = slot.slotName, item = item and itemInfo(item) or nil, raw = item and item:BuildRaw() or nil }
+	end
+	return list
+end
+
+-- Compara um item (texto do Ctrl+C) com cada slot onde ele cabe.
+function commands.compare(p)
+	requireBuild()
+	assert(type(p.raw) == "string" and #p.raw > 0, "texto do item vazio")
+	local item = new("Item"):Item(p.raw)
+	if not item.base then error("o PoB não reconheceu a base do item") end
+	item:NormaliseQuality()
+	local baseEnv = runCalc()
+	local res = { item = itemInfo(item), before = pickStats(baseEnv.player.output), mainSkillBefore = mainSkillInfo(baseEnv), slots = {} }
+	for _, slot in ipairs(equipmentSlots()) do
+		local name = slot.slotName
+		if (not p.slots or p.slots[name]) and build.itemsTab:IsItemValidForSlot(item, name) then
+			local cur = build.itemsTab.items[slot.selItemId]
+			local env = runCalc({ repSlotName = name, repItem = item })
+			res.slots[#res.slots + 1] = {
+				slot = name,
+				current = cur and itemInfo(cur) or nil,
+				after = pickStats(env.player.output),
+				mainSkillAfter = mainSkillInfo(env),
+			}
+		end
+	end
+	return res
+end
+
+local function encode(t)
+	return json.encode(t, { exception = function() return "null" end })
+end
+
+local function reply(t)
+	stdout:write(encode(t), "\n")
+	stdout:flush()
+end
+
+reply({ id = 0, ok = true, result = { event = "ready", pobVersion = readPobVersion(), bootSeconds = bootSeconds } })
+
+for line in io.stdin:lines() do
+	if line:match("%S") then
+		local req, _, err = json.decode(line)
+		if type(req) ~= "table" then
+			reply({ id = nil, ok = false, error = "JSON inválido: " .. tostring(err) })
+		elseif req.cmd == "quit" then
+			reply({ id = req.id, ok = true, result = {} })
+			break
+		else
+			local fn = commands[req.cmd]
+			if not fn then
+				reply({ id = req.id, ok = false, error = "comando desconhecido: " .. tostring(req.cmd) })
+			else
+				local ok, result = xpcall(function() return fn(req.params or {}) end, debug.traceback)
+				if ok then
+					reply({ id = req.id, ok = true, result = result })
+				else
+					reply({ id = req.id, ok = false, error = tostring(result) })
+				end
+			end
+		end
+	end
+end

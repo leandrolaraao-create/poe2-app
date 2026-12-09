@@ -1,8 +1,11 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
 import type { EngineStatus } from '@shared/ipc'
+import { EngineProcess } from './engine/EngineProcess'
+import { resolveEnginePaths } from './engine/paths'
 
 let engineStatus: EngineStatus = { state: 'parado' }
+let engine: EngineProcess | undefined
 
 function createMainWindow(): BrowserWindow {
   const win = new BrowserWindow({
@@ -24,9 +27,26 @@ function createMainWindow(): BrowserWindow {
   return win
 }
 
+async function startEngine(): Promise<void> {
+  const paths = resolveEnginePaths(app.getAppPath(), app.isPackaged ? process.resourcesPath : undefined)
+  if (!paths) {
+    engineStatus = { state: 'erro', message: 'motor não encontrado (rode npm run engine:setup)' }
+    return
+  }
+  engineStatus = { state: 'iniciando' }
+  engine = new EngineProcess(paths)
+  try {
+    const ready = await engine.start()
+    engineStatus = { state: 'pronto', pobVersion: ready.pobVersion }
+  } catch (err) {
+    engineStatus = { state: 'erro', message: (err as Error).message }
+  }
+}
+
 app.whenReady().then(() => {
   ipcMain.handle('engine:status', () => engineStatus)
   createMainWindow()
+  void startEngine()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createMainWindow()
   })
@@ -34,4 +54,8 @@ app.whenReady().then(() => {
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
+})
+
+app.on('before-quit', () => {
+  void engine?.stop()
 })

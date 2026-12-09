@@ -4,3 +4,4 @@ dist/
 vendor/
 *.log
 .DS_Store
+*.tsbuildinfo
