@@ -7,6 +7,7 @@ import { hotKeyLabel } from '@shared/hotkeys'
 import { RESIST_PENALTIES, type NodeGainRow, type AppSettings, type Diagnostics, type EngineStatus, type EvaluationRecord, type ImportResult, type Result } from '@shared/ipc'
 import type { SkillList } from '@shared/engine'
 import { formatSource, formatStat } from './format'
+import { gameNum } from '@shared/numFormat'
 import EvaluationCard from './EvaluationCard.vue'
 import SupportRanking from './SupportRanking.vue'
 import GemRanking from './GemRanking.vue'
@@ -260,10 +261,10 @@ onMounted(async () => {
           <td v-if="r.namePt"><strong>{{ r.namePt }}</strong><span v-if="r.count > 1" class="muted"> ×{{ r.count }}</span><div class="muted">{{ r.stats.join(' · ') }}</div></td>
           <td v-else><strong class="ef">{{ r.stats.join(' · ') || 'nó sem efeito listado' }}</strong><span v-if="r.count > 1" class="muted"> ×{{ r.count }}</span></td>
           <td>{{ r.dist }}</td>
-          <td>{{ r.dps === undefined ? 'sem dado' : signed(r.dps) + (r.dpsPct !== undefined ? ' (' + signed(r.dpsPct, 1) + '%)' : '') }}</td>
-          <td>{{ r.dpsPerPoint === undefined ? 'sem dado' : signed(r.dpsPerPoint) }}</td>
-          <td>{{ r.life === undefined ? 'sem dado' : signed(r.life) }}</td>
-          <td>{{ r.es === undefined ? 'sem dado' : signed(r.es) }}</td>
+          <td>{{ r.dps === undefined ? 'sem dado' : gameNum(r.dps, true) + (r.dpsPct !== undefined ? ' (' + signed(r.dpsPct, 1) + '%)' : '') }}</td>
+          <td>{{ r.dpsPerPoint === undefined ? 'sem dado' : gameNum(r.dpsPerPoint, true) }}</td>
+          <td>{{ r.life === undefined ? 'sem dado' : gameNum(r.life, true) }}</td>
+          <td>{{ r.es === undefined ? 'sem dado' : gameNum(r.es, true) }}</td>
         </tr>
       </table>
       <p v-if="nodeRows && nodeRows.length > 30" class="muted">Mostrando os 30 primeiros de {{ nodeRows.length }}.</p>
@@ -367,7 +368,7 @@ onMounted(async () => {
               :key="g.index + '.' + a.index"
               :value="g.index + '.' + a.index"
             >
-              {{ gemPt(a.name) ?? '?' }} — dano por segundo {{ a.CombinedDPS !== undefined ? Math.round(a.CombinedDPS).toLocaleString('pt-BR') : 'sem dado' }}
+              {{ gemPt(a.name) ?? '?' }} — dano por segundo {{ gameNum(a.CombinedDPS) }}
               {{ a.disableReason ? '(desligada: ' + a.disableReason + ')' : '' }}
             </option>
           </template>

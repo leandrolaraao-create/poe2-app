@@ -2,6 +2,7 @@
 // Ranking de gemas pelo nível do personagem (fase 10 adiantada). Tudo calculado pelo PoB num motor separado.
 import { gemPt } from '@shared/gemNames'
 import { computed, ref } from 'vue'
+import { gameNum } from '@shared/numFormat'
 import { manaSim, type ManaSim } from '@shared/manaSim'
 import type { GemRankMode, GemRankProgress, GemRankResult, GemRankRow } from '@shared/gemRank'
 
@@ -19,7 +20,7 @@ window.app.onGemsProgress((p) => { prog.value = p })
 
 const nf = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 })
 const pf = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1, signDisplay: 'always' })
-const num = (v?: number) => (v === undefined ? 'sem dado' : nf.format(v))
+const num = (v?: number) => gameNum(v)
 const vs = (a?: number, b?: number) => (a === undefined || !b ? '' : pf.format(((a - b) / b) * 100).replace('-', '−') + '%')
 const eta = (s?: number) => (s === undefined ? 'calculando o tempo…' : s < 60 ? `faltam ~${s} s` : `faltam ~${Math.round(s / 60)} min`)
 const pp = (v?: number) => (v === undefined ? 'sem dado' : pf.format(v).replace('-', '−') + '%')
@@ -162,7 +163,7 @@ async function cancel(): Promise<void> {
           <span v-if="r.currentDps !== undefined" :class="(r.dps ?? 0) >= r.currentDps ? 'ganho' : 'perda'">hoje {{ num(r.currentDps) }} → {{ num(r.dps) }} ({{ vs(r.dps, r.currentDps) }})</span>
         </div>
         <details class="mana" open>
-          <summary class="mtit">💧 Mana em combate <span class="muted">(mana livre {{ num(mana(r).pool) }} · regenera {{ mana(r).regen === undefined ? 'sem dado' : mana(r).regen!.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) }}/s · encher do zero: {{ sec(mana(r).full) }})</span></summary>
+          <summary class="mtit">💧 Mana em combate <span class="muted">(mana livre {{ num(mana(r).pool) }} · regenera {{ num(mana(r).regen) }}/s · encher do zero: {{ sec(mana(r).full) }})</span></summary>
           <table>
             <tr><th></th><th>Custo por uso</th><th>Usando sem parar</th><th>Recupera 1 uso em</th></tr>
             <tr v-for="l in mana(r).lines" :key="l.label"><td>{{ l.label }}</td><td>{{ num(l.cost) }}</td><td>{{ usos(l.m) }}</td><td>{{ sec(l.m.regenOneUse) }}</td></tr>

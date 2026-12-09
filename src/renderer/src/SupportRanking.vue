@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { gameNum } from '@shared/numFormat'
 // Ranking de skills e suportes (só as gemas que já estão na build; tudo calculado pelo PoB).
 import { gemPt } from '@shared/gemNames'
 import { ref } from 'vue'
@@ -9,7 +10,7 @@ const busy = ref(false)
 const error = ref('')
 const nf = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 })
 const pf = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1, signDisplay: 'always' })
-const num = (v?: number) => (v === undefined ? 'sem dado' : nf.format(v))
+const num = (v?: number) => gameNum(v)
 const pct = (v?: number) => (v === undefined ? 'sem dado' : Math.abs(v) < 0.05 ? '0% (não muda o DPS)' : pf.format(v).replace('-', '−') + '%')
 const tone = (v?: number) => (v === undefined ? '' : v > 0.05 ? 'ganho' : v < -0.05 ? 'perda' : '')
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { gameNum } from '@shared/numFormat'
 import { gemPt } from '@shared/gemNames'
 import type { EvaluationRecord } from '@shared/ipc'
 import { describeBreak, ELEMENT_PT, useNote, type Delta } from '@shared/evaluate'
@@ -12,7 +13,7 @@ function fmt(d: Delta, suffix = ''): string {
   const diff = d.diff ?? 0
   const sign = diff > 0 ? '+' : diff < 0 ? '−' : '±'
   const pct = d.pct !== undefined && Math.abs(diff) > 0 ? ` (${sign}${nf.format(Math.abs(d.pct))}%)` : ''
-  return `${nf.format(d.before)}${suffix} → ${nf.format(d.after)}${suffix}${pct}`
+  return `${gameNum(d.before)}${suffix} → ${gameNum(d.after)}${suffix}${pct}`
 }
 /** linha que não muda fica escondida (DPS sempre aparece; "sem dado" também, para não sumir em silêncio) */
 const changed = (d: Delta) => d.before === undefined || d.after === undefined || Math.abs(d.diff ?? 0) > 1e-6
