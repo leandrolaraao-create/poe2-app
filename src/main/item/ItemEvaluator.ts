@@ -47,7 +47,7 @@ export class ItemEvaluator {
   /** skills acompanhadas (grupo e ativa no PoB), além da principal */
   track: { group: number; active: number }[] = []
 
-  private dict: ModDictionary
+  readonly dict: ModDictionary
   private bases?: BaseResolver
 
   constructor(private readonly engine: EngineProcess, dataDir: string) {

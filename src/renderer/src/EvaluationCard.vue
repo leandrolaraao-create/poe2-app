@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { gemPt } from '@shared/gemNames'
 import type { EvaluationRecord } from '@shared/ipc'
 import { describeBreak, ELEMENT_PT, useNote, type Delta } from '@shared/evaluate'
 import { SLOT_PT } from '@shared/sealFormat'
@@ -30,7 +31,7 @@ const PROP_PT: Record<string, string> = {
         <h4>vs {{ SLOT_PT[s.slot] ?? s.slot }}<span v-if="s.current?.name" class="muted"> ({{ s.current.name }})</span></h4>
         <p v-for="b in s.breaks" :key="b.kind" class="erro">{{ describeBreak(b) }}</p>
         <table>
-          <tr><th>DPS ({{ record.evaluation.mainSkill ?? 'skill principal' }})</th><td>{{ fmt(s.dps) }}</td></tr>
+          <tr><th>DPS ({{ gemPt(record.evaluation.mainSkill) ?? 'skill principal' }})</th><td>{{ fmt(s.dps) }}</td></tr>
           <tr v-if="changed(s.life)"><th>Vida</th><td>{{ fmt(s.life) }}</td></tr>
           <tr v-if="changed(s.es)"><th>ES</th><td>{{ fmt(s.es) }}</td></tr>
           <tr v-for="x in s.extras ?? []" :key="x.key"><th>{{ x.label }}</th><td>{{ fmt(x, x.unit === '%' ? '%' : '') }}</td></tr>

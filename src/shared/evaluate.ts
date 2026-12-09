@@ -2,6 +2,7 @@
 // Nada aqui calcula build: só compara o "antes" e o "depois" que o motor devolveu.
 // Escolhas do app (não são dados do jogo) estão marcadas com "ESCOLHA DO APP".
 
+import { gemPt, gemPtOrUndefined } from './gemNames'
 import type { CompareResult, ItemInfo, ReqSources, SlotComparison, StatKey, Stats } from './engine'
 
 export type Attr = 'Str' | 'Dex' | 'Int'
@@ -228,9 +229,9 @@ const signed = (n: number, f = nf0): string => (n > 0 ? '+' : n < 0 ? '−' : '�
 export function describeBreak(b: Breakage): string {
   switch (b.kind) {
     case 'skill-desligada':
-      return `⚠ desliga ${b.skill ?? 'a skill principal'}${b.reason ? ` (${b.reason})` : ''}`
+      return `⚠ desliga ${gemPt(b.skill) ?? 'a skill principal'}${b.reason ? ` (${b.reason})` : ''}`
     case 'requisito':
-      return `⚠ falta ${nf0.format(b.need - b.have)} de ${ATTR_PT[b.attr]}${b.source ? ` para ${b.source}` : ''}`
+      return `⚠ falta ${nf0.format(b.need - b.have)} de ${ATTR_PT[b.attr]}${b.source ? ` para ${gemPtOrUndefined(b.source) ?? b.source}` : ''}`
     case 'custo-mana':
       return `⚠ mana livre (${nf0.format(b.available)}) não cobre o custo (${nf0.format(b.cost)})`
     case 'custo-vida':
@@ -248,9 +249,9 @@ export function describeBreak(b: Breakage): string {
 function sealLines(dps: Delta, life: Delta, es: Delta, resists: ResistDelta[], breaks: Breakage[], skill?: string): string[] {
   const lines: string[] = breaks.map(describeBreak)
   if (typeof dps.diff === 'number' && Math.abs(dps.diff) > EPS) {
-    lines.push(dpsLine(dps, skill))
+    lines.push(dpsLine(dps, gemPt(skill)))
   } else if (dps.after === undefined) {
-    lines.push(`DPS${skill ? ' ' + skill : ''}: sem dado`)
+    lines.push(`DPS${skill ? ' ' + gemPt(skill) : ''}: sem dado`)
   }
   const crossing = resists.filter((r) => typeof r.diff === 'number' && Math.abs(r.diff) > EPS &&
     (r.missingBefore === 0) !== (r.missingAfter === 0) && !breaks.some((b) => b.kind === 'resist-saiu-do-cap' && b.element === r.element))

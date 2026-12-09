@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, existsSync } from 'node:fs'
+import { mkdtempSync, readFileSync, existsSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -24,7 +24,10 @@ function fakeTarball(version: string): Buffer {
   execFileSync('git', ['-C', pob, 'archive', '--prefix=Owner-Repo-abc123/', '-o', join(dir, 'p.tar.gz'), 'HEAD', 'src', 'runtime/lua', 'manifest.xml', 'LICENSE.md'])
   // troca a versão no manifest para simular uma versão nova
   execFileSync('bash', ['-c', `cd ${dir} && mkdir x && tar -xzf p.tar.gz -C x && sed -i 's/<Version number="[^"]*"/<Version number="${version}"/' x/Owner-Repo-abc123/manifest.xml && tar -czf p2.tar.gz -C x Owner-Repo-abc123`])
-  return readFileSync(join(dir, 'p2.tar.gz'))
+  const buf = readFileSync(join(dir, 'p2.tar.gz'))
+  // cada chamada criava ~1 GB em /tmp e nunca apagava (encheu o disco da nuvem)
+  rmSync(dir, { recursive: true, force: true })
+  return buf
 }
 
 function fakeFetch(tag: string, tar: Buffer): typeof fetch {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // Ranking de gemas pelo nível do personagem (fase 10 adiantada). Tudo calculado pelo PoB num motor separado.
+import { gemPt } from '@shared/gemNames'
 import { computed, ref } from 'vue'
 import type { GemRankMode, GemRankProgress, GemRankResult } from '@shared/gemRank'
 
@@ -99,8 +100,8 @@ async function cancel(): Promise<void> {
           <template v-for="(r, i) in result.usable" :key="r.name">
             <tr>
               <td>{{ i + 1 }}º</td>
-              <td>{{ r.name }} <span class="muted">gema nv {{ r.level ?? '?' }}</span></td>
-              <td>{{ r.supports.join(' + ') || 'nenhum ajuda' }}</td>
+              <td>{{ gemPt(r.name) }} <span class="muted">gema nv {{ r.level ?? '?' }}</span></td>
+              <td>{{ r.supports.map(gemPt).join(' + ') || 'nenhum ajuda' }}</td>
               <td class="n">{{ num(r.baseDps) }}</td>
               <td class="n"><b>{{ num(r.dps) }}</b></td>
               <td class="n">
@@ -119,7 +120,7 @@ async function cancel(): Promise<void> {
         <thead><tr><th>Skill</th><th>Falta</th><th>Suportes</th><th class="n">DPS com suportes</th></tr></thead>
         <tbody>
           <tr v-for="r in result.future" :key="r.name">
-            <td>{{ r.name }}</td><td class="aviso">{{ r.missing || 'sem dado' }}</td><td>{{ r.supports.join(' + ') || 'nenhum ajuda' }}</td><td class="n">{{ num(r.dps) }}</td>
+            <td>{{ gemPt(r.name) }}</td><td class="aviso">{{ r.missing || 'sem dado' }}</td><td>{{ r.supports.map(gemPt).join(' + ') || 'nenhum ajuda' }}</td><td class="n">{{ num(r.dps) }}</td>
           </tr>
         </tbody>
       </table>

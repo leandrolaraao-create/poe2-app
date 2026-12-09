@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, screen, shell, globalShortcut } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, screen, shell, globalShortcut } from 'electron'
 import { readFile } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { initLog, log } from './log'
@@ -610,7 +610,12 @@ if (firstInstance) app.whenReady().then(() => {
   ipcMain.handle('build:nodeGains', async (_e, maxDist: unknown) => {
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     const d = Math.min(3, Math.max(1, Math.round(Number(maxDist) || 1)))
-    try { return { ok: true, value: nodeGainRows(await engine.request('node_gains', { maxDist: d })) } } catch (err) { return { ok: false, error: (err as Error).message } }
+    try {
+      const rows = nodeGainRows(await engine.request('node_gains', { maxDist: d }))
+      // stats dos nós em português pela lista oficial do trade; sem par único fica em inglês marcado
+      const pt = (l: string) => evaluator?.dict.toPt(l) ?? `${l} (en)`
+      return { ok: true, value: rows.map((r) => ({ ...r, stats: r.stats.map(pt) })) }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
   })
   ipcMain.handle('build:importPobCode', async (_e, code: unknown): Promise<Result<ImportResult>> => {
     if (!builds) return { ok: false, error: engineStatus.message ?? 'motor não está pronto' }
@@ -638,6 +643,7 @@ if (firstInstance) app.whenReady().then(() => {
     try { return { ok: true, value: await loadPobFile(file, false) } } catch (err) { return { ok: false, error: (err as Error).message } }
   })
   ipcMain.handle('build:refreshPobFile', () => refreshPobFile())
+  Menu.setApplicationMenu(menuPt())
   mainWindow = createMainWindow()
   // A janela do overlay continua existindo depois que a principal fecha; sem isto o app ficava rodando escondido.
   mainWindow.on('closed', () => { log('janela principal fechada: encerrando o app'); app.quit() })
@@ -661,3 +667,19 @@ app.on('before-quit', () => {
   void engine?.stop()
 })
 
+/** Menu da janela em português (o padrão do Electron vem em inglês: File, Edit, View, Window). */
+function menuPt(): Menu {
+  return Menu.buildFromTemplate([
+    { label: 'Arquivo', submenu: [{ label: 'Abrir pasta do registro (log)', click: () => void shell.openPath(join(app.getPath('userData'), 'logs')) }, { type: 'separator' }, { role: 'quit', label: 'Sair' }] },
+    { label: 'Editar', submenu: [
+      { role: 'undo', label: 'Desfazer' }, { role: 'redo', label: 'Refazer' }, { type: 'separator' },
+      { role: 'cut', label: 'Recortar' }, { role: 'copy', label: 'Copiar' }, { role: 'paste', label: 'Colar' }, { role: 'selectAll', label: 'Selecionar tudo' }
+    ] },
+    { label: 'Exibir', submenu: [
+      { role: 'reload', label: 'Recarregar a tela' }, { type: 'separator' },
+      { role: 'resetZoom', label: 'Tamanho normal' }, { role: 'zoomIn', label: 'Aumentar' }, { role: 'zoomOut', label: 'Diminuir' }, { type: 'separator' },
+      { role: 'togglefullscreen', label: 'Tela cheia' }, { role: 'toggleDevTools', label: 'Ferramentas de diagnóstico' }
+    ] },
+    { label: 'Janela', submenu: [{ role: 'minimize', label: 'Minimizar' }, { role: 'close', label: 'Fechar' }] }
+  ])
+}

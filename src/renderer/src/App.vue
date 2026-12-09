@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { gemPt } from '@shared/gemNames'
 import { onMounted, ref, watch } from 'vue'
 import HotkeyInput from './HotkeyInput.vue'
 import { hotKeyLabel } from '@shared/hotkeys'
@@ -206,7 +207,7 @@ onMounted(async () => {
               :value="g.index + '.' + a.index"
               :selected="build.summary.mainSkill?.name === a.name && skills?.mainGroup === g.index"
             >
-              {{ a.name ?? '?' }} — DPS {{ a.CombinedDPS !== undefined ? Math.round(a.CombinedDPS).toLocaleString('pt-BR') : 'sem dado' }}
+              {{ gemPt(a.name) ?? '?' }} — DPS {{ a.CombinedDPS !== undefined ? Math.round(a.CombinedDPS).toLocaleString('pt-BR') : 'sem dado' }}
               {{ a.disableReason ? '(desligada: ' + a.disableReason + ')' : '' }}
             </option>
           </template>
@@ -217,7 +218,7 @@ onMounted(async () => {
         <template v-for="g in skills?.groups ?? []" :key="'t' + g.index">
           <label v-for="a in g.actives.filter((x) => x.name)" :key="'t' + g.index + '.' + a.index" class="trackchip">
             <input type="checkbox" :checked="settings?.trackedSkills.includes(a.name!)" @change="trackSkill(a.name!, ($event.target as HTMLInputElement).checked)" />
-            {{ a.name }}
+            {{ gemPt(a.name) }}
           </label>
         </template>
       </div>
@@ -255,7 +256,8 @@ onMounted(async () => {
         O PoB calcula quanto cada nó que você ainda não pegou muda o DPS da skill principal, a vida e o ES, contando os
         pontos do caminho até ele. Nó de atributo aparece uma vez para cada escolha (Força, Destreza, Inteligência).
         No caminho de 2 ou 3 pontos, um nó de atributo no meio do caminho conta como ponto gasto, sem o bônus dele.
-        Nomes e textos vêm em inglês, como estão nos dados da árvore do PoB.
+        Os efeitos dos nós aparecem em português pela lista oficial do trade do jogo; efeito sem par fica em inglês,
+        marcado "(en)". O nome do nó fica em inglês: o PoB só tem em inglês e o trade não lista nomes de nó.
       </p>
       <label>Até
         <select v-model.number="nodeDist"><option :value="1">1 ponto (vizinhos)</option><option :value="2">2 pontos</option><option :value="3">3 pontos</option></select>

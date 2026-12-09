@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // Ranking de skills e suportes (só as gemas que já estão na build; tudo calculado pelo PoB).
+import { gemPt } from '@shared/gemNames'
 import { ref } from 'vue'
 import type { SupportView } from '@shared/supportRanking'
 
@@ -38,18 +39,18 @@ async function run(): Promise<void> {
       <table class="rank">
         <thead><tr><th>#</th><th>Skill</th><th class="n">DPS (PoB)</th></tr></thead>
         <tbody>
-          <tr v-for="(k, i) in view.skills" :key="k.group"><td>{{ i + 1 }}º</td><td>{{ k.name }}<span v-if="k.disableReason" class="erro"> (desligada: {{ k.disableReason }})</span></td><td class="n">{{ num(k.dps) }}</td></tr>
+          <tr v-for="(k, i) in view.skills" :key="k.group"><td>{{ i + 1 }}º</td><td>{{ gemPt(k.name) }}<span v-if="k.disableReason" class="erro"> (desligada: {{ k.disableReason }})</span></td><td class="n">{{ num(k.dps) }}</td></tr>
         </tbody>
       </table>
       <p v-if="view.noDps.length" class="muted">Sem DPS no PoB (auras, maldições, gatilhos; o efeito delas já entra no DPS das outras): {{ view.noDps.join(', ') }}.</p>
       <div v-for="k in view.skills" :key="'c' + k.group" class="card">
-        <h3>{{ k.name }} <span class="muted">· {{ num(k.dps) }} DPS</span></h3>
+        <h3>{{ gemPt(k.name) }} <span class="muted">· {{ num(k.dps) }} DPS</span></h3>
         <div class="cols">
           <div>
             <h4>Quanto cada suporte vale</h4>
             <p v-if="!k.supports.length" class="muted">Nenhum suporte ligado.</p>
             <div v-for="s in k.supports" :key="s.name" class="line">
-              <span>{{ s.name }}</span>
+              <span>{{ gemPt(s.name) }}</span>
               <span :class="tone(s.pct)">{{ pct(s.pct) }}</span>
             </div>
             <p v-if="k.supports.some((s) => (s.pct ?? 0) < -0.05)" class="aviso">Suporte com valor negativo: sem ele a skill dá MAIS dano.</p>
@@ -58,10 +59,10 @@ async function run(): Promise<void> {
             <h4>Melhores trocas</h4>
             <p v-if="!k.swaps.length" class="muted">Nenhuma troca com as gemas da build aumenta o dano desta skill.</p>
             <div v-for="w in k.swaps" :key="w.out + w.in" class="swap">
-              <div><b>{{ w.out }}</b> → <b>{{ w.in }}</b> <span class="muted">(vem de {{ w.fromSkill ?? '?' }})</span></div>
-              <div><span class="muted">{{ k.name }}: {{ num(w.dpsBefore) }} → {{ num(w.dpsAfter) }}</span> <span :class="tone(w.pct)">{{ pct(w.pct) }}</span></div>
+              <div><b>{{ gemPt(w.out) }}</b> → <b>{{ gemPt(w.in) }}</b> <span class="muted">(vem de {{ gemPt(w.fromSkill) ?? '?' }})</span></div>
+              <div><span class="muted">{{ gemPt(k.name) }}: {{ num(w.dpsBefore) }} → {{ num(w.dpsAfter) }}</span> <span :class="tone(w.pct)">{{ pct(w.pct) }}</span></div>
               <div class="muted">
-                {{ w.fromSkill ?? 'outra skill' }} recebe {{ w.out }}:
+                {{ gemPt(w.fromSkill) ?? 'outra skill' }} recebe {{ gemPt(w.out) }}:
                 <span v-if="w.otherHasDps" :class="tone(w.otherPct)">{{ pct(w.otherPct) }}</span>
                 <span v-else>sem DPS no PoB (efeito dela não medido)</span>
               </div>

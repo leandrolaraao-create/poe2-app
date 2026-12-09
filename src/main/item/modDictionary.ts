@@ -43,6 +43,8 @@ function compile(ptText: string): RegExp {
 
 export class ModDictionary {
   private byKey = new Map<string, Template[]>()
+  /** o mesmo, do inglês para o pt (textos que vêm do PoB, ex.: stats dos nós da árvore) */
+  private byEnKey = new Map<string, Template[]>()
   /** skills concedidas por item: nome pt -> nome en (do par "Concede Habilidade: X nível #" / "Grants Skill: Level # Y") */
   private grantedSkills = new Map<string, string>()
   readonly size: number
@@ -87,10 +89,26 @@ export class ModDictionary {
             n++
           }
           this.byKey.set(key, list)
+          const ek = skeleton(enLine)
+          const el = this.byEnKey.get(ek) ?? []
+          if (!el.some((x) => x.pt === t.pt && x.en === t.en)) el.push(t)
+          this.byEnKey.set(ek, el)
         }
       }
     }
     this.size = n
+  }
+
+  /** Texto do PoB em inglês -> como o cliente pt-BR escreve. Só com par único no trade; senão undefined. */
+  toPt(line: string): string | undefined {
+    const clean = line.trim()
+    const cands = (this.byEnKey.get(skeleton(clean)) ?? []).filter((t) => compile(t.en).test(clean))
+    const pts = [...new Set(cands.map((t) => {
+      const m = compile(t.en).exec(clean)!
+      let i = 1
+      return t.pt.replace(/#/g, () => (m[i++] ?? '#').replace('.', ','))
+    }))]
+    return pts.length === 1 ? pts[0] : undefined
   }
 
   translateLine(line: string): LineTranslation {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { gemPt } from '@shared/gemNames'
 import { computed, nextTick, ref, watch } from 'vue'
 import type { PanelPayload, PanelRect } from '@shared/ipc'
 import { SLOT_PT } from '@shared/sealFormat'
@@ -172,7 +173,7 @@ function stop(): void {
       <svg class="gem" viewBox="0 0 24 24"><path d="M12 2l7 4v9l-7 7-7-7V6z" fill="#8E1B13" stroke="#C9A45C" stroke-width="1.4" /><path d="M12 6l4 2.5v5L12 17l-4-3.5v-5z" fill="#D9503C" /></svg>
       <div class="titles">
         <div class="title">Análises da sessão</div>
-        <div v-if="mainSkill" class="subtitle">DPS de <b>{{ mainSkill }}</b></div>
+        <div v-if="mainSkill" class="subtitle">DPS de <b>{{ gemPt(mainSkill) }}</b></div>
         <div v-if="panel.order?.length" class="subtitle">ordem: não quebra › {{ panel.order.join(' › ') }}</div>
       </div>
     </div>
@@ -190,13 +191,13 @@ function stop(): void {
       <div v-if="panel.skills.length > 1" class="chips">
         <span class="rowlabel">Principal</span>
         <button v-for="sk in panel.skills" :key="sk.group + '.' + sk.active" class="chip" :class="{ on: sk.selected }" :disabled="!!panel.busy" @click="chooseSkill(sk)">
-          <svg viewBox="0 0 24 24"><path :d="STAT_ICON.dps" /></svg>{{ sk.name }}
+          <svg viewBox="0 0 24 24"><path :d="STAT_ICON.dps" /></svg>{{ gemPt(sk.name) }}
         </button>
       </div>
       <div v-if="panel.skills.length > 1" class="chips">
         <span class="rowlabel">Acompanhar</span>
         <button v-for="sk in panel.skills" :key="'t' + sk.group + '.' + sk.active" class="chip track" :class="{ on: sk.tracked || sk.selected }" :disabled="!!panel.busy || sk.selected" :title="sk.selected ? 'principal: sempre aparece' : ''" @click="toggleTrack(sk)">
-          <span class="box">{{ sk.selected ? '★' : sk.tracked ? '✓' : '' }}</span>{{ sk.name }}
+          <span class="box">{{ sk.selected ? '★' : sk.tracked ? '✓' : '' }}</span>{{ gemPt(sk.name) }}
         </button>
       </div>
       <div v-if="panel.groups.length || panel.errors.length" class="chips actions">
@@ -229,7 +230,7 @@ function stop(): void {
             <div v-if="row.item.useNote" class="lock"><svg viewBox="0 0 24 24"><path :d="STAT_ICON.cadeado" /></svg>{{ row.item.useNote }}<span class="if"> · números "se pudesse usar"</span></div>
             <div v-if="row.item.skills.length" class="skills">
               <div v-for="k in row.item.skills" :key="k.name" class="skill" :class="[dpsTone(k.before, k.after), { main: k.main }]">
-                <span class="sname">{{ k.name ?? 'skill principal' }}<span v-if="k.main" class="star" title="skill principal: o ranking usa esta">★</span></span>
+                <span class="sname">{{ gemPt(k.name) ?? 'skill principal' }}<span v-if="k.main" class="star" title="skill principal: o ranking usa esta">★</span></span>
                 <span class="sval">{{ k.before !== undefined && k.before === k.after ? fmt(k.before) : fmt(k.before) + ' → ' + fmt(k.after) }}</span>
                 <span class="spct">{{ skillDelta(k) }}</span>
               </div>
