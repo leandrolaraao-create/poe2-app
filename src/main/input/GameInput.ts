@@ -53,13 +53,14 @@ export async function startGameInput(
   let lastEvent = Date.now()
   // quantos eventos (qualquer tecla, clique ou movimento do mouse) a escuta recebeu: 0 com o jogo em foco = escuta morta
   let events = 0
+  let total = 0
   const note = (e: { ctrlKey: boolean; altKey: boolean }, outcome: CopyKeyOutcome): CopyKeyTrace => {
     trace = { at: new Date().toISOString(), key: e.altKey ? 'Ctrl+Alt+C' : 'Ctrl+C', outcome, ignoredNoFocus }
     if (outcome !== 'esperando o jogo copiar') deps.log?.(`tecla ${trace.key}: ${outcome}`)
     return trace
   }
   // Qualquer evento (tecla, clique ou movimento do mouse) prova que a escuta está viva.
-  uIOhook.on('input', () => { events++; lastEvent = Date.now() })
+  uIOhook.on('input', () => { events++; total++; lastEvent = Date.now() })
   uIOhook.on('mousedown', () => { lastEvent = Date.now() })
   uIOhook.on('keydown', (e) => {
     lastEvent = Date.now()
@@ -107,9 +108,10 @@ export async function startGameInput(
     setTimeout(() => {
       restarting = false
       try {
-        uIOhook.start(); lastEvent = Date.now(); deps.log?.(`escuta do teclado religada (${why})`)
-        const before = events
-        setTimeout(() => deps.log?.(`depois de religar: ${events - before} eventos em 5 s`), 5000).unref?.()
+        // lastEvent NÃO é zerado aqui: só um evento de verdade prova que a escuta voltou (o vigia conta as tentativas).
+        uIOhook.start(); deps.log?.(`escuta do teclado religada (${why})`)
+        const before = total
+        setTimeout(() => deps.log?.(`depois de religar: ${total - before} eventos em 5 s`), 5000).unref?.()
       } catch (err) { deps.log?.(`ERRO ao religar a escuta do teclado: ${(err as Error).message}`) }
     }, RESTART_GAP_MS).unref?.()
   }

@@ -55,3 +55,16 @@ export function isHotKey(v: unknown): v is HotKey {
   const k = v as HotKey
   return !!k && typeof k.code === 'string' && typeof k.ctrl === 'boolean' && typeof k.alt === 'boolean' && typeof k.shift === 'boolean'
 }
+
+/** HotKey do app -> atalho do Electron (globalShortcut). undefined = tecla sem equivalente. */
+export function electronAccelerator(k: HotKey | null): string | undefined {
+  if (!k) return undefined
+  let key: string | undefined
+  if (/^F([1-9]|1\d|2[0-4])$/.test(k.code)) key = k.code
+  else if (/^Key[A-Z]$/.test(k.code)) key = k.code.slice(3)
+  else if (/^Digit\d$/.test(k.code)) key = k.code.slice(5)
+  else if (/^Numpad\d$/.test(k.code)) key = 'num' + k.code.slice(6)
+  else key = ({ Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Insert: 'Insert', Delete: 'Delete', Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown', Space: 'Space', Tab: 'Tab' } as Record<string, string>)[k.code]
+  if (!key) return undefined
+  return [k.ctrl && 'Control', k.alt && 'Alt', k.shift && 'Shift', key].filter(Boolean).join('+')
+}

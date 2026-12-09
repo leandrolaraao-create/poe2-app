@@ -107,3 +107,13 @@ describe('tecla e arquivo de atualizar personagem', () => {
     expect(sanitize({ ...DEFAULT_SETTINGS, refreshKey: DEFAULT_SETTINGS.panelKey }).refreshKey).toBeNull()
   })
 })
+
+import { electronAccelerator } from '../src/shared/hotkeys'
+describe('atalhos pelo Windows (plano B)', () => {
+  it('converte a tecla do app para o atalho do Electron', () => {
+    expect(electronAccelerator({ code: 'F8', ctrl: false, alt: false, shift: false })).toBe('F8')
+    expect(electronAccelerator({ code: 'KeyD', ctrl: true, alt: false, shift: true })).toBe('Control+Shift+D')
+    expect(electronAccelerator({ code: 'Numpad5', ctrl: false, alt: true, shift: false })).toBe('Alt+num5')
+    expect(electronAccelerator(null)).toBeUndefined()
+  })
+})

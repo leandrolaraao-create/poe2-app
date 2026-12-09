@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, screen, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, screen, shell, globalShortcut } from 'electron'
 import { readFile } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { initLog, log } from './log'
@@ -12,6 +12,7 @@ import type { GameWindowState } from './overlay/attach'
 import { sealContent } from '@shared/sealFormat'
 import { nodeGainRows } from '@shared/nodeGains'
 import { supportView } from '@shared/supportRanking'
+import { electronAccelerator } from '@shared/hotkeys'
 import { rankGems } from './build/GemRanker'
 import type { GemRankMode } from '@shared/gemRank'
 import { EngineProcess } from './engine/EngineProcess'
@@ -47,6 +48,7 @@ let editGate: KeyGate | undefined
 let refreshGate: KeyGate | undefined
 /** chamado quando o jogo ganha o foco (vigia da escuta do teclado) */
 let onGameFocus: (() => void) | undefined
+let onGameAttach: (() => void) | undefined
 let overlayError: string | undefined
 /** problema da escuta do teclado, explicado para a pessoa (Diagnóstico) */
 let hookProblem: string | undefined
@@ -315,7 +317,7 @@ async function startOverlay(): Promise<void> {
   overlay.setPanelRect(settings.get().panelRect)
   try {
     let gates: { reset(): void }[] = []
-    const game = await attachToGame(win, (b) => overlay.setGameBounds(b), () => gates.forEach((g) => g.reset()), settings.get().gameWindowTitle, () => onGameFocus?.())
+    const game = await attachToGame(win, (b) => overlay.setGameBounds(b), () => gates.forEach((g) => g.reset()), settings.get().gameWindowTitle, () => onGameFocus?.(), () => onGameAttach?.())
     const s = settings.get()
     watchClipboard(() => game.hasFocus())
     const input = await startGameInput(
@@ -359,7 +361,7 @@ async function startOverlay(): Promise<void> {
         void gameElevation().then((e) => {
           hookProblem = e === 'elevado'
             ? 'o jogo está rodando como administrador: o Windows não deixa o app ver as teclas. Feche o jogo e abra de novo normalmente (sem "Executar como administrador"), ou abra o app como administrador.'
-            : 'a escuta do teclado parou e não voltou ao religar.'
+            : 'a escuta do teclado parou e não voltou ao religar; os atalhos do app passam a ir pelo Windows (plano B).'
           log(`escuta morta; jogo como administrador: ${e}`)
           overlay.showSeal({ verdict: 'erro', title: 'Teclas do app sem resposta', lines: [hookProblem, 'Ctrl+C continua funcionando (pela área de transferência).'], ttlMs: 12_000 })
         })
@@ -373,6 +375,50 @@ async function startOverlay(): Promise<void> {
       if (focusedThisMinute) log(`escuta do teclado: ${n} eventos no último minuto${n === 0 ? ' (NENHUM com o jogo em foco: escuta morta?)' : ''}`)
       focusedThisMinute = false
     }, 60_000).unref()
+    // Assim que o jogo aparece: confere se ele roda como administrador (aí o Windows esconde as teclas do app).
+    const elevationMsg = 'o jogo está rodando como administrador: o Windows não deixa o app ver as teclas. Feche o jogo e abra de novo normalmente (sem "Executar como administrador"), ou abra o app como administrador.'
+    onGameAttach = () => {
+      void gameElevation().then((e) => {
+        log(`jogo como administrador: ${e ?? 'não deu para saber'}`)
+        if (e === 'elevado') {
+          elevationChecked = true
+          hookProblem = elevationMsg
+          overlay.showSeal({ verdict: 'erro', title: 'Teclas do app sem resposta', lines: [elevationMsg, 'Ctrl+C continua funcionando (pela área de transferência).'], ttlMs: 15_000 })
+        }
+      })
+    }
+    // Plano B dos atalhos (janela de análise, limpar, ajuste, atualizar): com a escuta morta e o jogo em foco,
+    // o app registra os mesmos atalhos no Windows (RegisterHotKey), que não depende da escuta.
+    // Nesse modo a tecla do atalho não chega ao jogo (é do app). Volta ao normal quando a escuta revive.
+    const hotkeyActions: [() => import('@shared/hotkeys').HotKey | null, string, () => void][] = [
+      [() => settings.get().panelKey, 'janela de análise', () => overlay.togglePanel()],
+      [() => settings.get().clearKey, 'limpar números', () => overlay.clearMarkers()],
+      [() => settings.get().editKey, 'modo de ajuste', () => overlay.toggleEdit()],
+      [() => settings.get().refreshKey, 'atualizar personagem', () => void refreshFromKey()]
+    ]
+    let fallbackOn = false
+    const setFallback = (on: boolean) => {
+      if (on === fallbackOn) return
+      fallbackOn = on
+      if (!on) { for (const [k] of hotkeyActions) { const a = electronAccelerator(k()); if (a) globalShortcut.unregister(a) } log('atalhos de volta pela escuta'); return }
+      const ok: string[] = []
+      for (const [k, name, fn] of hotkeyActions) {
+        const a = electronAccelerator(k())
+        if (!a) continue
+        try { if (globalShortcut.register(a, () => {
+          // a escuta acabou de ver esta tecla: ela já tratou o atalho (não alternar duas vezes)
+          if (input.idleMs() < 300) return
+          log(`atalho (plano B): ${name}`); fn()
+        })) ok.push(`${name} ${a}`) } catch { /* tecla que o Windows não aceita */ }
+      }
+      log(`escuta sem resposta: atalhos pelo Windows (plano B): ${ok.join(', ') || 'nenhum registrou'}`)
+    }
+    setInterval(() => {
+      const dead = game.hasFocus() && input.idleMs() > 4000 && overlay.msSinceCursorMoved() < 2000
+      if (dead) setFallback(true)
+      else if (input.idleMs() < 1000 || !game.hasFocus()) setFallback(false)
+    }, 500).unref()
+    app.on('will-quit', () => globalShortcut.unregisterAll())
     onGameFocus = () => {
       if (input.idleMs() < HOOK_IDLE_MS || Date.now() - lastRestart < 5000) return
       lastRestart = Date.now()
@@ -601,3 +647,4 @@ app.on('before-quit', () => {
   if (firstInstance) try { unlinkSync(aliveFile) } catch { /* já não existe */ }
   void engine?.stop()
 })
+
