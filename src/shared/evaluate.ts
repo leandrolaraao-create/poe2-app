@@ -67,6 +67,8 @@ export interface SlotEvaluation {
   skills: SkillDps[]
   /** mods do item que não mudam nenhum número mostrado, ou que ficam fora das contas, com o motivo */
   others?: string[]
+  /** variação de cada número do PoB (depois − antes), para a ordem de critérios do ranking */
+  diffs?: Partial<Record<StatKey, number>>
 }
 
 export interface SkillDps extends Delta {
@@ -289,8 +291,11 @@ export interface ExtraDelta extends Delta {
 }
 
 /** Números a mais, todos do PoB. ESCOLHA DO APP: quais mostrar e a ordem. */
-export const EXTRA_STATS: { key: StatKey; label: string; lowerIsBetter?: boolean; unit?: '%' | '/s' }[] = [
+export const EXTRA_STATS: { key: StatKey; label: string; lowerIsBetter?: boolean; unit?: '%' | '/s'; scale?: number }[] = [
   { key: 'TotalEHP', label: 'EHP' },
+  { key: 'EffectiveMovementSpeedMod', label: 'velocidade de movimento', unit: '%', scale: 100 },
+  { key: 'LifeRegenRecovery', label: 'regeneração de vida', unit: '/s' },
+  { key: 'StunThreshold', label: 'limite de atordoamento' },
   { key: 'MinMaximumHitTaken', label: 'maior golpe aguentado' },
   { key: 'SpiritUnreserved', label: 'spirit livre' },
   { key: 'Mana', label: 'mana máxima' },
@@ -307,7 +312,12 @@ export const EXTRA_STATS: { key: StatKey; label: string; lowerIsBetter?: boolean
 
 function extraDeltas(before: Stats, after: Stats): ExtraDelta[] {
   return EXTRA_STATS
-    .map((x) => ({ ...delta(x.key, before, after), label: x.label, lowerIsBetter: x.lowerIsBetter, unit: x.unit }))
+    .map((x) => {
+      const d = delta(x.key, before, after)
+      // multiplicador do PoB (1,10 = +10%) vira pontos percentuais
+      if (x.scale && typeof d.diff === 'number') d.diff *= x.scale
+      return { ...d, label: x.label, lowerIsBetter: x.lowerIsBetter, unit: x.unit }
+    })
     .filter((d) => typeof d.diff === 'number' && Math.abs(d.diff) > EPS)
 }
 
@@ -316,6 +326,15 @@ export function formatExtra(d: ExtraDelta): string {
   const good = d.lowerIsBetter ? d.diff! < 0 : d.diff! > 0
   const n = d.unit === '%' || d.unit === '/s' ? signed(d.diff!, nf1) : signed(d.diff!)
   return `${d.lowerIsBetter ? (good ? '▲ ' : '▼ ') : ''}${n}${d.unit === '%' ? '%' : d.unit === '/s' ? '/s' : ''} ${d.label}`
+}
+
+function diffsOf(before: Stats, after: Stats): Partial<Record<StatKey, number>> {
+  const out: Partial<Record<StatKey, number>> = {}
+  for (const k of Object.keys(after) as StatKey[]) {
+    const b = before[k], a = after[k]
+    if (typeof a === 'number' && typeof b === 'number') out[k] = a - b
+  }
+  return out
 }
 
 export function evaluate(r: CompareResult): ItemEvaluation {
@@ -351,7 +370,8 @@ export function evaluate(r: CompareResult): ItemEvaluation {
       current: s.current,
       dps, life, es, resists, breaks, extras,
       usability: usability(r, s),
-      verdict: verdictOf([dps, life, es, ...resists], breaks),
+      verdict: verdictOf([dps, life, es, ...resists, delta('EffectiveMovementSpeedMod', r.before, s.after)], breaks),
+      diffs: diffsOf(r.before, s.after),
       seal,
       changes,
       skills

@@ -18,8 +18,18 @@ describe('ranking da janela de análise (quebra, DPS, vida, ES)', () => {
     expect(g[0]!.items[2]!.sub).toBe('pior')
   })
   it('empate de DPS decide pela vida; DPS sem dado vai por último', () => {
-    const g = rankBySlot([item('a', ev('Boots', 50, 10)), item('b', ev('Boots', undefined, 999)), item('c', ev('Boots', 50, 40))])
+    const g = rankBySlot([item('a', ev('Boots', 50, 10)), item('b', ev('Boots', undefined, 999)), item('c', ev('Boots', 50, 40))], ['dps', 'vida'])
     expect(g[0]!.items.map((i) => i.key)).toEqual(['c', 'a', 'b'])
+  })
+  it('as duas botas do Leandro: a ordem escolhida decide (vida, EHP ou velocidade)', () => {
+    // azul: +16 vida; amarela: +15 vida, +9% frio, +10% velocidade (PoB: 1,10 -> 1,20 de modificador)
+    const azul = { ...ev('Boots', 0, 16), diffs: { Life: 16, TotalEHP: 40, EffectiveMovementSpeedMod: 0 } } as SlotEvaluation
+    const amarela = { ...ev('Boots', 0, 15), resists: [{ key: 'ColdResist', element: 'Cold', diff: 9 }], diffs: { Life: 15, TotalEHP: 61, EffectiveMovementSpeedMod: 0.1 } } as SlotEvaluation
+    const ordem = (o?: import('../src/shared/rankCriteria').CriterionId[]) => rankBySlot([item('azul', azul), item('amarela', amarela)], o)[0]!.items.map((i) => i.key)
+    expect(ordem(['dps', 'vida'])).toEqual(['azul', 'amarela'])
+    expect(ordem()).toEqual(['amarela', 'azul']) // padrão DPS, EHP
+    expect(ordem(['movimento', 'vida'])).toEqual(['amarela', 'azul'])
+    expect(ordem(['resist'])).toEqual(['amarela', 'azul'])
   })
   it('item de dois slots aparece nos dois grupos, na ordem dos slots', () => {
     const g = rankBySlot([item('anel', ev('Ring 2', 5), ev('Ring 1', 7)), item('elmo', ev('Helmet', 1))])
@@ -56,5 +66,14 @@ describe('três grupos: upgrade agora, upgrade futuro, pior', () => {
     expect(g.items.map((i) => `${i.sub}:${i.rank}:${i.name}`)).toEqual(['agora:1:A', 'futuro:1:B', 'futuro:2:D', 'pior:1:C'])
     expect(g.items[1]!.useNote).toBe('Nv 34 (faltam 3) · +31 Int')
     expect(panelRows(g.items).filter((r) => r.kind === 'sub').map((r) => (r as { label: string }).label)).toEqual(['Upgrade agora', 'Upgrade futuro', 'Pior ou quebra a build'])
+  })
+})
+
+import { sanitizeOrder } from '../src/shared/rankCriteria'
+describe('ordem de critérios', () => {
+  it('só critérios conhecidos, sem repetir; vazia vira o padrão', () => {
+    expect(sanitizeOrder(['movimento', 'x', 'movimento', 'dps'])).toEqual(['movimento', 'dps'])
+    expect(sanitizeOrder([])).toEqual(['dps', 'ehp'])
+    expect(sanitizeOrder(undefined)).toEqual(['dps', 'ehp'])
   })
 })

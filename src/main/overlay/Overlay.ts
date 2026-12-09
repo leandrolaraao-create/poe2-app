@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import type { OverlaySkill, PanelError, PanelPayload, PanelRect, RankMarker, SealPayload } from '@shared/ipc'
 import type { SlotEvaluation } from '@shared/evaluate'
 import { rankBySlot, type RankInput } from '@shared/ranking'
+import { CRITERIA, DEFAULT_RANK_ORDER, type CriterionId } from '@shared/rankCriteria'
 
 /**
  * Janela transparente por cima do jogo. Nunca recebe foco nem clique (o clique passa para o jogo)
@@ -10,6 +11,8 @@ import { rankBySlot, type RankInput } from '@shared/ranking'
  */
 /** área da janela (px CSS = DIP) que pega o clique */
 interface HitRect { x: number; y: number; w: number; h: number }
+
+const SHORT: Partial<Record<CriterionId, string>> = { dps: 'DPS', ehp: 'EHP', movimento: 'velocidade', vida: 'vida', es: 'ES', resist: 'resist.', regen: 'regen.', golpe: 'maior golpe', atordoamento: 'atordoamento' }
 
 export class Overlay {
   private win?: BrowserWindow
@@ -158,6 +161,13 @@ export class Overlay {
   private markers = new Map<string, { x: number; y: number; t: number }>()
   /** undefined = os números ficam até a tecla de limpar; senão somem depois desse tempo (ms) */
   private markerTtl?: number
+  private order: CriterionId[] = [...DEFAULT_RANK_ORDER]
+
+  /** ordem dos critérios escolhida nas Configurações; a lista é reordenada na hora */
+  setRankOrder(order: CriterionId[]): void {
+    this.order = order
+    this.sendPanel()
+  }
 
   setMarkerTimeout(ms: number | undefined): void {
     this.markerTtl = ms
@@ -231,10 +241,10 @@ export class Overlay {
   private sendPanel(): void {
     const win = this.win
     if (!win) return
-    const groups = rankBySlot(this.ranked)
+    const groups = rankBySlot(this.ranked, this.order)
     const payload: PanelPayload = {
       visible: this.panelVisible || this.editing, editing: this.editing, groups, errors: this.errors, markers: this.rankMarkers(groups), rect: this.rect,
-      skills: this.skills, busy: this.busy
+      skills: this.skills, busy: this.busy, order: this.order.map((id) => SHORT[id] ?? CRITERIA.find((c) => c.id === id)?.label ?? id)
     }
     win.webContents.send('panel:update', payload)
     if ((payload.visible || payload.markers.length > 0) && !win.isVisible()) win.showInactive()

@@ -12,6 +12,7 @@ export type StatKey =
   | 'Spirit' | 'SpiritUnreserved' | 'EffectiveBlockChance' | 'EffectiveSpellBlockChance'
   | 'PhysicalMaximumHitTaken' | 'FireMaximumHitTaken' | 'ColdMaximumHitTaken' | 'LightningMaximumHitTaken' | 'ChaosMaximumHitTaken'
   | 'MinMaximumHitTaken'
+  | 'EffectiveMovementSpeedMod' | 'LifeRegenRecovery' | 'StunThreshold'
 
 export type Stats = Partial<Record<StatKey, number>>
 

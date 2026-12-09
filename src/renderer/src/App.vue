@@ -8,6 +8,7 @@ import { formatSource, formatStat } from './format'
 import EvaluationCard from './EvaluationCard.vue'
 import SupportRanking from './SupportRanking.vue'
 import GemRanking from './GemRanking.vue'
+import RankOrder from './RankOrder.vue'
 
 const status = ref<EngineStatus>({ state: 'parado' })
 const code = ref('')
@@ -302,6 +303,7 @@ onMounted(async () => {
           <input v-model.number="settings.markerSeconds" type="number" min="2" max="300" :disabled="settings.markersStay" style="width: 4.5em" /> segundos</label>
       </div>
       <p class="muted">Cada item da janela de análise tem um ✕ para tirar só ele da lista.</p>
+      <RankOrder v-model="settings.rankOrder" />
       <label>Atualizar personagem (relê o arquivo da build salvo pelo PoB):
         <HotkeyInput v-model="settings.refreshKey" :others="[settings.panelKey, settings.clearKey, settings.editKey]" /></label>
       <label>Modo interativo da janela de análise (mover, redimensionar, rolar, escolher slots e skill):

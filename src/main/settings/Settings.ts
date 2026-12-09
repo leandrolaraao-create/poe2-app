@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { RESIST_PENALTIES, type AppSettings, type PanelRect } from '@shared/ipc'
 import { hotKeyProblem, isHotKey, type HotKey } from '@shared/hotkeys'
+import { DEFAULT_RANK_ORDER, sanitizeOrder } from '@shared/rankCriteria'
 
 export const DEFAULT_SETTINGS: AppSettings = {
   copyKeys: { ctrlC: true, ctrlAltC: true },
@@ -9,6 +10,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   markersStay: true,
   markerSeconds: 10,
   clearAlsoList: false,
+  rankOrder: [...DEFAULT_RANK_ORDER],
   gameWindowTitle: 'Path of Exile 2',
   panelKey: { code: 'F8', ctrl: false, alt: false, shift: false },
   clearKey: { code: 'F12', ctrl: false, alt: false, shift: false },
@@ -83,6 +85,7 @@ export function sanitize(s: AppSettings): AppSettings {
     copyKeys: { ctrlC: !!s.copyKeys?.ctrlC, ctrlAltC: !!s.copyKeys?.ctrlAltC },
     sealSeconds: Number.isFinite(secs) ? Math.min(10, Math.max(1, secs)) : DEFAULT_SETTINGS.sealSeconds,
     markersStay: typeof s.markersStay === 'boolean' ? s.markersStay : DEFAULT_SETTINGS.markersStay,
+    rankOrder: sanitizeOrder(s.rankOrder),
     clearAlsoList: typeof s.clearAlsoList === 'boolean' ? s.clearAlsoList : DEFAULT_SETTINGS.clearAlsoList,
     markerSeconds: Number.isFinite(Number(s.markerSeconds)) ? Math.min(300, Math.max(2, Math.round(Number(s.markerSeconds)))) : DEFAULT_SETTINGS.markerSeconds,
     gameWindowTitle: typeof s.gameWindowTitle === 'string' && s.gameWindowTitle.trim() ? s.gameWindowTitle.trim() : DEFAULT_SETTINGS.gameWindowTitle,

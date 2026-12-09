@@ -69,6 +69,8 @@ local STAT_KEYS = {
 	-- números a mais (fase 1, 08/12): todos saem prontos do PoB
 	"Spirit", "SpiritUnreserved", "EffectiveBlockChance", "EffectiveSpellBlockChance",
 	"PhysicalMaximumHitTaken", "FireMaximumHitTaken", "ColdMaximumHitTaken", "LightningMaximumHitTaken", "ChaosMaximumHitTaken",
+	-- critérios que o usuário pode pôr na ordem do ranking (09/12)
+	"EffectiveMovementSpeedMod", "LifeRegenRecovery", "StunThreshold",
 }
 
 local function pickStats(output)

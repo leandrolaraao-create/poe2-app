@@ -44,6 +44,8 @@ export interface AppSettings {
   markerSeconds: number
   /** a tecla de limpar os números também apaga a lista da janela de análise */
   clearAlsoList: boolean
+  /** ordem dos critérios do ranking (depois de "não quebra nada"); padrão DPS, EHP */
+  rankOrder: import('./rankCriteria').CriterionId[]
   /** título da janela do jogo (para prender o overlay) */
   gameWindowTitle: string
   /** tecla que mostra/esconde a janela de análise no overlay ('' = desligada) */
@@ -110,6 +112,8 @@ export interface PanelPayload {
   skills: OverlaySkill[]
   /** recalculando o ranking (ex.: trocou a skill) */
   busy?: string
+  /** ordem dos critérios do ranking (nomes curtos), para mostrar no topo */
+  order?: string[]
 }
 
 export interface OverlaySkill {

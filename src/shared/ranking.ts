@@ -1,8 +1,9 @@
 // Janela de análise: os itens avaliados na sessão, agrupados por slot, do 1 (melhor) ao pior.
-// ESCOLHA DO APP (provisória até a nota da fase 4): primeiro quem não quebra nada, depois maior variação
-// de DPS, depois vida, depois ES. Variação sem dado fica abaixo das que têm número. Nenhum peso inventado.
+// Ordem: primeiro quem não quebra nada; depois os critérios na ordem que o usuário escolheu (padrão DPS, EHP;
+// rankCriteria.ts), um de cada vez. Variação sem dado fica abaixo das que têm número. Nenhum peso inventado.
 
 import { formatExtra, useNote, type SkillDps, type SlotEvaluation } from './evaluate'
+import { criterionValue, DEFAULT_RANK_ORDER, type CriterionId } from './rankCriteria'
 
 export interface RankInput {
   /** identifica o item (texto copiado); avaliar de novo o mesmo item substitui a entrada antiga */
@@ -71,15 +72,22 @@ export function subOf(e: SlotEvaluation): Sub {
 }
 const later = (e: SlotEvaluation) => SUB_ORDER[subOf(e)]
 
-export function compareSlot(a: SlotEvaluation, b: SlotEvaluation): number {
+export function compareSlot(a: SlotEvaluation, b: SlotEvaluation, order: CriterionId[] = DEFAULT_RANK_ORDER): number {
   if (later(a) !== later(b)) return later(a) - later(b)
   const ba = a.breaks.length > 0 ? 1 : 0
   const bb = b.breaks.length > 0 ? 1 : 0
   if (ba !== bb) return ba - bb
-  return desc(a.dps.diff, b.dps.diff) || desc(a.life.diff, b.life.diff) || desc(a.es.diff, b.es.diff)
+  for (const id of order) {
+    const c = desc(round(criterionValue(a, id)), round(criterionValue(b, id)))
+    if (c) return c
+  }
+  return 0
 }
 
-export function rankBySlot(items: RankInput[]): SlotGroup[] {
+/** diferenças de ponto flutuante (ex.: 1e-12) não decidem a ordem */
+const round = (v: number | undefined) => (v === undefined ? undefined : Math.round(v * 1000) / 1000)
+
+export function rankBySlot(items: RankInput[], order: CriterionId[] = DEFAULT_RANK_ORDER): SlotGroup[] {
   const bySlot = new Map<string, { item: RankInput; ev: SlotEvaluation }[]>()
   for (const item of items) {
     for (const ev of item.slots) {
@@ -94,7 +102,7 @@ export function rankBySlot(items: RankInput[]): SlotGroup[] {
     .map(([slot, list]) => ({
       slot,
       items: list
-        .sort((x, y) => compareSlot(x.ev, y.ev))
+        .sort((x, y) => compareSlot(x.ev, y.ev, order))
         .map(({ item, ev }, i, all) => {
           const sub = subOf(ev)
           const rank = i + 1 - all.filter((x) => later(x.ev) < SUB_ORDER[sub]).length

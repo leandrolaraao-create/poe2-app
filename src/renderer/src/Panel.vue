@@ -173,6 +173,7 @@ function stop(): void {
       <div class="titles">
         <div class="title">Análises da sessão</div>
         <div v-if="mainSkill" class="subtitle">DPS de <b>{{ mainSkill }}</b></div>
+        <div v-if="panel.order?.length" class="subtitle">ordem: não quebra › {{ panel.order.join(' › ') }}</div>
       </div>
     </div>
     <template v-if="panel.editing">
