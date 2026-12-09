@@ -19,6 +19,8 @@ export interface GemRankRow {
   /** melhor combinação achada */
   supports: string[]
   dps?: number
+  /** custo de mana por uso desta habilidade com os suportes acima (PoB) */
+  manaCost?: number
   /** DPS da mesma skill como está hoje na build (se ela estiver na build) */
   currentDps?: number
   /** o que falta para usar (só no grupo "Upgrade futuro") */

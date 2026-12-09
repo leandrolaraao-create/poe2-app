@@ -159,7 +159,7 @@ export async function rankGems(req: Req, opt: GemRankOptions): Promise<GemRankRe
     rows.push({
       fut, id: g.id, supIds: best.ids,
       row: {
-        name: g.name, level: g.level, baseDps, supports: best.ids.map((id) => supById.get(id)?.name ?? id), dps: best.r.dps,
+        name: g.name, level: g.level, baseDps, supports: best.ids.map((id) => supById.get(id)?.name ?? id), dps: best.r.dps, manaCost: best.r.manaCost,
         currentDps: opt.current?.find((c) => c.name === g.name)?.dps, missing: fut ? missingText(g, cat.level) : undefined, breaks: breaksOf(best.r, cat)
       }
     })

@@ -29,6 +29,8 @@ const gain = (r: GemRankRow) => { const p = best(r); return p?.dps !== undefined
 const share = (r: GemRankRow) => { const t = total(r); return t && r.dps ? Math.max(10, Math.min(100, (r.dps / t) * 100)) : 100 }
 /** cartões na ordem do dano total do conjunto (com a melhor parceira), o que a pessoa vai montar */
 const usable = computed(() => [...(result.value?.usable ?? [])].sort((a, b) => (total(b) ?? -1) - (total(a) ?? -1)))
+/** soma do custo de um uso de cada habilidade do conjunto; falta um dos dois = sem dado */
+const manaTotal = (r: GemRankRow) => { const p = best(r); return r.manaCost === undefined || p?.partnerManaCost === undefined ? 'sem dado' : num(r.manaCost + p.partnerManaCost) }
 const pct = computed(() => (prog.value && prog.value.total ? Math.min(100, (prog.value.done / prog.value.total) * 100) : 0))
 
 async function run(): Promise<void> {
@@ -108,7 +110,7 @@ async function cancel(): Promise<void> {
           <li><b>Dano</b> = dano por segundo calculado pelo PoB com o seu personagem (classe, ascensão, árvore, itens e configuração).</li>
           <li><b>Suporte</b> = gema ligada na mesma habilidade. <b>Use junto</b> = outra habilidade na build ao mesmo tempo, que aumenta o dano desta.</li>
           <li><b>Barra</b>: a parte marrom é a habilidade já com o suporte; a parte verde é o que a outra habilidade soma em cima disso.</li>
-          <li><b>Total</b> = o conjunto inteiro: dano final, quantas gemas ocupa e a mana extra.</li>
+          <li><b>Total</b> = o conjunto inteiro: dano final, quantas gemas ocupa e a mana de cada habilidade por uso (com o suporte), somada.</li>
           <li>Mostra o que dá para usar no seu nível e atributos, não as gemas que você tem.</li>
         </ul>
       </div>
@@ -140,7 +142,7 @@ async function cancel(): Promise<void> {
           <span class="t">Total do conjunto</span>
           <span><b class="ganho">{{ num(total(r)) }}</b> de dano</span>
           <span>💎 {{ best(r) ? 2 : 1 }} {{ best(r) ? 'habilidades' : 'habilidade' }} + 🔗 {{ r.supports.length }} {{ r.supports.length === 1 ? 'suporte' : 'suportes' }}</span>
-          <span v-if="best(r)?.partnerManaCost !== undefined">💧 mana extra: {{ num(best(r)!.partnerManaCost) }} por uso ({{ gemPt(best(r)!.partner) }})</span>
+          <span>💧 mana por uso: {{ gemPt(r.name) }} {{ num(r.manaCost) }}<template v-if="best(r)"> + {{ gemPt(best(r)!.partner) }} {{ num(best(r)!.partnerManaCost) }} = <b>{{ manaTotal(r) }}</b></template></span>
           <span v-if="best(r)?.spiritFree !== undefined" :class="{ erro: best(r)!.spiritFree! < 0 }">{{ best(r)!.spiritFree! < 0 ? '⚠ espírito: faltam ' + num(-best(r)!.spiritFree!) + ' com as duas' : 'espírito livre com as duas: ' + num(best(r)!.spiritFree) }}</span>
           <span v-if="r.currentDps !== undefined" :class="(r.dps ?? 0) >= r.currentDps ? 'ganho' : 'perda'">hoje {{ num(r.currentDps) }} → {{ num(r.dps) }} ({{ vs(r.dps, r.currentDps) }})</span>
         </div>
