@@ -479,11 +479,12 @@ if (firstInstance) app.whenReady().then(() => {
   })
   // Ranking de gemas pelo nível: roda num motor SEPARADO (o Ctrl+C não espera) que é desligado no fim (memória).
   let gemRun: { cancel: boolean } | undefined
-  ipcMain.handle('gems:run', async (_e, mode: unknown, slots: unknown) => {
+  ipcMain.handle('gems:run', async (_e, mode: unknown, slots: unknown, supLevel: unknown) => {
     if (!builds || !buildLoaded || !builds.lastXml || !enginePaths) return { ok: false, error: 'importe a build primeiro' }
     if (gemRun) return { ok: false, error: 'já está calculando' }
     const m: GemRankMode = mode === 'completo' ? 'completo' : 'rapido'
     const n = typeof slots === 'number' && slots >= 1 && slots <= 5 ? Math.floor(slots) : 3
+    const supportLevel = typeof supLevel === 'number' && supLevel >= 1 && supLevel <= 5 ? Math.floor(supLevel) : undefined
     const run = (gemRun = { cancel: false })
     const worker = new EngineProcess(enginePaths)
     const send = (p: unknown) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('gems:progress', p) }
@@ -496,7 +497,7 @@ if (firstInstance) app.whenReady().then(() => {
       const list = await worker.request('skills', {})
       const current = list.groups.flatMap((g) => g.actives.filter((a) => a.name).map((a) => ({ name: a.name!, dps: a.CombinedDPS })))
       const t0 = Date.now()
-      const r = await rankGems((c, p) => worker.request(c, p), { mode: m, slots: n, current, onProgress: send, cancelled: () => run.cancel })
+      const r = await rankGems((c, p) => worker.request(c, p), { mode: m, slots: n, supportLevel, current, onProgress: send, cancelled: () => run.cancel })
       log(`ranking de gemas (${m}, ${n} suportes) em ${Date.now() - t0} ms${r.cancelled ? ' (cancelado)' : ''}`)
       return { ok: true, value: r }
     } catch (err) {

@@ -187,7 +187,7 @@ export interface AppApi {
   /** ranking de skills e suportes (só gemas da build; calculado pelo PoB) */
   supportRanking(): Promise<Result<import('./supportRanking').SupportView>>
   /** ranking de gemas pelo nível do personagem (motor separado) */
-  rankGems(mode: import('./gemRank').GemRankMode, slots: number): Promise<Result<import('./gemRank').GemRankResult>>
+  rankGems(mode: import('./gemRank').GemRankMode, slots: number, supportLevel?: number): Promise<Result<import('./gemRank').GemRankResult>>
   cancelGems(): Promise<void>
   onGemsProgress(cb: (p: import('./gemRank').GemRankProgress) => void): void
   setMainSkill(group: number, active: number): Promise<Result<BuildSummary>>

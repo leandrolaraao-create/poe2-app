@@ -126,7 +126,7 @@ export interface EngineCommands {
   skills: { params: Record<string, never>; result: SkillList }
   set_main_skill: { params: { group: number; active?: number }; result: BuildSummary }
   equipped: { params: Record<string, never>; result: EquippedSlot[] }
-  gem_catalog: { params: Record<string, never>; result: GemCatalog }
+  gem_catalog: { params: { supportLevel?: number }; result: GemCatalog }
   gem_actives: { params: { ids: string[] }; result: ComboResult[] | Record<string, never> }
   gem_singles: { params: { active: string; candidates: string[] }; result: { base: ComboResult; singles: ComboResult[] | Record<string, never> } }
   gem_combos: { params: { active: string; combos: string[][] }; result: ComboResult[] | Record<string, never> }
@@ -204,6 +204,8 @@ export interface GemInfo {
   level?: number
   /** nível de personagem que libera a gema (quando ainda não libera) */
   needLevel?: number
+  /** suporte: nível da gema de suporte bruta que ele pede (tier) quando passa do escolhido */
+  needSupportGem?: number
   req: { str: number; dex: number; int: number }
   missing?: { str?: number; dex?: number; int?: number }
   usable: boolean
@@ -214,6 +216,12 @@ export interface GemInfo {
 
 export interface GemCatalog {
   level?: number
+  /** maior nível de gema de skill que o personagem usa */
+  skillGemLevel?: number
+  /** nível de gema de suporte bruta considerado (tier máximo dos suportes) */
+  supportLevel?: number
+  /** o mesmo, calculado pelo nível do personagem (padrão) */
+  autoSupportLevel?: number
   attrs: { Str?: number; Dex?: number; Int?: number }
   actives: GemInfo[] | Record<string, never>
   supports: GemInfo[] | Record<string, never>

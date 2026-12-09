@@ -17,6 +17,8 @@ export interface GemRankOptions {
   mode: GemRankMode
   /** quantos suportes por skill */
   slots: number
+  /** tier máximo dos suportes (nível da gema de suporte bruta); ausente = pelo nível do personagem */
+  supportLevel?: number
   /** quantas skills testar (as de maior DPS sozinhas, mais as que já estão na build) */
   topSkills?: number
   /** modo completo: quantos suportes (os melhores sozinhos) entram nas combinações; padrão = poolFor(slots) */
@@ -53,6 +55,7 @@ export function combinations<T>(list: T[], k: number): T[][] {
 function missingText(g: GemInfo, level?: number): string {
   const parts: string[] = []
   if (g.level === undefined && g.needLevel !== undefined) parts.push(`Nv ${g.needLevel}${level !== undefined ? ` (faltam ${g.needLevel - level})` : ''}`)
+  if (g.needSupportGem !== undefined) parts.push(`gema de suporte bruta nv ${g.needSupportGem}`)
   if (g.missing?.str) parts.push(`+${g.missing.str} For`)
   if (g.missing?.dex) parts.push(`+${g.missing.dex} Des`)
   if (g.missing?.int) parts.push(`+${g.missing.int} Int`)
@@ -69,7 +72,7 @@ function breaksOf(r: ComboResult, cat: GemCatalog): string[] {
 
 export async function rankGems(req: Req, opt: GemRankOptions): Promise<GemRankResult> {
   const t0 = Date.now()
-  const cat = await req('gem_catalog', {})
+  const cat = await req('gem_catalog', opt.supportLevel ? { supportLevel: opt.supportLevel } : {})
   const real = (g: GemInfo) => (g.tier ?? 0) >= 1
   const actives = arr<GemInfo>(cat.actives).filter(real)
   // suportes: os que o personagem pode usar, só o tier mais alto de cada família
@@ -159,7 +162,7 @@ export async function rankGems(req: Req, opt: GemRankOptions): Promise<GemRankRe
   }
   const byDps = (a: GemRankRow, b: GemRankRow) => (a.breaks.length - b.breaks.length) || (b.dps ?? 0) - (a.dps ?? 0)
   return {
-    mode: opt.mode, slots: opt.slots, level: cat.level, supportsTested: supports.length, pool: opt.mode === 'completo' ? pool : undefined, cancelled: cancelled(), seconds: (Date.now() - t0) / 1000,
+    mode: opt.mode, slots: opt.slots, level: cat.level, skillGemLevel: cat.skillGemLevel, supportLevel: cat.supportLevel, autoSupportLevel: cat.autoSupportLevel, supportsTested: supports.length, pool: opt.mode === 'completo' ? pool : undefined, cancelled: cancelled(), seconds: (Date.now() - t0) / 1000,
     usable: rows.filter((r) => !r.fut).map((r) => r.row).sort(byDps),
     future: rows.filter((r) => r.fut).map((r) => r.row).sort(byDps)
   }

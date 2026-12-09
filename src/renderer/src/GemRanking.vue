@@ -5,6 +5,8 @@ import type { GemRankMode, GemRankProgress, GemRankResult } from '@shared/gemRan
 
 const mode = ref<GemRankMode>('rapido')
 const slots = ref(3)
+/** 0 = pelo nível do personagem */
+const supLevel = ref(0)
 const busy = ref(false)
 const cancelling = ref(false)
 const error = ref('')
@@ -24,7 +26,7 @@ async function run(): Promise<void> {
   cancelling.value = false
   error.value = ''
   prog.value = undefined
-  const r = await window.app.rankGems(mode.value, slots.value)
+  const r = await window.app.rankGems(mode.value, slots.value, supLevel.value || undefined)
   busy.value = false
   if (r.ok) result.value = r.value
   else error.value = r.error
@@ -43,6 +45,9 @@ async function cancel(): Promise<void> {
       sabe quais estão na sua bolsa ou baú).
     </p>
     <p class="muted">
+      Entram só gemas que o seu personagem pode usar: skill cujo tier (I, III, V… na lapidação) cabe no maior nível de
+      gema que o seu nível libera, e suporte cujo tier cabe no nível da gema de suporte bruta (o suporte não pede nível
+      de personagem no jogo; o padrão usa o mesmo nível das gemas de skill, e você pode trocar).
       O PoB testa cada skill com os suportes que você pode usar e mostra a combinação que dá mais DPS, com os seus itens
       e a sua árvore. Cenário: cada gema no maior nível que o seu personagem usa, qualidade 0. Gemas de linhagem e
       skills que vêm de item ficam de fora. Skills sem DPS no PoB (auras, maldições) não entram. Roda num motor
@@ -53,6 +58,12 @@ async function cancel(): Promise<void> {
       <label><input v-model="mode" type="radio" value="completo" :disabled="busy" /> <b>Completo</b> (alguns minutos)</label>
       <label>Suportes por skill
         <select v-model.number="slots" :disabled="busy"><option v-for="n in 5" :key="n" :value="n">{{ n }}</option></select>
+      </label>
+      <label>Gema de suporte bruta
+        <select v-model.number="supLevel" :disabled="busy">
+          <option :value="0">pelo seu nível</option>
+          <option v-for="n in 5" :key="n" :value="n">nível {{ n }}</option>
+        </select>
       </label>
     </div>
     <p v-if="mode === 'rapido'" class="aviso">
@@ -75,7 +86,9 @@ async function cancel(): Promise<void> {
     <template v-if="result && !busy">
       <p v-if="result.cancelled" class="aviso">Cancelado: a lista mostra só as skills testadas até ali.</p>
       <p class="muted">
-        Nível {{ result.level ?? 'sem dado' }} · {{ result.supportsTested }} suportes testados (o tier mais alto de cada um que você pode usar) ·
+        Nível {{ result.level ?? 'sem dado' }} · gemas de skill até o nível {{ result.skillGemLevel ?? '?' }} ·
+        suportes até o tier {{ result.supportLevel ?? '?' }}{{ result.supportLevel === result.autoSupportLevel ? ' (pelo seu nível)' : ' (escolhido)' }} ·
+        {{ result.supportsTested }} suportes testados (o tier mais alto de cada um) ·
         modo {{ result.mode === 'rapido' ? 'rápido' : `completo (combinações entre os ${result.pool} melhores)` }}, {{ result.slots }} suporte(s) · {{ result.seconds.toFixed(0) }} s
       </p>
       <h3>Pode usar agora</h3>
@@ -86,7 +99,7 @@ async function cancel(): Promise<void> {
           <template v-for="(r, i) in result.usable" :key="r.name">
             <tr>
               <td>{{ i + 1 }}º</td>
-              <td>{{ r.name }} <span class="muted">nv {{ r.level ?? '?' }}</span></td>
+              <td>{{ r.name }} <span class="muted">gema nv {{ r.level ?? '?' }}</span></td>
               <td>{{ r.supports.join(' + ') || 'nenhum ajuda' }}</td>
               <td class="n">{{ num(r.baseDps) }}</td>
               <td class="n"><b>{{ num(r.dps) }}</b></td>

@@ -551,22 +551,47 @@ end
 -- ===== Ranking de gemas pelo nível do personagem (fase 10 adiantada) =====
 -- Cenário declarado: cada gema no maior nível que o personagem pode usar (levelRequirement do PoB <= nível dele),
 -- qualidade 0. O app não sabe quais gemas a pessoa tem: mostra o possível, não o inventário.
+-- Nível da gema que o personagem pode usar. No jogo, a gema de tier T é lapidada de uma gema bruta de nível >= T
+-- (a tela de lapidação mostra os tiers I, III, V...), então o menor nível possível é o tier. Devolve o maior nível
+-- entre o tier e o máximo cujo requisito de nível de personagem cabe; senão nil e o nível de personagem que libera.
+local function gemMinLevel(gd)
+	if gd.grantedEffect and gd.grantedEffect.support then return 1 end
+	return math.max(1, gd.Tier or 1)
+end
 local function gemUseLevel(gd, charLevel)
 	local ge = gd.grantedEffect
 	if not ge or not ge.levels then return nil end
+	local minL = gemMinLevel(gd)
 	local maxL = gd.naturalMaxLevel or #ge.levels
 	if not ge.levels[maxL] then maxL = #ge.levels end
-	for l = maxL, 1, -1 do
+	for l = maxL, minL, -1 do
 		local lv = ge.levels[l]
 		if lv and (lv.levelRequirement or 0) <= charLevel then return l, lv.levelRequirement or 0 end
 	end
-	return nil, ge.levels[1] and ge.levels[1].levelRequirement or nil
+	return nil, ge.levels[minL] and ge.levels[minL].levelRequirement or nil
 end
 
-local function gemInfo(id, gd, charLevel, attrs)
+-- Maior nível de gema de skill que o personagem usa (tabela de requisito de uma gema comum de 20 níveis).
+local function maxSkillGemLevel(charLevel)
+	local best = 1
+	for _, gd in pairs(data.gems) do
+		local ge = gd.grantedEffect
+		if gd.Tier == 1 and ge and not ge.support and ge.levels and #ge.levels >= 20 then
+			for l = 1, #ge.levels do
+				if (ge.levels[l].levelRequirement or 0) <= charLevel and l > best then best = l end
+			end
+			return best
+		end
+	end
+	return best
+end
+
+local function gemInfo(id, gd, charLevel, attrs, supportLevel)
 	local isSup = gd.grantedEffect and gd.grantedEffect.support and true or false
 	local lvl, reqLevel = gemUseLevel(gd, charLevel)
-	local useLvl = lvl or 1
+	local useLvl = lvl or gemMinLevel(gd)
+	local needSupport = nil
+	if isSup and (gd.Tier or 0) > supportLevel then lvl = nil; reqLevel = nil; needSupport = gd.Tier end
 	local reqLv = gd.grantedEffect.levels[useLvl] and gd.grantedEffect.levels[useLvl].levelRequirement or 0
 	local req = {
 		str = calcLib.getGemStatRequirement(reqLv, gd.reqStr or 0, isSup),
@@ -578,22 +603,25 @@ local function gemInfo(id, gd, charLevel, attrs)
 	if req.dex > (attrs.Dex or 0) then missing.dex = req.dex - (attrs.Dex or 0) end
 	if req.int > (attrs.Int or 0) then missing.int = req.int - (attrs.Int or 0) end
 	return {
-		id = id, name = gd.name, support = isSup, level = lvl, needLevel = (not lvl) and reqLevel or nil,
+		id = id, name = gd.name, support = isSup, level = lvl, needLevel = (not lvl) and reqLevel or nil, needSupportGem = needSupport,
 		req = req, missing = next(missing) and missing or nil, usable = lvl ~= nil and next(missing) == nil,
 		tags = gd.tagString, tier = gd.Tier,
 	}
 end
 
-function commands.gem_catalog()
+function commands.gem_catalog(p)
 	requireBuild()
+	local charLevel = build.characterLevel or 1
+	local autoSup = math.min(5, maxSkillGemLevel(charLevel))
+	local supportLevel = (p and tonumber(p.supportLevel)) or autoSup
 	local env = runCalc()
 	local o = env.player.output
 	local attrs = { Str = o.Str, Dex = o.Dex, Int = o.Int }
-	local res = { level = build.characterLevel, attrs = attrs, actives = {}, supports = {}, maxSupports = 0, spiritFree = o.SpiritUnreserved, manaFree = o.ManaUnreserved }
+	local res = { level = build.characterLevel, skillGemLevel = maxSkillGemLevel(charLevel), supportLevel = supportLevel, autoSupportLevel = autoSup, attrs = attrs, actives = {}, supports = {}, maxSupports = 0, spiritFree = o.SpiritUnreserved, manaFree = o.ManaUnreserved }
 	for id, gd in pairs(data.gems) do
 		local ge = gd.grantedEffect
 		if ge and not ge.hidden and gd.name and gd.tags and (gd.tags.support or gd.tags.grants_active_skill) then
-			local info = gemInfo(id, gd, build.characterLevel or 1, attrs)
+			local info = gemInfo(id, gd, charLevel, attrs, supportLevel)
 			if info.support then res.supports[#res.supports + 1] = info else res.actives[#res.actives + 1] = info end
 		end
 	end
@@ -614,7 +642,7 @@ local function evalGems(activeId, supportIds)
 	local function gem(id)
 		local gd = data.gems[id]
 		assert(gd, "gema desconhecida: " .. tostring(id))
-		local lvl = gemUseLevel(gd, charLevel) or 1
+		local lvl = gemUseLevel(gd, charLevel) or gemMinLevel(gd)
 		return { nameSpec = gd.name, gemId = id, skillId = gd.grantedEffectId, level = lvl, quality = 0, enabled = true, enableGlobal1 = true, enableGlobal2 = true, count = 1 }
 	end
 	local g = { enabled = true, label = "", gemList = { gem(activeId) }, mainActiveSkill = 1, mainActiveSkillCalcs = 1 }

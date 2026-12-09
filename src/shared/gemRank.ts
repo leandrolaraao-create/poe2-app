@@ -31,6 +31,11 @@ export interface GemRankResult {
   mode: GemRankMode
   slots: number
   level?: number
+  /** maior nível de gema de skill que o personagem usa */
+  skillGemLevel?: number
+  /** nível de gema de suporte bruta considerado */
+  supportLevel?: number
+  autoSupportLevel?: number
   usable: GemRankRow[]
   future: GemRankRow[]
   /** gemas de suporte testadas (as que o personagem pode usar, um tier de cada família) */
