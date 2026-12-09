@@ -1,3 +1,5 @@
+import { conditionView, type ConditionRow } from '@shared/conditions'
+import { COND_ESTADOS, COND_TEXT } from '../build/condData'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { EngineProcess } from '../engine/EngineProcess'
@@ -19,6 +21,8 @@ export interface EvaluationOutcome {
   /** propriedades em que o PoB e o jogo discordam (tradução errada ou mecânica não suportada) */
   mismatches: PropMismatch[]
   warnings: string[]
+  /** mods do item que dependem de um estado (congelado, inflamado...): ativo ou parado na build */
+  conditions?: ConditionRow[]
   /** nome do item como veio do jogo */
   itemName?: string
 }
@@ -90,7 +94,15 @@ export class ItemEvaluator {
         const others = await this.otherEffects(parsed, result)
         for (const s of evaluation.slots) s.others = others.get(s.slot) ?? []
       } catch { /* sem a lista de outros efeitos: o resto da avaliação vale */ }
+      let conditions: ConditionRow[] | undefined
+      try {
+        const k = await this.engine.request('conditions_keys', { data: COND_TEXT, raw })
+        const ptOf = new Map(parsed.lines.filter((l) => l.en).map((l) => [l.en!, l.pt]))
+        const items = Array.isArray(k.item) ? k.item : []
+        if (items.length) conditions = conditionView({ linhas: items, caixasSemFonte: [] }, [], false, (l) => ptOf.get(l) ?? this.dict.toPt(l), COND_ESTADOS).rows
+      } catch { /* sem o grafo de condições: o resto da avaliação vale */ }
       return {
+        conditions,
         ok: true, evaluation, skippedLines: skipped, pobUnsupported: result.item.unsupportedLines,
         mismatches: crossCheck(parsed.shown, props), warnings: parsed.warnings, itemName: parsed.name ?? parsed.basePt
       }

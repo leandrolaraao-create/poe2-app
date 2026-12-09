@@ -17,6 +17,12 @@ function fmt(d: Delta, suffix = ''): string {
 }
 /** linha que não muda fica escondida (DPS sempre aparece; "sem dado" também, para não sumir em silêncio) */
 const changed = (d: Delta) => d.before === undefined || d.after === undefined || Math.abs(d.diff ?? 0) > 1e-6
+const COND_TXT: Record<string, string> = {
+  ativo: 'já contado pelo PoB', inativo: 'parado, nada na sua build aplica esse estado',
+  'pode-ligar': 'a build aplica, mas o número acima não conta (caixa do PoB desligada)',
+  'fonte-sem-caixa': 'a build aplica, mas o PoB não tem caixa para isso', 'sem-dado': 'o PoB não calcula (sem dado)'
+}
+const COND_CLS: Record<string, string> = { ativo: 'ok', inativo: 'parado', 'pode-ligar': 'liga', 'fonte-sem-caixa': '', 'sem-dado': 'sd' }
 const PROP_PT: Record<string, string> = {
   armour: 'armadura', energyShield: 'escudo de energia', spirit: 'espírito', physMin: 'dano físico mín.', physMax: 'dano físico máx.',
   attackRate: 'ataques por segundo', critChance: 'chance de crítico'
@@ -45,6 +51,15 @@ const PROP_PT: Record<string, string> = {
         <p v-if="s.usability.canUse === false" class="aviso">🔒 Ainda não pode usar: {{ useNote(s.usability) }} (os números acima são "se pudesse usar")</p>
       </div>
     </template>
+    <div v-if="record.conditions?.length" class="cond">
+      <strong>Mods que dependem de um estado</strong>
+      <ul>
+        <li v-for="(c, i) in record.conditions" :key="i" :class="COND_CLS[c.status]">
+          {{ c.texto }} · <span class="est">{{ c.estadoPt }}</span>: {{ COND_TXT[c.status] }}
+          <span v-if="c.status === 'pode-ligar' && c.caixas.length" class="muted"> (caixa "{{ c.caixas[0]!.rotulo }}")</span>
+        </li>
+      </ul>
+    </div>
     <div v-if="record.mismatches.length" class="erro">
       O PoB e o jogo discordam neste item (tradução de base/mod errada ou mecânica que o PoB não conhece):
       <ul><li v-for="m in record.mismatches" :key="m.prop">{{ PROP_PT[m.prop] ?? m.prop }}: jogo {{ m.game }}, PoB {{ m.pob ?? 'sem dado' }}</li></ul>
@@ -60,6 +75,13 @@ const PROP_PT: Record<string, string> = {
 </template>
 
 <style>
+.cond { margin: 0.4rem 0; font-size: 13px; }
+.cond ul { margin: 0.2rem 0; padding-left: 1.1rem; }
+.cond .parado { color: var(--perda); }
+.cond .ok { color: var(--ganho); }
+.cond .liga { color: var(--ouro-claro); }
+.cond .sd { color: var(--sem-dado); }
+.cond .est { font-weight: 600; }
 .card { border: 1px solid #333; border-radius: 6px; padding: 0.6rem 0.9rem; margin: 0.6rem 0; }
 .card h3 { margin: 0 0 0.3rem; font-size: 1rem; }
 .slot { border-left: 3px solid #666; padding-left: 0.6rem; margin: 0.4rem 0; }

@@ -28,3 +28,24 @@ describe('conditionView', () => {
     expect(v.semFonte).toEqual([])
   })
 })
+
+import { bestUptime, stateUptime } from '../src/shared/conditions'
+describe('tempo ativo', () => {
+  it('100% de chance: tempo ativo = acertos × duração até o teto', () => {
+    expect(stateUptime(1, 0.5, 1)).toBeCloseTo(0.5)
+    expect(stateUptime(1, 2, 1)).toBe(1)
+  })
+  it('chance baixa: 1 − (1 − p)^k · (1 − f·p)', () => {
+    expect(stateUptime(0.1, 2.5, 1)).toBeCloseTo(1 - 0.9 ** 2 * (1 - 0.5 * 0.1))
+    expect(stateUptime(0.5, 0, 4)).toBe(0)
+  })
+  it('acúmulo (congelar) fica sem dado; escolhe a habilidade com maior tempo ativo', () => {
+    expect(bestUptime([{ pob: 'FreezeBuildupAvg', valor: 0.4, usosPorSeg: 1, origem: { tipo: 'habilidade', nome: 'X' } }], 'congelado').tempoAtivo).toBeUndefined()
+    const b = bestUptime([
+      { pob: 'ShockChanceOnHit', valor: 2, usosPorSeg: 3, duracao: 4, origem: { tipo: 'habilidade', nome: 'A' } },
+      { pob: 'ShockChanceOnHit', valor: 50, usosPorSeg: 1, duracao: 4, origem: { tipo: 'habilidade', nome: 'B' } }
+    ], 'eletrificado')
+    expect(b.tempoAtivo).toBeCloseTo(1 - 0.5 ** 4)
+    expect(b.nota).toMatch(/^B \(en\) sozinha/)
+  })
+})

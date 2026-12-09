@@ -119,6 +119,13 @@ async function chooseSkill(ev: Event): Promise<void> {
 const nodeDist = ref(1)
 const nodeBusy = ref(false)
 const nodeRows = ref<NodeGainRow[]>()
+const showParados = ref(false)
+const nodeList = computed(() => (nodeRows.value ?? []).filter((r) => showParados.value || !r.parado))
+const nParados = computed(() => (nodeRows.value ?? []).filter((r) => r.parado).length)
+const COND_NODE: Record<string, string> = {
+  inativo: 'parado: nada na sua build aplica', 'pode-ligar': 'o ganho não conta (caixa do PoB desligada):',
+  'fonte-sem-caixa': 'o PoB não tem caixa para', 'sem-dado': 'o PoB não calcula a parte com', ativo: 'já conta'
+}
 // build, skill principal ou penalidade mudaram: a lista antiga não vale mais
 watch(build, () => (nodeRows.value = undefined))
 const signed = (v: number, digits = 0): string => (v > 0 ? '+' : '') + v.toLocaleString('pt-BR', { maximumFractionDigits: digits, minimumFractionDigits: digits })
@@ -254,6 +261,8 @@ onMounted(async () => {
         Os efeitos e os nomes dos nós notáveis vêm em português pela lista oficial do trade do jogo; efeito sem par fica
         em inglês, marcado "(en)". Os nós pequenos não têm nome em português em nenhuma fonte que o app usa, então
         aparecem pelo efeito.
+        Linhas que dependem de um estado ganham a marca 🔗 (aba Condições). Um nó com todo o efeito parado, porque nada
+        na sua build aplica o estado, não é sugerido: vai para o fim e fica escondido.
       </p>
       <label>Até
         <select v-model.number="nodeDist"><option :value="1">1 ponto (vizinhos)</option><option :value="2">2 pontos</option><option :value="3">3 pontos</option></select>
@@ -261,10 +270,12 @@ onMounted(async () => {
       </label>
       <table v-if="nodeRows" class="nodes">
         <tr><th>#</th><th>Nó</th><th>Pontos</th><th>Dano por segundo</th><th>Dano por ponto</th><th>Vida</th><th>Escudo de energia</th></tr>
-        <tr v-for="(r, i) in nodeRows.slice(0, 30)" :key="i">
+        <tr v-for="(r, i) in nodeList.slice(0, 30)" :key="i" :class="{ parado: r.parado }">
           <td>{{ i + 1 }}º</td>
-          <td v-if="r.namePt"><strong>{{ r.namePt }}</strong><span v-if="r.count > 1" class="muted"> ×{{ r.count }}</span><div class="muted">{{ r.stats.join(' · ') }}</div></td>
-          <td v-else><strong class="ef">{{ r.stats.join(' · ') || 'nó sem efeito listado' }}</strong><span v-if="r.count > 1" class="muted"> ×{{ r.count }}</span></td>
+          <td v-if="r.namePt"><strong>{{ r.namePt }}</strong><span v-if="r.count > 1" class="muted"> ×{{ r.count }}</span><div class="muted">{{ r.stats.join(' · ') }}</div>
+            <div v-for="(c, j) in r.cond ?? []" :key="j" class="ncond" :class="c.status">🔗 {{ COND_NODE[c.status] }} {{ c.estadoPt }}</div></td>
+          <td v-else><strong class="ef">{{ r.stats.join(' · ') || 'nó sem efeito listado' }}</strong><span v-if="r.count > 1" class="muted"> ×{{ r.count }}</span>
+            <div v-for="(c, j) in r.cond ?? []" :key="j" class="ncond" :class="c.status">🔗 {{ COND_NODE[c.status] }} {{ c.estadoPt }}</div></td>
           <td>{{ r.dist }}</td>
           <td>{{ r.dps === undefined ? 'sem dado' : gameNum(r.dps, true) + (r.dpsPct !== undefined ? ' (' + signed(r.dpsPct, 1) + '%)' : '') }}</td>
           <td>{{ r.dpsPerPoint === undefined ? 'sem dado' : gameNum(r.dpsPerPoint, true) }}</td>
@@ -272,7 +283,8 @@ onMounted(async () => {
           <td>{{ r.es === undefined ? 'sem dado' : gameNum(r.es, true) }}</td>
         </tr>
       </table>
-      <p v-if="nodeRows && nodeRows.length > 30" class="muted">Mostrando os 30 primeiros de {{ nodeRows.length }}.</p>
+      <p v-if="nodeList.length > 30" class="muted">Mostrando os 30 primeiros de {{ nodeList.length }}.</p>
+      <label v-if="nParados"><input v-model="showParados" type="checkbox" /> mostrar também {{ nParados }} nó(s) com todo o efeito parado (nada na sua build aplica o estado; ficam no fim)</label>
     </section>
       </div>
       <div v-show="tab === 'condicoes'" class="pane">
@@ -431,6 +443,11 @@ h3 { font-size: 14px; margin: 14px 0 6px; }
 .frame { background: linear-gradient(180deg, rgba(32, 27, 23, 0.97) 0, var(--pedra-1) 64px); border: 1px solid var(--bronze); border-top: 2px solid var(--ouro); border-radius: var(--raio-borda); }
 .conteudo { flex: 1; min-width: 0; padding: 10px 16px 16px; }
 .side { width: 270px; flex: none; padding: 10px 12px; position: sticky; top: 12px; }
+.ncond { font-size: 12px; color: var(--cinza); }
+.ncond.inativo { color: var(--perda); }
+.ncond.pode-ligar { color: var(--ouro-claro); }
+.ncond.ativo { color: var(--ganho); }
+tr.parado td { opacity: 0.6; }
 .condside { margin: 8px 0; font-size: 13px; }
 .condside a { color: var(--pergaminho); text-decoration: none; }
 .condside .perda { color: var(--perda); }

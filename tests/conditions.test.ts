@@ -68,4 +68,25 @@ describe.skipIf(!hasTestEngine())('grafo de condições (motor real)', () => {
     const vars = lista(ap.ligadas).map((l) => l.var).sort()
     expect(vars).toEqual(['conditionEnemyBlinded', 'conditionEnemyFrozen', 'conditionEnemyShocked'])
   })
+
+  it('build A: ganho de cada caixa (100% do tempo), duração do PoB nos aplicadores e condições de nós não pegos', async () => {
+    await engine.request('load_xml', { xml: fixture('build-a.xml') })
+    const g = await engine.request('conditions_gain', { dataPath })
+    const ganhos = lista(g.ganhos)
+    const shock = ganhos.find((x) => x.var === 'conditionEnemyShocked')!
+    expect(shock.after!).toBeGreaterThan(shock.before!)
+    const apl = lista(g.linhas).find((l) => l.estado === 'shock')!.aplicadores!.find((a) => a.pob === 'ShockChanceOnHit')!
+    expect(apl.duracao).toBeGreaterThan(0)
+    expect(apl.usosPorSeg).toBeGreaterThan(0)
+    // medir não muda a build
+    const s = await engine.request('summary', {})
+    expect(s.stats.CombinedDPS).toBeCloseTo(shock.before!, 6)
+    const ng = await engine.request('node_gains', { maxDist: 3 })
+    const k = await engine.request('conditions_keys', { dataPath, nodes: ng.nodes.map((n) => n.id) })
+    expect(lista(k.nodes).length).toBeGreaterThan(0)
+    // item novo: linha condicional classificada contra a build (inflamado tem fonte nesta build? só confere que vem classificada)
+    const raw = 'Rarity: Rare\nTeste\nIron Ring\n--------\n30% increased Damage with Hits against Ignited Enemies'
+    const ki = await engine.request('conditions_keys', { dataPath, raw })
+    expect(lista(ki.item).map((l) => l.estado)).toEqual(['ignite'])
+  })
 })

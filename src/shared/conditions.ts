@@ -1,4 +1,4 @@
-import type { ConditionApplier, ConditionBoxOn, ConditionsReport, ConditionSource, ConditionStatus } from './engine'
+import type { ConditionApplier, ConditionBoxOn, ConditionGain, ConditionsReport, ConditionSource, ConditionStatus } from './engine'
 import { gemPt } from './gemNames'
 import { nodePt } from './nodeNames'
 import { SLOT_PT } from './sealFormat'
@@ -28,12 +28,29 @@ export interface ConditionBoxView {
   por?: string[]
 }
 
+/** Ganho de uma caixa: o PoB supõe o estado 100% do tempo; ao lado, o ganho com o tempo ativo estimado. */
+export interface ConditionGainView {
+  var: string
+  rotulo: string
+  estadoPt: string
+  /** dano por segundo a mais com a caixa ligada (PoB, 100% do tempo) */
+  ganhoPob?: number
+  pctPob?: number
+  /** fração do tempo com o estado (0 a 1); ausente = sem dado */
+  tempoAtivo?: number
+  /** como o tempo ativo foi calculado, ou por que ficou sem dado */
+  nota: string
+  ganhoAjustado?: number
+}
+
 export interface ConditionView {
   rows: ConditionRow[]
   /** caixas ligadas na Configuração do PoB sem nada na build que aplique o estado */
   semFonte: ConditionBoxView[]
   /** caixas que o app ligou (opção "ligar sozinho") */
   ligadas: ConditionBoxView[]
+  /** ganho de cada caixa que a build pode ligar, com o tempo ativo */
+  ganhos: ConditionGainView[]
   auto: boolean
   counts: Record<ConditionStatus, number>
 }
@@ -64,12 +81,51 @@ function applierLabel(a: ConditionApplier, toPt: ToPt, estado: string): string {
 
 const uniq = (xs: string[]) => [...new Set(xs)]
 
+/**
+ * Fração do tempo em que o alvo tem o estado, com acertos em ritmo fixo: h acertos por segundo, chance p por acerto,
+ * duração D. No instante t, valem os acertos dos últimos D segundos: k = ⌊h·D⌋ deles, mais um com probabilidade f = h·D − k.
+ * Sem nenhum sucesso: (1 − p)^k · (1 − f·p). Premissas (escolha do app): um alvo, só essa habilidade, todo uso acerta.
+ */
+export function stateUptime(p: number, hitsPerSec: number, duration: number): number {
+  const q = Math.min(1, Math.max(0, p))
+  const n = hitsPerSec * duration
+  if (!(n > 0)) return 0
+  const k = Math.floor(n)
+  const f = n - k
+  return 1 - Math.pow(1 - q, k) * (1 - f * q)
+}
+
+const dec1 = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 })
+
+/** Melhor tempo ativo entre as habilidades que aplicam o estado (cada uma usada sozinha). */
+export function bestUptime(aplicadores: ConditionApplier[] | undefined, estadoPt: string): { tempoAtivo?: number; nota: string } {
+  let best: { u: number; nota: string } | undefined
+  let acumulo = false
+  for (const a of aplicadores ?? []) {
+    if (!a.pob) continue
+    if (!/ChanceOnHit$/.test(a.pob)) { acumulo = true; continue }
+    if (!a.duracao || !a.usosPorSeg || a.valor === undefined) continue
+    const u = stateUptime(a.valor / 100, a.usosPorSeg, a.duracao)
+    if (!best || u > best.u) {
+      best = {
+        u,
+        nota: `${gemPt(a.origem.nome) ?? a.origem.nome ?? '?'} sozinha: ${dec1.format(a.valor)}% de chance por acerto, ` +
+          `${dec1.format(a.usosPorSeg)} acertos/s, ${estadoPt} dura ${dec1.format(a.duracao)} s (números do PoB)`
+      }
+    }
+  }
+  if (best) return { tempoAtivo: best.u, nota: best.nota }
+  if (acumulo) return { nota: `sem dado: ${estadoPt} vem de acúmulo, e o PoB não dá duração por acerto` }
+  return { nota: `sem dado: nenhuma habilidade com chance por acerto e duração no PoB (quem aplica vem de um texto do jogo)` }
+}
+
 export function conditionView(
   report: ConditionsReport,
   ligadas: ConditionBoxOn[],
   auto: boolean,
   toPt: ToPt,
-  estadosPt: Record<string, { en: string; pt?: string }>
+  estadosPt: Record<string, { en: string; pt?: string }>,
+  gains: ConditionGain[] = []
 ): ConditionView {
   const estadoPt = (e: string, pt?: string) => pt ?? estadosPt[e]?.pt ?? `${estadosPt[e]?.en ?? e} (en)`
   const counts: Record<ConditionStatus, number> = { ativo: 0, 'pode-ligar': 0, 'fonte-sem-caixa': 0, inativo: 0, 'sem-dado': 0 }
@@ -96,6 +152,18 @@ export function conditionView(
       linha: toPt(c.linha) ?? `${c.linha} (en)`,
       por: uniq((c.aplicadores ?? []).map((a) => applierLabel(a, toPt, estadoPt(c.estado))))
     })),
+    ganhos: gains.map((g): ConditionGainView => {
+      const ep = estadoPt(g.estado)
+      const linha = arr(report.linhas).find((l) => l.estado === g.estado && l.aplicadores?.length)
+      const { tempoAtivo, nota } = bestUptime(linha?.aplicadores, ep)
+      const ganhoPob = g.after !== undefined && g.before !== undefined ? g.after - g.before : undefined
+      return {
+        var: g.var, rotulo: g.rotulo, estadoPt: ep, ganhoPob,
+        pctPob: ganhoPob !== undefined && g.before ? (ganhoPob / Math.abs(g.before)) * 100 : undefined,
+        tempoAtivo, nota,
+        ganhoAjustado: ganhoPob !== undefined && tempoAtivo !== undefined ? ganhoPob * tempoAtivo : undefined
+      }
+    }),
     auto,
     counts
   }
