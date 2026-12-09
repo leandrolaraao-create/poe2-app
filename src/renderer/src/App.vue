@@ -1,13 +1,25 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import type { EngineStatus, ImportResult } from '@shared/ipc'
+import type { AppSettings, EngineStatus, EvaluationRecord, ImportResult } from '@shared/ipc'
+import type { SkillList } from '@shared/engine'
 import { formatSource, formatStat } from './format'
+import EvaluationCard from './EvaluationCard.vue'
 
 const status = ref<EngineStatus>({ state: 'parado' })
 const code = ref('')
 const busy = ref(false)
 const error = ref('')
 const build = ref<ImportResult>()
+const skills = ref<SkillList>()
+const evaluations = ref<EvaluationRecord[]>([])
+const settings = ref<AppSettings>()
+const savedMsg = ref('')
+const itemText = ref('')
+
+async function evaluatePasted(): Promise<void> {
+  await window.app.evaluateText(itemText.value)
+  itemText.value = ''
+}
 
 async function refreshStatus(): Promise<void> {
   status.value = await window.app.getEngineStatus()
@@ -19,49 +31,119 @@ async function importCode(): Promise<void> {
   error.value = ''
   const r = await window.app.importPobCode(code.value)
   busy.value = false
-  if (r.ok) build.value = r.value
-  else error.value = r.error
+  if (!r.ok) { error.value = r.error; return }
+  build.value = r.value
+  code.value = ''
+  const s = await window.app.getSkills()
+  skills.value = s.ok ? s.value : undefined
 }
 
-onMounted(refreshStatus)
+async function chooseSkill(ev: Event): Promise<void> {
+  const [g, a] = (ev.target as HTMLSelectElement).value.split('.').map(Number)
+  const r = await window.app.setMainSkill(g!, a!)
+  if (r.ok && build.value) build.value = { ...build.value, summary: r.value }
+  else if (!r.ok) error.value = r.error
+}
+
+async function saveSettings(): Promise<void> {
+  if (!settings.value) return
+  settings.value = await window.app.setSettings(settings.value)
+  savedMsg.value = 'salvo'
+  setTimeout(() => (savedMsg.value = ''), 1500)
+}
+
+onMounted(async () => {
+  void refreshStatus()
+  settings.value = await window.app.getSettings()
+  window.app.onEvaluation((r) => {
+    evaluations.value = [r, ...evaluations.value].slice(0, 30)
+  })
+})
 </script>
 
 <template>
   <main>
-    <h1>PoE2 App</h1>
-    <p class="muted">
-      Motor de cálculo: {{ status.state }}<span v-if="status.pobVersion"> · Path of Building {{ status.pobVersion }}</span>
-      <span v-if="status.message"> · {{ status.message }}</span>
-    </p>
+    <header>
+      <h1>PoE2 App</h1>
+      <span class="muted">
+        Motor: {{ status.state }}<span v-if="status.pobVersion"> · Path of Building {{ status.pobVersion }}</span>
+        <span v-if="status.message"> · {{ status.message }}</span>
+      </span>
+    </header>
 
     <section>
-      <h2>Importar build</h2>
-      <p class="muted">Cole o código de exportação do Path of Building (PoE2).</p>
-      <textarea v-model="code" rows="4" placeholder="eNrtfWl..."></textarea>
-      <button :disabled="busy || !code.trim() || status.state !== 'pronto'" @click="importCode">Importar</button>
+      <h2>{{ build ? 'Reimportar build' : 'Importar build' }}</h2>
+      <p class="muted">
+        Cole o código de exportação do Path of Building (PoE2).
+        <span v-if="build">Trocou equipamento no jogo? Exporte de novo e cole aqui.</span>
+        O login pela conta da GGG fica desligado enquanto a GGG não aceitar cadastro de apps novos.
+      </p>
+      <textarea v-model="code" rows="3" placeholder="eNrtfWl..."></textarea>
+      <button :disabled="busy || !code.trim() || status.state !== 'pronto'" @click="importCode">{{ busy ? 'Calculando…' : 'Importar' }}</button>
       <p v-if="error" class="erro">{{ error }}</p>
     </section>
 
     <section v-if="build">
       <h2>{{ build.summary.className }} {{ build.summary.ascendancy }} · nível {{ build.summary.level ?? 'sem dado' }}</h2>
-      <p class="muted">Origem: {{ formatSource(build.source) }}</p>
-      <p>Skill principal: {{ build.summary.mainSkill?.name ?? 'sem dado' }}</p>
-      <ul>
-        <li>DPS: {{ formatStat(build.summary.stats, 'CombinedDPS') }}</li>
-        <li>Vida: {{ formatStat(build.summary.stats, 'Life') }}</li>
-        <li>ES: {{ formatStat(build.summary.stats, 'EnergyShield') }}</li>
-        <li>Fogo: {{ formatStat(build.summary.stats, 'FireResist') }}%</li>
-        <li>Frio: {{ formatStat(build.summary.stats, 'ColdResist') }}%</li>
-        <li>Raio: {{ formatStat(build.summary.stats, 'LightningResist') }}%</li>
-        <li>Caos: {{ formatStat(build.summary.stats, 'ChaosResist') }}%</li>
-      </ul>
+      <p class="muted">Origem: {{ formatSource(build.source) }} · Path of Building {{ status.pobVersion ?? 'sem dado' }}</p>
+      <label>
+        Skill principal (o DPS do selo é desta skill):
+        <select @change="chooseSkill">
+          <template v-for="g in skills?.groups ?? []" :key="g.index">
+            <option
+              v-for="a in g.actives"
+              :key="g.index + '.' + a.index"
+              :value="g.index + '.' + a.index"
+              :selected="build.summary.mainSkill?.name === a.name && skills?.mainGroup === g.index"
+            >
+              {{ a.name ?? '?' }} — DPS {{ a.CombinedDPS !== undefined ? Math.round(a.CombinedDPS).toLocaleString('pt-BR') : 'sem dado' }}
+              {{ a.disableReason ? '(desligada: ' + a.disableReason + ')' : '' }}
+            </option>
+          </template>
+        </select>
+      </label>
+      <p v-if="build.summary.mainSkill?.disableReason" class="erro">A skill principal está desligada no PoB: {{ build.summary.mainSkill.disableReason }}</p>
+      <table class="stats">
+        <tr><th>DPS</th><td>{{ formatStat(build.summary.stats, 'CombinedDPS') }}</td></tr>
+        <tr><th>Vida</th><td>{{ formatStat(build.summary.stats, 'Life') }}</td></tr>
+        <tr><th>ES</th><td>{{ formatStat(build.summary.stats, 'EnergyShield') }}</td></tr>
+        <tr><th>Fogo / Frio / Raio / Caos</th><td>
+          {{ formatStat(build.summary.stats, 'FireResist') }}% / {{ formatStat(build.summary.stats, 'ColdResist') }}% /
+          {{ formatStat(build.summary.stats, 'LightningResist') }}% / {{ formatStat(build.summary.stats, 'ChaosResist') }}%
+        </td></tr>
+      </table>
+      <p class="muted">Confira estes números com o painel de personagem do jogo.</p>
+    </section>
+
+    <section>
+      <h2>Itens avaliados</h2>
+      <p class="muted">Com o jogo aberto, passe o mouse num item e aperte Ctrl+C (ou Ctrl+Alt+C). Ou cole aqui o texto de um item:</p>
+      <textarea v-model="itemText" rows="3" placeholder="Classe do Item: ..."></textarea>
+      <button :disabled="!itemText.trim() || !build" @click="evaluatePasted">Avaliar texto</button>
+      <EvaluationCard v-for="r in evaluations" :key="r.at" :record="r" />
+    </section>
+
+    <section v-if="settings">
+      <h2>Configurações</h2>
+      <p class="muted">O app só escuta estas teclas; quem copia o item é o próprio jogo.</p>
+      <label><input v-model="settings.copyKeys.ctrlC" type="checkbox" /> Avaliar com Ctrl+C</label>
+      <label><input v-model="settings.copyKeys.ctrlAltC" type="checkbox" /> Avaliar com Ctrl+Alt+C (modo avançado)</label>
+      <label>Tempo do selo na tela (segundos): <input v-model.number="settings.sealSeconds" type="number" min="1" max="10" /></label>
+      <label>Título da janela do jogo: <input v-model="settings.gameWindowTitle" type="text" /></label>
+      <button @click="saveSettings">Salvar</button> <span class="muted">{{ savedMsg }}</span>
+      <p class="muted">O título da janela vale a partir da próxima vez que o app abrir.</p>
     </section>
   </main>
 </template>
 
 <style>
-body { font-family: system-ui, sans-serif; background: #15151a; color: #e6e6e6; margin: 2rem; }
-textarea { width: 100%; background: #22222a; color: inherit; border: 1px solid #444; }
+body { font-family: system-ui, sans-serif; background: #15151a; color: #e6e6e6; margin: 1.5rem; }
+header { display: flex; gap: 1rem; align-items: baseline; }
+section { margin-top: 1.5rem; }
+textarea, input[type='text'], input[type='number'], select { background: #22222a; color: inherit; border: 1px solid #444; }
+textarea { width: 100%; }
+label { display: block; margin: 0.3rem 0; }
 .muted { color: #9a9aa5; }
 .erro { color: #ff7b7b; }
+.stats th { text-align: left; padding-right: 1rem; font-weight: 400; color: #9a9aa5; }
 </style>

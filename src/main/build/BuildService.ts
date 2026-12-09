@@ -1,4 +1,4 @@
-import type { BuildSummary } from '@shared/engine'
+import type { BuildSummary, SkillList } from '@shared/engine'
 import type { BuildSource } from '@shared/ipc'
 import type { EngineProcess } from '../engine/EngineProcess'
 import { decodePobCode } from './pobCode'
@@ -22,6 +22,14 @@ export class BuildService {
     const summary = await this.engine.request('load_character_json', { json })
     this.source = { kind: 'api-ggg', characterName, importedAt: new Date().toISOString() }
     return { summary, source: this.source }
+  }
+
+  skills(): Promise<SkillList> {
+    return this.engine.request('skills')
+  }
+
+  setMainSkill(group: number, active: number): Promise<BuildSummary> {
+    return this.engine.request('set_main_skill', { group, active })
   }
 
   get currentSource(): BuildSource | undefined {

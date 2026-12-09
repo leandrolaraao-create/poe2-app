@@ -1,6 +1,6 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
-import type { EngineStatus, ImportResult, Result } from '@shared/ipc'
+import type { AppSettings, EngineStatus, EvaluationRecord, ImportResult, Result } from '@shared/ipc'
 import { sealContent } from '@shared/sealFormat'
 import { EngineProcess } from './engine/EngineProcess'
 import { resolveEnginePaths } from './engine/paths'
@@ -8,7 +8,9 @@ import { BuildService } from './build/BuildService'
 import { ItemEvaluator } from './item/ItemEvaluator'
 import { Overlay } from './overlay/Overlay'
 import { attachToGame } from './overlay/attach'
-import { startGameInput } from './input/GameInput'
+import { combosFor, startGameInput } from './input/GameInput'
+import { Settings } from './settings/Settings'
+import type { KeyGate } from './input/KeyGate'
 
 let engineStatus: EngineStatus = { state: 'parado' }
 let engine: EngineProcess | undefined
@@ -16,7 +18,10 @@ let builds: BuildService | undefined
 let evaluator: ItemEvaluator | undefined
 let buildLoaded = false
 const overlay = new Overlay()
-const SEAL_TTL_MS = 2000 // plano: o selo some sozinho em cerca de 2 segundos
+let settings: Settings
+let mainWindow: BrowserWindow | undefined
+let keyGate: KeyGate | undefined
+const sealTtl = () => settings.get().sealSeconds * 1000 // plano: o selo some sozinho em cerca de 2 segundos
 
 function dataDir(): string {
   return app.isPackaged ? join(process.resourcesPath, 'data', 'trade2') : join(app.getAppPath(), 'data', 'trade2')
@@ -60,28 +65,36 @@ async function startEngine(): Promise<void> {
   }
 }
 
-async function onItemText(text: string): Promise<void> {
+async function onItemText(text: string): Promise<EvaluationRecord | undefined> {
   if (!evaluator) return
   if (!buildLoaded) {
-    overlay.showSeal({ verdict: 'erro', lines: ['importe a sua build primeiro'], ttlMs: SEAL_TTL_MS })
-    return
+    overlay.showSeal({ verdict: 'erro', lines: ['importe a sua build primeiro'], ttlMs: sealTtl() })
+    return { at: new Date().toISOString(), ok: false, error: 'importe a sua build primeiro', skippedLines: [], pobUnsupported: [], mismatches: [] }
   }
   const out = await evaluator.evaluateText(text)
-  if (!out.ok || !out.evaluation) {
-    overlay.showSeal({ verdict: 'erro', lines: [out.error ?? 'não deu para avaliar'], ttlMs: SEAL_TTL_MS })
-    return
+  const record: EvaluationRecord = {
+    at: new Date().toISOString(), itemName: out.itemName, ok: out.ok, error: out.error, evaluation: out.evaluation,
+    skippedLines: out.skippedLines.map((l) => l.pt), pobUnsupported: out.pobUnsupported, mismatches: out.mismatches
   }
-  const c = sealContent(out.evaluation, out.skippedLines.length)
-  overlay.showSeal({ verdict: c.verdict, title: c.title, lines: c.lines, ttlMs: SEAL_TTL_MS })
+  mainWindow?.webContents.send('evaluation', record)
+  if (!out.ok || !out.evaluation) {
+    overlay.showSeal({ verdict: 'erro', lines: [out.error ?? 'não deu para avaliar'], ttlMs: sealTtl() })
+    return record
+  }
+  const c = sealContent(out.evaluation, out.skippedLines.length + out.pobUnsupported.length)
+  if (out.mismatches.length > 0) c.lines.push('⚠ o PoB e o jogo discordam neste item: veja o painel')
+  overlay.showSeal({ verdict: c.verdict, title: c.title, lines: c.lines, ttlMs: sealTtl() })
+  return record
 }
 
 async function startOverlay(): Promise<void> {
   const win = overlay.create(process.env['ELECTRON_RENDERER_URL'], join(__dirname, '../renderer'))
   try {
     let gate: { reset(): void } | undefined
-    const game = await attachToGame(win, (b) => overlay.setGameBounds(b), () => gate?.reset())
-    const input = await startGameInput({ gameHasFocus: () => game.hasFocus(), onItemText: (t) => void onItemText(t) })
+    const game = await attachToGame(win, (b) => overlay.setGameBounds(b), () => gate?.reset(), settings.get().gameWindowTitle)
+    const input = await startGameInput({ gameHasFocus: () => game.hasFocus(), onItemText: (t) => void onItemText(t) }, combosFor(settings.get().copyKeys))
     gate = input.gate
+    keyGate = input.gate
     app.on('before-quit', () => input.stop())
   } catch (err) {
     // Sem as libs nativas (ex.: ambiente de teste sem tela): o app segue sem overlay.
@@ -90,7 +103,28 @@ async function startOverlay(): Promise<void> {
 }
 
 app.whenReady().then(() => {
+  settings = new Settings(join(app.getPath('userData'), 'config.json'))
   ipcMain.handle('engine:status', () => engineStatus)
+  ipcMain.handle('settings:get', () => settings.get())
+  ipcMain.handle('settings:set', (_e, s: AppSettings) => {
+    const saved = settings.set(s)
+    keyGate?.setCombos(combosFor(saved.copyKeys))
+    return saved
+  })
+  // Avaliar um texto de item colado no painel (mesmo caminho da tecla, sem o jogo).
+  ipcMain.handle('item:evaluateText', async (_e, text: unknown) => {
+    if (typeof text !== 'string' || !text.trim()) return
+    await onItemText(text.trim())
+  })
+  ipcMain.handle('build:skills', async () => {
+    if (!builds || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try { return { ok: true, value: await builds.skills() } } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  ipcMain.handle('build:setMainSkill', async (_e, group: unknown, active: unknown) => {
+    if (!builds || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    if (typeof group !== 'number' || typeof active !== 'number') return { ok: false, error: 'skill inválida' }
+    try { return { ok: true, value: await builds.setMainSkill(group, active) } } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
   ipcMain.handle('build:importPobCode', async (_e, code: unknown): Promise<Result<ImportResult>> => {
     if (!builds) return { ok: false, error: engineStatus.message ?? 'motor não está pronto' }
     if (typeof code !== 'string') return { ok: false, error: 'código inválido' }
@@ -102,11 +136,11 @@ app.whenReady().then(() => {
       return { ok: false, error: (err as Error).message }
     }
   })
-  createMainWindow()
+  mainWindow = createMainWindow()
   void startEngine()
   void startOverlay()
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createMainWindow()
+    if (BrowserWindow.getAllWindows().length === 0) mainWindow = createMainWindow()
   })
 })
 

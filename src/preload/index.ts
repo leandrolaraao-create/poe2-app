@@ -1,9 +1,17 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { AppApi } from '../shared/ipc'
+import type { AppApi, EvaluationRecord } from '../shared/ipc'
 
 const api: AppApi = {
   getEngineStatus: () => ipcRenderer.invoke('engine:status'),
-  importPobCode: (code) => ipcRenderer.invoke('build:importPobCode', code)
+  importPobCode: (code) => ipcRenderer.invoke('build:importPobCode', code),
+  getSkills: () => ipcRenderer.invoke('build:skills'),
+  setMainSkill: (group, active) => ipcRenderer.invoke('build:setMainSkill', group, active),
+  evaluateText: (text) => ipcRenderer.invoke('item:evaluateText', text),
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  setSettings: (s) => ipcRenderer.invoke('settings:set', s),
+  onEvaluation: (cb) => {
+    ipcRenderer.on('evaluation', (_e, r: EvaluationRecord) => cb(r))
+  }
 }
 
 contextBridge.exposeInMainWorld('app', api)

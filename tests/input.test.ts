@@ -45,3 +45,18 @@ describe('leitura da área de transferência', () => {
     expect(await captureItem({ readText: () => t }, t, { sleep: noSleep, timeoutMs: 40 })).toBe(t)
   })
 })
+
+import { sanitize, DEFAULT_SETTINGS } from '../src/main/settings/Settings'
+import { combosFor } from '../src/main/input/GameInput'
+
+describe('configurações', () => {
+  it('valores fora do limite voltam para a faixa', () => {
+    expect(sanitize({ ...DEFAULT_SETTINGS, sealSeconds: 99 }).sealSeconds).toBe(10)
+    expect(sanitize({ ...DEFAULT_SETTINGS, sealSeconds: Number.NaN }).sealSeconds).toBe(2)
+    expect(sanitize({ ...DEFAULT_SETTINGS, gameWindowTitle: '  ' }).gameWindowTitle).toBe('Path of Exile 2')
+  })
+  it('teclas de copiar escolhidas viram os atalhos escutados', () => {
+    expect(combosFor({ ctrlC: false, ctrlAltC: true })).toEqual([{ keycode: 46, ctrl: true, alt: true, shift: false }])
+    expect(combosFor({ ctrlC: false, ctrlAltC: false })).toEqual([])
+  })
+})
