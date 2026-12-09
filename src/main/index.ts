@@ -1,28 +1,86 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, screen, shell, globalShortcut } from 'electron'
+import { readFile } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { initLog, log } from './log'
+import { APP_EXE, ENGINE_EXE, isStale, killIfNamed, readAlive, writeAlive } from './instance'
+import { hotKeyLabel } from '@shared/hotkeys'
 import { join } from 'node:path'
-import type { AppSettings, EngineStatus, EvaluationRecord, ImportResult, Result } from '@shared/ipc'
+import type { BuildSummary } from '@shared/engine'
+import type { AppSettings, CopyKeyTrace, Diagnostics, EngineStatus, EvaluationRecord, ImportResult, Result, SealPayload } from '@shared/ipc'
+import { electronMemory, processMemoryMB, processPrivateMB } from './engine/diagnostics'
+import type { GameWindowState } from './overlay/attach'
 import { sealContent } from '@shared/sealFormat'
+import { nodeGainRows } from '@shared/nodeGains'
+import { conditionView } from '@shared/conditions'
+import type { ConditionBoxOn } from '@shared/engine'
+import condicoesData from '@shared/data/condicoes.json'
+import { supportView } from '@shared/supportRanking'
+import { electronAccelerator } from '@shared/hotkeys'
+import { rankGems } from './build/GemRanker'
+import type { GemRankMode } from '@shared/gemRank'
 import { EngineProcess } from './engine/EngineProcess'
 import { resolveEnginePaths } from './engine/paths'
 import { EngineUpdater } from './engine/EngineUpdater'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, unlinkSync } from 'node:fs'
 import { BuildService } from './build/BuildService'
 import { ItemEvaluator } from './item/ItemEvaluator'
 import { Overlay } from './overlay/Overlay'
 import { attachToGame } from './overlay/attach'
 import { combosFor, startGameInput } from './input/GameInput'
-import { Settings } from './settings/Settings'
+import { ChildHook } from './input/ChildHook'
+import { looksLikeItem } from './input/ItemCapture'
+import { gameElevation } from './instance'
+import { panelCombos } from './input/panelKey'
+import { Settings, sanitizeRect } from './settings/Settings'
 import type { KeyGate } from './input/KeyGate'
 
 let engineStatus: EngineStatus = { state: 'parado' }
 let engine: EngineProcess | undefined
+/** caminhos do motor em uso (o ranking de gemas liga um segundo motor igual) */
+let enginePaths: ReturnType<typeof resolveEnginePaths>
 let builds: BuildService | undefined
 let evaluator: ItemEvaluator | undefined
 let buildLoaded = false
 const overlay = new Overlay()
+/** tecla de limpar: os números somem; a lista junto só se a pessoa escolheu assim */
+function clearKeyPressed(): void {
+  if (settings.get().clearAlsoList) overlay.clearSession()
+  else overlay.clearMarkers()
+}
+/** números de rank: ficam até a tecla de limpar, ou somem sozinhos depois do tempo escolhido */
+function applyMarkerMode(): void {
+  const s = settings.get()
+  overlay.setRankOrder(s.rankOrder, s.rankOrderBySlot)
+  overlay.setMarkerTimeout(s.markersStay ? undefined : s.markerSeconds * 1000)
+}
 let settings: Settings
 let mainWindow: BrowserWindow | undefined
 let keyGate: KeyGate | undefined
+let panelGate: KeyGate | undefined
+let clearGate: KeyGate | undefined
+let editGate: KeyGate | undefined
+let refreshGate: KeyGate | undefined
+/** chamado quando o jogo ganha o foco (vigia da escuta do teclado) */
+let onGameFocus: (() => void) | undefined
+let onGameAttach: (() => void) | undefined
+/** reconfere os atalhos registrados no Windows (depois de salvar as Configurações) */
+let syncShortcuts: (() => void) | undefined
+/** O mesmo atalho pode chegar pela escuta e pelo Windows na mesma tecla: só a primeira vale (400 ms). */
+const lastFire = new Map<string, number>()
+function fireHotkey(name: string, fn: () => void): void {
+  const now = Date.now()
+  if (now - (lastFire.get(name) ?? 0) < 400) return
+  lastFire.set(name, now)
+  fn()
+}
+let overlayError: string | undefined
+/** problema da escuta do teclado, explicado para a pessoa (Diagnóstico) */
+let hookProblem: string | undefined
+let keysSeen: (() => { total: number; withGameFocus: number }) | undefined
+let lastCopyKey: (() => CopyKeyTrace | undefined) | undefined
+let gameState: GameWindowState | undefined
+let engineBootMs: number | undefined
+let lastEvaluationMs: number | undefined
 const sealTtl = () => settings.get().sealSeconds * 1000 // plano: o selo some sozinho em cerca de 2 segundos
 
 function dataDir(): string {
@@ -53,6 +111,7 @@ async function startEngine(): Promise<void> {
   const paths = resolveEnginePaths(app.getAppPath(), app.isPackaged ? process.resourcesPath : undefined)
   if (!paths) {
     engineStatus = { state: 'erro', message: 'motor não encontrado (rode npm run engine:setup)' }
+    log('ERRO motor não encontrado')
     return
   }
   engineStatus = { state: 'iniciando' }
@@ -67,12 +126,16 @@ async function startEngine(): Promise<void> {
       userAgent: `poe2-app/${app.getVersion()}`
     })
   }
-  engine = new EngineProcess(updater ? updater.currentPaths() : paths)
+  enginePaths = updater ? updater.currentPaths() : paths
+  engine = new EngineProcess(enginePaths)
   builds = new BuildService(engine)
   evaluator = new ItemEvaluator(engine, dataDir())
   try {
+    const t0 = Date.now()
     const ready = await engine.start()
+    engineBootMs = Date.now() - t0
     engineStatus = { state: 'pronto', pobVersion: ready.pobVersion }
+    log(`motor pronto em ${engineBootMs} ms (PoB ${ready.pobVersion})`)
     if (updater) {
       void updater.checkAndUpdate().then((r) => {
         engineStatus.update =
@@ -83,53 +146,423 @@ async function startEngine(): Promise<void> {
     }
   } catch (err) {
     engineStatus = { state: 'erro', message: (err as Error).message }
+    log(`ERRO motor: ${(err as Error).message}`)
   }
 }
 
-async function onItemText(text: string): Promise<EvaluationRecord | undefined> {
+// Último selo mostrado. Se a tecla vem sem texto novo na área de transferência, o app não sabe se é o
+// mesmo item de novo ou a tecla fora de um item: repete o selo avisando, sem criar outra avaliação.
+type SealContent = Omit<SealPayload, 'x' | 'y'>
+let lastSeal: { text: string; seal: SealContent } | undefined
+const SAME_TEXT_LINE = 'mesmo texto da cópia anterior'
+
+function showAndRemember(text: string, seal: SealContent): void {
+  lastSeal = { text, seal }
+  overlay.showSeal(seal)
+}
+
+// A mesma cópia pode chegar por dois caminhos (tecla vista pela escuta e área de transferência): vale a primeira.
+let lastCopy = { text: '', at: 0 }
+function onGameCopy(text: string, fresh: boolean, cursor: { x: number; y: number }): void {
+  if (fresh && lastCopy.text === text && Date.now() - lastCopy.at < 2000) return
+  lastCopy = { text, at: Date.now() }
+  if (!fresh && lastSeal && lastSeal.text === text) {
+    overlay.showSeal({ ...lastSeal.seal, lines: [...lastSeal.seal.lines, SAME_TEXT_LINE], ttlMs: sealTtl() })
+    return
+  }
+  void onItemText(text, cursor)
+}
+
+/** cursor só vem da tecla no jogo; texto colado na janela do app não ganha número no overlay */
+async function onItemText(text: string, cursor?: { x: number; y: number }): Promise<EvaluationRecord | undefined> {
   if (!evaluator) return
   if (!buildLoaded) {
     overlay.showSeal({ verdict: 'erro', lines: ['importe a sua build primeiro'], ttlMs: sealTtl() })
     return { at: new Date().toISOString(), ok: false, error: 'importe a sua build primeiro', skippedLines: [], pobUnsupported: [], mismatches: [] }
   }
+  const t0 = Date.now()
   const out = await evaluator.evaluateText(text)
+  lastEvaluationMs = Date.now() - t0
   const record: EvaluationRecord = {
-    at: new Date().toISOString(), itemName: out.itemName, ok: out.ok, error: out.error, evaluation: out.evaluation,
+    at: new Date().toISOString(), ms: lastEvaluationMs, itemName: out.itemName, ok: out.ok, error: out.error, evaluation: out.evaluation,
     skippedLines: out.skippedLines.map((l) => l.pt), pobUnsupported: out.pobUnsupported, mismatches: out.mismatches
   }
   mainWindow?.webContents.send('evaluation', record)
+  log(out.ok ? `item avaliado em ${lastEvaluationMs} ms` : `item não avaliado: ${out.error ?? 'sem motivo'}`)
   if (!out.ok || !out.evaluation) {
-    overlay.showSeal({ verdict: 'erro', lines: [out.error ?? 'não deu para avaliar'], ttlMs: sealTtl() })
+    showAndRemember(text, { verdict: 'erro', lines: [out.error ?? 'não deu para avaliar'], ttlMs: sealTtl() })
+    overlay.addPanelError({ at: record.at, name: out.itemName ?? 'item', error: out.error ?? 'não deu para avaliar' })
     return record
   }
   const c = sealContent(out.evaluation, out.skippedLines.length + out.pobUnsupported.length)
   if (out.mismatches.length > 0) c.lines.push('⚠ o PoB e o jogo discordam neste item: veja o painel')
-  overlay.showSeal({ verdict: c.verdict, title: c.title, lines: c.lines, ttlMs: sealTtl() })
+  showAndRemember(text, { verdict: c.verdict, title: c.title, lines: c.lines, ttlMs: sealTtl() })
+  // Janela de análise no overlay: ranking por slot da sessão.
+  overlay.addRanked({ key: text, name: out.itemName ?? out.evaluation.item.name ?? 'item', at: record.at, slots: out.evaluation.slots }, cursor)
   return record
+}
+
+/** Skills da build para a janela de análise (modo interativo); marcada = a principal agora. */
+async function refreshOverlaySkills(): Promise<void> {
+  if (!builds || !buildLoaded) return overlay.setSkills([])
+  try {
+    const list = await builds.skills()
+    const tracked = new Set(settings.get().trackedSkills)
+    const all = list.groups.flatMap((g) => g.actives
+      .filter((a) => a.name)
+      .map((a) => ({ group: g.index, active: a.index, name: a.name!, selected: list.mainGroup === g.index && g.mainActive === a.index, tracked: tracked.has(a.name!) })))
+    overlay.setSkills(all)
+    // a principal já vem no cálculo normal; as outras marcadas ganham a sua linha de DPS
+    if (evaluator) evaluator.track = all.filter((s) => s.tracked && !s.selected).map((s) => ({ group: s.group, active: s.active }))
+  } catch (err) { log(`ERRO lista de skills: ${(err as Error).message}`) }
+}
+
+/** Skill ou config mudou: avalia de novo os itens da sessão com o texto que já foi copiado (nada é suposto). */
+let recalcChain: Promise<void> = Promise.resolve()
+function recalcRanked(): Promise<void> {
+  recalcChain = recalcChain.then(async () => {
+    const keys = overlay.rankedKeys()
+    lastSeal = undefined
+    if (!evaluator || keys.length === 0) return
+    overlay.setBusy(`recalculando ${keys.length} ${keys.length === 1 ? 'item' : 'itens'}…`)
+    const t0 = Date.now()
+    for (const key of keys) {
+      try {
+        const out = await evaluator.evaluateText(key)
+        overlay.replaceSlots(key, out.ok && out.evaluation ? out.evaluation.slots : undefined)
+      } catch { overlay.replaceSlots(key, undefined) }
+    }
+    log(`ranking recalculado: ${keys.length} itens em ${Date.now() - t0} ms`)
+    overlay.setBusy(undefined)
+  })
+  return recalcChain
+}
+
+/** Marca/desmarca uma skill para acompanhar; recalcula os itens da sessão para trazer a linha dela. */
+async function trackSkill(name: string, on: boolean): Promise<string[]> {
+  const cur = settings.get()
+  const list = on ? [...cur.trackedSkills.filter((n) => n !== name), name] : cur.trackedSkills.filter((n) => n !== name)
+  const saved = settings.set({ ...cur, trackedSkills: list })
+  log(`skills acompanhadas: ${saved.trackedSkills.join(', ') || 'nenhuma'}`)
+  await refreshOverlaySkills()
+  await recalcRanked()
+  return saved.trackedSkills
+}
+
+async function changeMainSkill(group: number, active: number): Promise<BuildSummary> {
+  if (!builds) throw new Error('motor não está pronto')
+  const value = await builds.setMainSkill(group, active)
+  log(`skill principal trocada: ${value.mainSkill?.name ?? '?'}`)
+  // O DPS do ranking é da skill principal: recalcula os itens da sessão com a skill nova.
+  await refreshOverlaySkills()
+  await recalcRanked()
+  mainWindow?.webContents.send('build:summary', value)
+  return value
+}
+
+/** Grafo de condições: o texto do JSON vai ao motor (ele guarda em memória). */
+const COND_TEXT = JSON.stringify(condicoesData)
+const COND_ESTADOS = (condicoesData as unknown as { estados: Record<string, { en: string; pt?: string }> }).estados
+/** caixas que o app ligou nesta build (para mostrar e desfazer) */
+let condOn: ConditionBoxOn[] = []
+const listOf = <T>(x: T[] | Record<string, never>): T[] => (Array.isArray(x) ? x : [])
+
+/** Com a opção ligada, liga as caixas dos casos em que a build aplica o estado e o PoB calcula. Build recém-carregada: nada ligado antes. */
+async function applyConditions(fresh: boolean): Promise<BuildSummary | undefined> {
+  if (fresh) condOn = []
+  if (!engine || !settings.get().conditionsAuto) return undefined
+  const r = await engine.request('conditions_apply', { data: COND_TEXT })
+  condOn = [...condOn, ...listOf(r.ligadas)]
+  if (condOn.length) log(`condições: ${condOn.length} caixa(s) ligada(s) pelo app`)
+  return r.summary
+}
+
+async function conditionsNow() {
+  const report = await engine!.request('conditions', { data: COND_TEXT })
+  const toPt = (l: string) => evaluator?.dict.toPt(l)
+  return conditionView(report, condOn, settings.get().conditionsAuto, toPt, COND_ESTADOS)
+}
+
+/** Depois de qualquer importação: penalidade escolhida, janela de análise zerada, skills no overlay. */
+async function afterImport(r: ImportResult): Promise<ImportResult> {
+  buildLoaded = true
+  // A penalidade escolhida no app vale para toda build importada.
+  const pen = settings.get().resistPenalty
+  if (pen !== null && builds) r = { ...r, summary: await builds.setResistPenalty(pen) }
+  const cs = await applyConditions(true)
+  if (cs) r = { ...r, summary: cs }
+  overlay.clearPanel()
+  lastSeal = undefined
+  await refreshOverlaySkills()
+  return r
+}
+
+/** Relê o arquivo da build salvo pelo PoB. Mantém os itens da janela de análise e recalcula com o personagem novo. */
+let refreshing = false
+async function loadPobFile(file: string, keepRanking: boolean): Promise<ImportResult> {
+  if (!builds) throw new Error(engineStatus.message ?? 'motor não está pronto')
+  let xml: string
+  try { xml = await readFile(file, 'utf8') } catch { throw new Error('não achei o arquivo da build (foi movido ou apagado?); escolha de novo') }
+  if (!/<PathOfBuilding/.test(xml)) throw new Error('esse arquivo não é uma build do Path of Building')
+  const r = await builds.importPobFile(xml, file)
+  log(`build importada (arquivo do PoB${keepRanking ? ', atualização' : ''})`)
+  if (!keepRanking) return afterImport(r)
+  buildLoaded = true
+  const pen = settings.get().resistPenalty
+  let out = pen !== null ? { ...r, summary: await builds.setResistPenalty(pen) } : r
+  const cs = await applyConditions(true)
+  if (cs) out = { ...out, summary: cs }
+  await refreshOverlaySkills()
+  await recalcRanked()
+  return out
+}
+
+async function refreshPobFile(): Promise<Result<ImportResult>> {
+  const file = settings.get().pobBuildFile
+  if (!file) return { ok: false, error: 'escolha primeiro o arquivo da build salvo pelo PoB' }
+  if (refreshing) return { ok: false, error: 'já estou atualizando' }
+  refreshing = true
+  try {
+    const r = await loadPobFile(file, buildLoaded)
+    mainWindow?.webContents.send('build:refreshed', r)
+    return { ok: true, value: r }
+  } catch (err) {
+    log(`ERRO atualizar personagem: ${(err as Error).message}`)
+    return { ok: false, error: (err as Error).message }
+  } finally { refreshing = false }
+}
+
+/** Tecla de atualizar no jogo: relê o arquivo e mostra um selo com o resultado (só desenha; não mexe no jogo). */
+async function refreshFromKey(): Promise<void> {
+  const r = await refreshPobFile()
+  const s = r.ok ? r.value.summary : undefined
+  overlay.showSeal(r.ok
+    ? { verdict: 'igual', title: 'Personagem atualizado', lines: [`${s?.className ?? ''} ${s?.ascendancy ?? ''} · nível ${s?.level ?? 'sem dado'}`.trim(), `DPS ${s?.stats.CombinedDPS !== undefined ? Math.round(s.stats.CombinedDPS).toLocaleString('pt-BR') : 'sem dado'} · vida ${s?.stats.Life ?? 'sem dado'}`], ttlMs: sealTtl() }
+    : { verdict: 'erro', lines: [r.error], ttlMs: sealTtl() })
+}
+
+/**
+ * Ctrl+C sem depender da escuta do teclado: com o jogo em foco, quando a área de transferência passa a ter o texto
+ * de um item, avalia. É o mesmo texto que o jogo copia quando a PESSOA aperta Ctrl+C; o app não simula tecla nenhuma.
+ * Limite: copiar o MESMO item de novo não muda a área de transferência; isso só a escuta vê.
+ */
+function watchClipboard(hasFocus: () => boolean): void {
+  let last: string | undefined
+  void Promise.resolve(clipboard.readText()).then((t) => { last = t })
+  let reading = false
+  setInterval(async () => {
+    if (reading) return
+    reading = true
+    const t = await Promise.resolve(clipboard.readText()).finally(() => { reading = false })
+    if (last === undefined || t === last) { last = t; return }
+    last = t
+    if (!hasFocus() || !looksLikeItem(t)) return
+    if (lastCopy.text === t && Date.now() - lastCopy.at < 2000) return
+    log('item copiado visto pela área de transferência')
+    onGameCopy(t, true, screen.getCursorScreenPoint())
+  }, 150).unref()
 }
 
 async function startOverlay(): Promise<void> {
   const win = overlay.create(process.env['ELECTRON_RENDERER_URL'], join(__dirname, '../renderer'))
+  overlay.setPanelRect(settings.get().panelRect)
   try {
-    let gate: { reset(): void } | undefined
-    const game = await attachToGame(win, (b) => overlay.setGameBounds(b), () => gate?.reset(), settings.get().gameWindowTitle)
-    const input = await startGameInput({ gameHasFocus: () => game.hasFocus(), onItemText: (t) => void onItemText(t) }, combosFor(settings.get().copyKeys))
-    gate = input.gate
+    let gates: { reset(): void }[] = []
+    const game = await attachToGame(win, (b) => overlay.setGameBounds(b), () => gates.forEach((g) => g.reset()), settings.get().gameWindowTitle, () => onGameFocus?.(), () => onGameAttach?.())
+    const s = settings.get()
+    watchClipboard(() => game.hasFocus())
+    const input = await startGameInput(
+      { gameHasFocus: () => game.hasFocus(), onItemText: onGameCopy, log, hook: new ChildHook(log) },
+      combosFor(s.copyKeys),
+      [
+        { name: 'janela de análise', combos: panelCombos(s.panelKey), onPress: () => fireHotkey('janela de análise', () => overlay.togglePanel()) },
+        { name: 'limpar números', combos: panelCombos(s.clearKey), onPress: () => fireHotkey('limpar números', () => clearKeyPressed()) },
+        { name: 'modo de ajuste', combos: panelCombos(s.editKey), onPress: () => fireHotkey('modo de ajuste', () => overlay.toggleEdit()) },
+        { name: 'atualizar personagem', combos: panelCombos(s.refreshKey), onPress: () => fireHotkey('atualizar personagem', () => void refreshFromKey()) }
+      ]
+    )
+    gates = [input.gate, ...input.hotkeyGates]
     keyGate = input.gate
+    lastCopyKey = input.lastCopyKey
+    keysSeen = input.keysSeen
+    ;[panelGate, clearGate, editGate, refreshGate] = input.hotkeyGates
+    gameState = game
     app.on('before-quit', () => input.stop())
+    // Vigia da escuta. A escuta roda num processo separado; religar = processo novo.
+    // Escuta morta com certeza: o cursor se mexe (o app vê a posição dele sem escuta) e a escuta não recebe nada.
+    // Também religa depois de 30 s sem nenhum evento. Se religar não resolve, espera cada vez mais (até 2 min)
+    // e confere uma vez se o jogo está rodando como administrador (aí o Windows não deixa a escuta ver as teclas).
+    let lastRestart = 0
+    let backoff = 0
+    let elevationChecked = false
+    const HOOK_IDLE_MS = 30_000
+    setInterval(() => {
+      const idle = input.idleMs()
+      if (idle < 3000) { backoff = 0; return }
+      if (!game.hasFocus() || overlay.isInteractive()) return
+      const mouseMovedNoEvents = overlay.msSinceCursorMoved() < 2000 && idle > 4000
+      if (!mouseMovedNoEvents && idle < HOOK_IDLE_MS) return
+      const wait = Math.min(10_000 * 2 ** backoff, 120_000)
+      if (Date.now() - lastRestart < wait) return
+      lastRestart = Date.now()
+      backoff++
+      input.restart(`${mouseMovedNoEvents ? 'o mouse se mexe e a escuta não recebe nada' : `${Math.round(idle / 1000)} s sem nenhum evento`} com o jogo em foco${backoff > 1 ? `, tentativa ${backoff}` : ''}`)
+      if (backoff >= 2 && !elevationChecked) {
+        elevationChecked = true
+        void gameElevation().then((e) => {
+          hookProblem = e === 'elevado'
+            ? 'o jogo está rodando como administrador: o Windows não deixa o app ver as teclas. Feche o jogo e abra de novo normalmente (sem "Executar como administrador"), ou abra o app como administrador.'
+            : 'a escuta do teclado parou e não voltou ao religar; os atalhos do app passam a ir pelo Windows (plano B).'
+          log(`escuta morta; jogo como administrador: ${e}`)
+          overlay.showSeal({ verdict: 'erro', title: 'Teclas do app sem resposta', lines: [hookProblem, 'Ctrl+C continua funcionando (pela área de transferência).'], ttlMs: 12_000 })
+        })
+      }
+    }, 2000).unref()
+    // Registro de saúde da escuta, a cada minuto em que o jogo esteve em foco (só a contagem; nenhuma tecla é guardada).
+    let focusedThisMinute = false
+    setInterval(() => { if (game.hasFocus()) focusedThisMinute = true }, 5000).unref()
+    setInterval(() => {
+      const n = input.takeEventCount()
+      if (focusedThisMinute) log(`escuta do teclado: ${n} eventos no último minuto${n === 0 ? ' (NENHUM com o jogo em foco: escuta morta?)' : ''}`)
+      focusedThisMinute = false
+    }, 60_000).unref()
+    // Assim que o jogo aparece: confere se ele roda como administrador (aí o Windows esconde as teclas do app).
+    const elevationMsg = 'o jogo está rodando como administrador: o Windows não deixa o app ver as teclas. Feche o jogo e abra de novo normalmente (sem "Executar como administrador"), ou abra o app como administrador.'
+    onGameAttach = () => {
+      void gameElevation().then((e) => {
+        log(`jogo como administrador: ${e ?? 'não deu para saber'}`)
+        if (e === 'elevado') {
+          elevationChecked = true
+          hookProblem = elevationMsg
+          overlay.showSeal({ verdict: 'erro', title: 'Teclas do app sem resposta', lines: [elevationMsg, 'Ctrl+C continua funcionando (pela área de transferência).'], ttlMs: 15_000 })
+        }
+      })
+    }
+    // Atalhos do app também pelo Windows (RegisterHotKey), sempre que o jogo está em foco. Não dependem da escuta
+    // do teclado, que no PC do Leandro para de receber teclas com o jogo em foco mesmo sem o jogo como administrador
+    // (log da 0.1.37). A tecla do atalho não chega ao jogo enquanto ele está em foco (é do app); ao sair do jogo, solta.
+    // Se a escuta também vê a tecla, fireHotkey deixa valer só uma vez.
+    const hotkeyActions: [() => import('@shared/hotkeys').HotKey | null, string, () => void][] = [
+      [() => settings.get().panelKey, 'janela de análise', () => overlay.togglePanel()],
+      [() => settings.get().clearKey, 'limpar números', () => clearKeyPressed()],
+      [() => settings.get().editKey, 'modo de ajuste', () => overlay.toggleEdit()],
+      [() => settings.get().refreshKey, 'atualizar personagem', () => void refreshFromKey()]
+    ]
+    /** o que está registrado agora (atalho -> nome); comparar com o desejado evita registro velho sobrando */
+    let registered = new Map<string, string>()
+    let lastLogged = ''
+    syncShortcuts = () => {
+      const want = new Map<string, [string, () => void]>()
+      if (game.hasFocus()) {
+        for (const [k, name, fn] of hotkeyActions) { const a = electronAccelerator(k()); if (a) want.set(a, [name, fn]) }
+      }
+      for (const [a, name] of registered) {
+        if (want.get(a)?.[0] !== name) { globalShortcut.unregister(a); registered.delete(a) }
+      }
+      for (const [a, [name, fn]] of want) {
+        if (registered.has(a)) continue
+        try {
+          if (globalShortcut.register(a, () => fireHotkey(name, () => { log(`atalho (Windows): ${name}`); fn() }))) registered.set(a, name)
+          else log(`atalho ${a} (${name}): o Windows não deixou registrar (outro programa usa essa tecla?)`)
+        } catch { log(`atalho ${a} (${name}): tecla que o Windows não aceita`) }
+      }
+      const now = [...registered].map(([a, n]) => `${n} ${a}`).join(', ')
+      if (now !== lastLogged) { log(now ? `atalhos pelo Windows: ${now}` : 'atalhos pelo Windows soltos (jogo sem foco)'); lastLogged = now }
+    }
+    registered = new Map()
+    setInterval(() => syncShortcuts?.(), 500).unref()
+    app.on('will-quit', () => globalShortcut.unregisterAll())
+    onGameFocus = () => {
+      if (input.idleMs() < HOOK_IDLE_MS || Date.now() - lastRestart < 5000) return
+      lastRestart = Date.now()
+      input.restart('jogo voltou ao foco')
+    }
   } catch (err) {
     // Sem as libs nativas (ex.: ambiente de teste sem tela): o app segue sem overlay.
-    console.error('overlay indisponível:', (err as Error).message)
+    overlayError = (err as Error).message
+    log(`ERRO overlay/teclado não ligou: ${overlayError}`)
   }
 }
 
-app.whenReady().then(() => {
+// Uma cópia do app por vez: abrir de novo só traz a janela que já está aberta para a frente.
+const firstInstance = app.requestSingleInstanceLock()
+const aliveFile = join(app.getPath('userData'), 'alive.json')
+if (!firstInstance) {
+  // Outra cópia segura a trava. Se ela está viva, ela traz a janela para a frente e esta sai.
+  // Se travou (sinal de vida velho), esta encerra a antiga e abre de novo, sem precisar reiniciar o PC.
+  void app.whenReady().then(async () => {
+    initLog(join(app.getPath('userData'), 'logs', 'app.log'))
+    const old = readAlive(aliveFile)
+    if (old && isStale(old)) {
+      log(`cópia antiga sem sinal de vida há ${Math.round((Date.now() - old.at) / 1000)} s: encerrando e abrindo de novo`)
+      await killIfNamed(old.enginePid, ENGINE_EXE, log)
+      if (await killIfNamed(old.pid, APP_EXE, log)) {
+        app.relaunch()
+        return app.exit(0)
+      }
+    }
+    app.quit()
+  })
+}
+app.on('second-instance', () => {
+  log('tentaram abrir outra cópia: trazendo a janela existente')
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+})
+process.on('uncaughtException', (err) => log(`ERRO inesperado: ${err.stack ?? err.message}`))
+process.on('unhandledRejection', (err) => log(`ERRO inesperado (promessa): ${(err as Error)?.stack ?? String(err)}`))
+
+if (firstInstance) app.whenReady().then(() => {
+  initLog(join(app.getPath('userData'), 'logs', 'app.log'))
+  // Sobras de uma cópia que caiu (motor luajit órfão): encerra antes de começar.
+  const prev = readAlive(aliveFile)
+  if (prev) { void killIfNamed(prev.enginePid, ENGINE_EXE, log); void killIfNamed(prev.pid, APP_EXE, log) }
+  const beat = () => writeAlive(aliveFile, { pid: process.pid, enginePid: engine?.pid, at: Date.now() })
+  beat()
+  setInterval(beat, 2000).unref()
+  log(`app iniciou: versão ${app.getVersion()} (${typeof __APP_COMMIT__ === 'string' ? __APP_COMMIT__ : 'dev'}), ${process.platform} ${process.arch}`)
+  // Se o jogo rodar como administrador e o app não, o Windows não deixa a escuta ver as teclas do jogo.
+  if (process.platform === 'win32') execFile('net', ['session'], { windowsHide: true }, (err) => log(`app ${err ? 'sem' : 'com'} permissão de administrador`))
   settings = new Settings(join(app.getPath('userData'), 'config.json'))
-  ipcMain.handle('engine:status', () => engineStatus)
+  applyMarkerMode()
+  ipcMain.handle('app:openLogs', () => shell.openPath(join(app.getPath('userData'), 'logs')))
+  ipcMain.handle('engine:status', () => ({ ...engineStatus, appVersion: app.getVersion(), appCommit: typeof __APP_COMMIT__ === 'string' ? __APP_COMMIT__ : undefined }))
   ipcMain.handle('settings:get', () => settings.get())
+  ipcMain.handle('diagnostics', async (): Promise<Diagnostics> => {
+    const mem = electronMemory(app.getAppMetrics())
+    return {
+    platform: `${process.platform} ${process.arch}`,
+    engineBootMs,
+    engineRamMB: await processMemoryMB(engine?.pid),
+    enginePrivateMB: await processPrivateMB(engine?.pid),
+    electronRamMB: mem.workingSetMB,
+    electronPrivateMB: mem.privateMB,
+    electronByType: mem.byType,
+    lastEvaluationMs,
+    gameAttached: gameState?.attached() ?? false,
+    gameFullscreen: gameState?.fullscreen(),
+    keyboardHook: keyGate !== undefined,
+    lastCopyKey: lastCopyKey?.(),
+    overlayError,
+    hookProblem,
+    keysSeen: keysSeen?.()
+    }
+  })
   ipcMain.handle('settings:set', (_e, s: AppSettings) => {
-    const saved = settings.set(s)
+    // posição/tamanho da janela de análise só muda pelo modo de ajuste no jogo
+    // posição da janela e arquivo do PoB só mudam pelos próprios caminhos (a tela pode ter uma cópia velha)
+    const cur = settings.get()
+    const saved = settings.set({ ...s, panelRect: cur.panelRect, pobBuildFile: cur.pobBuildFile, trackedSkills: cur.trackedSkills })
+    applyMarkerMode()
+    syncShortcuts?.()
     keyGate?.setCombos(combosFor(saved.copyKeys))
+    panelGate?.setCombos(panelCombos(saved.panelKey))
+    clearGate?.setCombos(panelCombos(saved.clearKey))
+    editGate?.setCombos(panelCombos(saved.editKey))
+    refreshGate?.setCombos(panelCombos(saved.refreshKey))
+    log(`configurações salvas: copiar ${[saved.copyKeys.ctrlC && 'Ctrl+C', saved.copyKeys.ctrlAltC && 'Ctrl+Alt+C'].filter(Boolean).join(', ') || 'desligado'}; janela ${hotKeyLabel(saved.panelKey)}; limpar ${hotKeyLabel(saved.clearKey)}; ajuste ${hotKeyLabel(saved.editKey)}; atualizar ${hotKeyLabel(saved.refreshKey)}`)
     return saved
   })
   // Avaliar um texto de item colado no painel (mesmo caminho da tecla, sem o jogo).
@@ -137,27 +570,152 @@ app.whenReady().then(() => {
     if (typeof text !== 'string' || !text.trim()) return
     await onItemText(text.trim())
   })
+  ipcMain.handle('build:supportRanking', async () => {
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try {
+      const t0 = Date.now()
+      const r = await engine.request('support_ranking', { seconds: 20 })
+      log(`ranking de suportes em ${Date.now() - t0} ms${r.partial ? ' (parcial)' : ''}`)
+      return { ok: true, value: supportView(r) }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  // Ranking de gemas pelo nível: roda num motor SEPARADO (o Ctrl+C não espera) que é desligado no fim (memória).
+  let gemRun: { cancel: boolean } | undefined
+  ipcMain.handle('gems:run', async (_e, mode: unknown, slots: unknown, supLevel: unknown, pairs: unknown) => {
+    if (!builds || !buildLoaded || !builds.lastXml || !enginePaths) return { ok: false, error: 'importe a build primeiro' }
+    if (gemRun) return { ok: false, error: 'já está calculando' }
+    const m: GemRankMode = mode === 'completo' ? 'completo' : 'rapido'
+    const n = typeof slots === 'number' && slots >= 1 && slots <= 5 ? Math.floor(slots) : 3
+    const supportLevel = typeof supLevel === 'number' && supLevel >= 1 && supLevel <= 5 ? Math.floor(supLevel) : undefined
+    const run = (gemRun = { cancel: false })
+    const worker = new EngineProcess(enginePaths)
+    const send = (p: unknown) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('gems:progress', p) }
+    try {
+      send({ phase: 'ligando um motor separado', done: 0, total: 1 })
+      await worker.start()
+      await worker.request('load_xml', { xml: builds.lastXml })
+      const pen = settings.get().resistPenalty
+      if (pen !== null) await worker.request('set_config', { name: 'resistancePenalty', value: pen })
+      if (settings.get().conditionsAuto) await worker.request('conditions_apply', { data: COND_TEXT })
+      const list = await worker.request('skills', {})
+      const current = list.groups.flatMap((g) => g.actives.filter((a) => a.name).map((a) => ({ name: a.name!, dps: a.CombinedDPS })))
+      const t0 = Date.now()
+      const r = await rankGems((c, p) => worker.request(c, p), { mode: m, slots: n, supportLevel, pairs: pairs !== false, current, onProgress: send, cancelled: () => run.cancel })
+      log(`ranking de gemas (${m}, ${n} suportes) em ${Date.now() - t0} ms${r.cancelled ? ' (cancelado)' : ''}`)
+      return { ok: true, value: r }
+    } catch (err) {
+      return { ok: false, error: (err as Error).message }
+    } finally {
+      gemRun = undefined
+      worker.stop()
+    }
+  })
+  ipcMain.handle('gems:cancel', () => { if (gemRun) gemRun.cancel = true })
   ipcMain.handle('build:skills', async () => {
     if (!builds || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     try { return { ok: true, value: await builds.skills() } } catch (err) { return { ok: false, error: (err as Error).message } }
   })
+  ipcMain.handle('build:trackSkill', async (_e, name: unknown, on: unknown) => {
+    if (typeof name !== 'string' || typeof on !== 'boolean') return settings.get().trackedSkills
+    return trackSkill(name, on)
+  })
   ipcMain.handle('build:setMainSkill', async (_e, group: unknown, active: unknown) => {
     if (!builds || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     if (typeof group !== 'number' || typeof active !== 'number') return { ok: false, error: 'skill inválida' }
-    try { return { ok: true, value: await builds.setMainSkill(group, active) } } catch (err) { return { ok: false, error: (err as Error).message } }
+    try {
+      return { ok: true, value: await changeMainSkill(group, active) }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  ipcMain.handle('build:setResistPenalty', async (_e, value: unknown) => {
+    if (!builds || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    const v = value === null ? null : Number(value)
+    const saved = settings.set({ ...settings.get(), resistPenalty: v })
+    try {
+      const summary = await builds.setResistPenalty(saved.resistPenalty)
+      // As resistências mudaram: recalcula os itens da sessão com a penalidade nova.
+      await recalcRanked()
+      return { ok: true, value: summary }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  // Modo de ajuste: o overlay manda a posição/tamanho novos da janela de análise; o app guarda.
+  overlay.onRectChanged = (rect) => {
+    const saved = settings.set({ ...settings.get(), panelRect: sanitizeRect(rect) })
+    overlay.setPanelRect(saved.panelRect)
+  }
+  ipcMain.handle('overlay:toggleEdit', () => overlay.toggleEdit())
+  ipcMain.handle('overlay:clear', () => overlay.clearSession())
+  overlay.onCleared = () => { lastSeal = undefined; log('janela de análise limpa') }
+  overlay.onSkillTracked = (name, on) => {
+    trackSkill(name, on).catch((err: Error) => { overlay.setBusy(undefined); log(`ERRO acompanhar skill: ${err.message}`) })
+  }
+  overlay.onSkillChosen = (group, active) => {
+    changeMainSkill(group, active).catch((err: Error) => { overlay.setBusy(undefined); log(`ERRO trocar skill pelo overlay: ${err.message}`) })
+  }
+  ipcMain.handle('build:nodeGains', async (_e, maxDist: unknown) => {
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    const d = Math.min(3, Math.max(1, Math.round(Number(maxDist) || 1)))
+    try {
+      const rows = nodeGainRows(await engine.request('node_gains', { maxDist: d }))
+      // stats dos nós em português pela lista oficial do trade; sem par único fica em inglês marcado
+      const pt = (l: string) => evaluator?.dict.toPt(l) ?? `${l} (en)`
+      return { ok: true, value: rows.map((r) => ({ ...r, stats: r.stats.map(pt) })) }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  ipcMain.handle('build:conditions', async () => {
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try {
+      return { ok: true, value: await conditionsNow() }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  ipcMain.handle('build:setConditionsAuto', async (_e, on: unknown) => {
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    settings.set({ ...settings.get(), conditionsAuto: on === true })
+    try {
+      let summary: BuildSummary
+      if (on === true) {
+        summary = (await applyConditions(false)) ?? (await engine.request('summary', {}))
+      } else {
+        // volta cada caixa ao que veio na build
+        summary = await engine.request('summary', {})
+        for (const c of condOn) summary = await engine.request('set_config', { name: c.var, value: null })
+        condOn = []
+        log('condições: caixas ligadas pelo app desfeitas')
+      }
+      await recalcRanked()
+      mainWindow?.webContents.send('build:summary', summary)
+      return { ok: true, value: { view: await conditionsNow(), summary } }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
   })
   ipcMain.handle('build:importPobCode', async (_e, code: unknown): Promise<Result<ImportResult>> => {
     if (!builds) return { ok: false, error: engineStatus.message ?? 'motor não está pronto' }
     if (typeof code !== 'string') return { ok: false, error: 'código inválido' }
     try {
       const r = await builds.importPobCode(code)
-      buildLoaded = true
-      return { ok: true, value: r }
+      log('build importada (código do PoB)')
+      return { ok: true, value: await afterImport(r) }
     } catch (err) {
       return { ok: false, error: (err as Error).message }
     }
   })
+  ipcMain.handle('build:choosePobFile', async (): Promise<Result<ImportResult> | undefined> => {
+    const docs = app.getPath('documents')
+    const guess = join(docs, 'Path of Building (PoE2)', 'Builds')
+    const pick = await dialog.showOpenDialog(mainWindow!, {
+      title: 'Arquivo da build salvo pelo Path of Building (PoE2)',
+      defaultPath: existsSync(guess) ? guess : docs,
+      filters: [{ name: 'Build do Path of Building', extensions: ['xml'] }],
+      properties: ['openFile']
+    })
+    const file = pick.filePaths[0]
+    if (pick.canceled || !file) return undefined
+    settings.set({ ...settings.get(), pobBuildFile: file })
+    try { return { ok: true, value: await loadPobFile(file, false) } } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  ipcMain.handle('build:refreshPobFile', () => refreshPobFile())
+  Menu.setApplicationMenu(menuPt())
   mainWindow = createMainWindow()
+  // A janela do overlay continua existindo depois que a principal fecha; sem isto o app ficava rodando escondido.
+  mainWindow.on('closed', () => { log('janela principal fechada: encerrando o app'); app.quit() })
   void startEngine()
   void startOverlay()
   app.on('activate', () => {
@@ -170,5 +728,27 @@ app.on('window-all-closed', () => {
 })
 
 app.on('before-quit', () => {
+  log('app encerrando')
+  // se algo prender o fechamento (ex.: escuta do teclado), encerra de vez em 3 s em vez de ficar escondido
+  setTimeout(() => { log('fechamento demorou: encerrando à força'); app.exit(0) }, 3000).unref()
+  // saiu direito: sem sinal de vida, a próxima cópia não procura sobras
+  if (firstInstance) try { unlinkSync(aliveFile) } catch { /* já não existe */ }
   void engine?.stop()
 })
+
+/** Menu da janela em português (o padrão do Electron vem em inglês: File, Edit, View, Window). */
+function menuPt(): Menu {
+  return Menu.buildFromTemplate([
+    { label: 'Arquivo', submenu: [{ label: 'Abrir pasta do registro (log)', click: () => void shell.openPath(join(app.getPath('userData'), 'logs')) }, { type: 'separator' }, { role: 'quit', label: 'Sair' }] },
+    { label: 'Editar', submenu: [
+      { role: 'undo', label: 'Desfazer' }, { role: 'redo', label: 'Refazer' }, { type: 'separator' },
+      { role: 'cut', label: 'Recortar' }, { role: 'copy', label: 'Copiar' }, { role: 'paste', label: 'Colar' }, { role: 'selectAll', label: 'Selecionar tudo' }
+    ] },
+    { label: 'Exibir', submenu: [
+      { role: 'reload', label: 'Recarregar a tela' }, { type: 'separator' },
+      { role: 'resetZoom', label: 'Tamanho normal' }, { role: 'zoomIn', label: 'Aumentar' }, { role: 'zoomOut', label: 'Diminuir' }, { type: 'separator' },
+      { role: 'togglefullscreen', label: 'Tela cheia' }, { role: 'toggleDevTools', label: 'Ferramentas de diagnóstico' }
+    ] },
+    { label: 'Janela', submenu: [{ role: 'minimize', label: 'Minimizar' }, { role: 'close', label: 'Fechar' }] }
+  ])
+}

@@ -66,6 +66,13 @@ local STAT_KEYS = {
 	"FireResistOverCap", "ColdResistOverCap", "LightningResistOverCap", "ChaosResistOverCap",
 	"Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt",
 	"Armour", "Evasion", "TotalEHP",
+	-- números a mais (fase 1, 08/12): todos saem prontos do PoB
+	"Spirit", "SpiritUnreserved", "EffectiveBlockChance", "EffectiveSpellBlockChance",
+	"PhysicalMaximumHitTaken", "FireMaximumHitTaken", "ColdMaximumHitTaken", "LightningMaximumHitTaken", "ChaosMaximumHitTaken",
+	-- critérios que o usuário pode pôr na ordem do ranking (09/12)
+	"EffectiveMovementSpeedMod", "LifeRegenRecovery", "StunThreshold",
+	-- todos os critérios possíveis (09/12)
+	"CritMultiplier", "TotalDotDPS", "BleedDPS", "IgniteDPS", "PoisonDPS", "AreaOfEffectRadius", "ProjectileCount", "MeleeEvadeChance", "ProjectileEvadeChance", "DeflectChance", "EnergyShieldRegenRecovery", "EnergyShieldRecharge", "EnergyShieldRechargeDelay", "ManaRegenRecovery", "LifeLeechGainRate", "ManaLeechGainRate",
 }
 
 local function pickStats(output)
@@ -74,6 +81,13 @@ local function pickStats(output)
 		local v = output[k]
 		if type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge then t[k] = v end
 	end
+	-- maior golpe aguentado do tipo mais fraco (o PoB calcula um por tipo; aqui só se pega o menor)
+	local minHit
+	for _, d in ipairs({ "Physical", "Fire", "Cold", "Lightning", "Chaos" }) do
+		local v = t[d .. "MaximumHitTaken"]
+		if v and (not minHit or v < minHit) then minHit = v end
+	end
+	t.MinMaximumHitTaken = minHit
 	return t
 end
 
@@ -86,7 +100,11 @@ local function requireBuild()
 end
 
 -- Depois de carregar: o PoB avisa erro de carga por promptMsg.
+-- valores da config que vieram no código, antes de o app mexer (set_config)
+local originalConfig = {}
+
 local function finishLoad()
+	originalConfig = {}
 	build = __mainObject__.main.modes["BUILD"]
 	local msg = __mainObject__.promptMsg
 	__mainObject__.promptMsg = nil
@@ -233,7 +251,84 @@ function commands.summary()
 		level = build.characterLevel,
 		mainSkill = mainSkillInfo(env),
 		stats = pickStats(env.player.output),
+		-- Para avisar de build vazia (código exportado antes de importar o personagem no PoB).
+		equippedItems = (function()
+			local n = 0
+			for _, slot in ipairs(equipmentSlots()) do
+				if build.itemsTab.items[slot.selItemId] then n = n + 1 end
+			end
+			return n
+		end)(),
+		-- slots de equipamento que este personagem tem (regra do PoB: Ring 3, patuás etc. só quando existem)
+		slots = (function()
+			local out = {}
+			for _, slot in ipairs(equipmentSlots()) do
+				-- Arm/Leg: o PoB lista para todos; só entram se tiverem item
+				if not slot.slotName:match("^Arm ") and not slot.slotName:match("^Leg ") or build.itemsTab.items[slot.selItemId] then out[#out + 1] = slot.slotName end
+			end
+			return out
+		end)(),
+		skillGroups = #build.skillsTab.socketGroupList,
+		-- Penalidade de resistência da config do PoB; sem valor na config, o PoB usa -60 (fim de jogo).
+		resistPenalty = env.configInput.resistancePenalty,
 	}
+end
+
+-- Muda uma opção da aba Configuration do PoB (por enquanto só a penalidade de resistência).
+-- value = nil volta ao que veio no código (ou ao padrão do PoB).
+local CONFIG_ALLOWED = { resistancePenalty = { [0] = true, [-10] = true, [-20] = true, [-30] = true, [-40] = true, [-50] = true, [-60] = true } }
+function commands.set_config(p)
+	requireBuild()
+	local allowed = CONFIG_ALLOWED[p.name]
+	assert(allowed, "opção de config não permitida: " .. tostring(p.name))
+	assert(p.value == nil or allowed[p.value], "valor não permitido")
+	local input = build.configTab.input
+	if originalConfig[p.name] == nil then originalConfig[p.name] = { value = input[p.name] } end
+	if p.value == nil then input[p.name] = originalConfig[p.name].value else input[p.name] = p.value end
+	build.configTab:BuildModList()
+	build.buildFlag = true
+	runCallback("OnFrame")
+	return commands.summary()
+end
+
+-- Ganho de cada nó da árvore ainda não pego, até maxDist pontos de distância (como o "mapa de calor" do PoB).
+-- O ganho conta o caminho inteiro até o nó (node.path do PoB). Nomes e textos vêm em inglês (dados da árvore do PoB).
+function commands.node_gains(p)
+	requireBuild()
+	local maxDist = math.min(tonumber(p.maxDist) or 1, 5)
+	local spec = build.spec
+	local baseEnv = runCalc()
+	local base = pickStats(baseEnv.player.output)
+	local granted = baseEnv.grantedPassives or {}
+	local cache, out = {}, {}
+	local function eligible(id, node)
+		local dist = node.pathDist
+		return not node.alloc and dist and dist >= 1 and dist <= maxDist and node.path and not node.ascendancyName
+			and not granted[id] and node.type ~= "ClassStart"
+	end
+	for id, node in pairs(spec.nodes) do
+		if eligible(id, node) and node.isAttribute and node.options then
+			-- Nó de atributo: o jogador escolhe Força, Destreza ou Inteligência. Uma linha por opção,
+			-- com o nó trocado do mesmo jeito que o PoB faz (PassiveSpec:SwitchAttributeNode).
+			for _, opt in ipairs(node.options) do
+				local nn = copyTableSafe(spec.tree.nodes[id], true, true)
+				spec:ReplaceNode(nn, opt)
+				spec.tree:ProcessStats(nn)
+				local pathNodes = {}
+				for _, n in pairs(node.path) do pathNodes[n == node and nn or n] = true end
+				local after = pickStats(runCalc({ addNodes = pathNodes }).player.output)
+				out[#out + 1] = { id = id, name = opt.dn or opt.name, type = "Attribute", dist = node.pathDist, stats = opt.sd or opt.stats, after = after }
+			end
+		elseif eligible(id, node) and node.modKey and node.modKey ~= "" then
+			local pathNodes, key = {}, {}
+			for _, n in pairs(node.path) do pathNodes[n] = true; key[#key + 1] = tostring(n.id) end
+			table.sort(key)
+			local k = table.concat(key, ",")
+			if not cache[k] then cache[k] = pickStats(runCalc({ addNodes = pathNodes }).player.output) end
+			out[#out + 1] = { id = id, name = node.dn, type = node.type, dist = node.pathDist, stats = node.sd, after = cache[k] }
+		end
+	end
+	return { before = base, nodes = out }
 end
 
 function commands.skills()
@@ -281,6 +376,44 @@ function commands.equipped()
 	return list
 end
 
+-- Valores de base (sem mods, sem qualidade) para reconhecer uma base pelas propriedades do Ctrl+C.
+function commands.base_info(p)
+	local out = {}
+	for _, name in ipairs(p.names or {}) do
+		local b = data.itemBases[name]
+		if b then
+			local e = { name = name, type = b.type }
+			if b.weapon then
+				e.physMin, e.physMax = b.weapon.PhysicalMin, b.weapon.PhysicalMax
+				e.attackRate, e.critChance, e.reloadTime = b.weapon.AttackRateBase, b.weapon.CritChanceBase, b.weapon.ReloadTimeBase
+			end
+			if b.armour then
+				e.armour, e.evasion, e.energyShield = b.armour.Armour, b.armour.Evasion, b.armour.EnergyShield
+			end
+			e.spirit = b.spirit
+			out[#out + 1] = e
+		end
+	end
+	return out
+end
+
+local function dpsOf(env)
+	local v = env.player.output.CombinedDPS
+	if type(v) == "number" and v == v and v ~= math.huge then return v end
+	return nil
+end
+
+-- Roda fn com a skill t (grupo, ativa) como a do cálculo; devolve a escolha da build como estava.
+local function withSkill(t, fn)
+	local g = build.skillsTab.socketGroupList[t.group]
+	local old = g.mainActiveSkill
+	if t.active then g.mainActiveSkill = t.active end
+	local ok, r = pcall(fn)
+	g.mainActiveSkill = old
+	if not ok then error(r) end
+	return r
+end
+
 -- Compara um item (texto do Ctrl+C) com cada slot onde ele cabe.
 function commands.compare(p)
 	requireBuild()
@@ -291,12 +424,31 @@ function commands.compare(p)
 	if not item.quality then item.quality = 0 end
 	local baseEnv = runCalc()
 	local res = { item = itemInfo(item), before = pickStats(baseEnv.player.output), reqSourcesBefore = reqSources(baseEnv.player.output), mainSkillBefore = mainSkillInfo(baseEnv), level = build.characterLevel, slots = {} }
+	-- Skills que a pessoa marcou para acompanhar: DPS de cada uma antes e depois da troca (cada uma calculada como principal).
+	local tracks = {}
+	for _, t in ipairs(p.track or {}) do
+		local g = build.skillsTab.socketGroupList[t.group]
+		if g and g.enabled ~= false then tracks[#tracks + 1] = { group = t.group, active = t.active } end
+	end
+	res.tracked = {}
+	for i, t in ipairs(tracks) do
+		res.tracked[i] = withSkill(t, function()
+			local env = runCalc({ mainSocketGroup = t.group })
+			local ms = mainSkillInfo(env) or {}
+			return { group = t.group, active = t.active, name = ms.name, before = dpsOf(env) }
+		end)
+	end
 	for _, slot in ipairs(equipmentSlots()) do
 		local name = slot.slotName
 		if (not p.slots or p.slots[name]) and build.itemsTab:IsItemValidForSlot(item, name) then
 			local cur = build.itemsTab.items[slot.selItemId]
 			local env = runCalc({ repSlotName = name, repItem = item })
+			local trackedAfter = {}
+			for i, t in ipairs(tracks) do
+				trackedAfter[i] = { dps = withSkill(t, function() return dpsOf(runCalc({ mainSocketGroup = t.group, repSlotName = name, repItem = item })) end) }
+			end
 			res.slots[#res.slots + 1] = {
+				trackedAfter = trackedAfter,
 				slot = name,
 				current = cur and itemInfo(cur) or nil,
 				after = pickStats(env.player.output),
@@ -306,6 +458,560 @@ function commands.compare(p)
 		end
 	end
 	return res
+end
+
+-- Ranking de skills e suportes: só com as gemas que JÁ estão na build (o PoB não sabe quais outras a pessoa tem).
+-- Para cada skill com dano: (1) quanto cada suporte dela vale (DPS sem ele); (2) trocar um suporte dela por um
+-- suporte de outra skill da build (as duas gemas trocam de lugar): DPS das duas skills e os números de requisito.
+-- Tudo calculado pelo PoB; nada é suposto. Limite de tempo para não travar o motor (resultado marcado "parcial").
+local function isSupport(gem)
+	return gem.gemData and gem.gemData.grantedEffect and gem.gemData.grantedEffect.support and true or false
+end
+local function gemName(gem)
+	return (gem.gemData and gem.gemData.name) or gem.nameSpec or "?"
+end
+local function reqStats(env)
+	local o = env.player.output
+	local t = {}
+	for _, k in ipairs({ "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt", "SpiritUnreserved", "ManaUnreserved", "ManaCost", "LifeUnreserved", "LifeCost" }) do
+		if type(o[k]) == "number" and o[k] == o[k] then t[k] = o[k] end
+	end
+	return t
+end
+
+function commands.support_ranking(p)
+	requireBuild()
+	local groups = build.skillsTab.socketGroupList
+	local t0 = os.clock()
+	local budget = (p and p.seconds) or 20
+	local partial = false
+	local function overBudget()
+		if os.clock() - t0 > budget then partial = true end
+		return partial
+	end
+	-- DPS da skill principal do grupo gi (com a escolha de skill ativa que o grupo tem)
+	local function groupCalc(gi)
+		local env = runCalc({ mainSocketGroup = gi })
+		return dpsOf(env), env
+	end
+	local base = runCalc()
+	local res = { skills = {}, partial = false, before = reqStats(base) }
+	-- quais grupos têm skill com dano
+	local damaging = {}
+	for gi, g in ipairs(groups) do
+		if g.enabled ~= false then
+			local dps, env = groupCalc(gi)
+			local ms = mainSkillInfo(env) or {}
+			local entry = { group = gi, name = ms.name, dps = dps, disableReason = ms.disableReason, supports = {}, swaps = {} }
+			for k, gem in ipairs(g.gemList or {}) do
+				if isSupport(gem) and gem.enabled ~= false then entry.supports[#entry.supports + 1] = { index = k, name = gemName(gem) } end
+			end
+			res.skills[#res.skills + 1] = entry
+			if dps and dps > 0 then damaging[#damaging + 1] = entry end
+		end
+	end
+	-- todos os suportes ativos da build, com o grupo onde estão
+	local pool = {}
+	for _, e in ipairs(res.skills) do
+		for _, s in ipairs(e.supports) do pool[#pool + 1] = { group = e.group, index = s.index, name = s.name } end
+	end
+	local byGroup = {}
+	for _, e in ipairs(res.skills) do byGroup[e.group] = e end
+	for _, e in ipairs(damaging) do
+		local g = groups[e.group]
+		-- (1) valor de cada suporte: DPS sem ele
+		for _, s in ipairs(e.supports) do
+			if overBudget() then break end
+			local gem = g.gemList[s.index]
+			gem.enabled = false
+			local ok, dps = pcall(groupCalc, e.group)
+			gem.enabled = true
+			s.dpsWithout = ok and dps or nil
+		end
+		-- (2) trocas com suportes de outras skills
+		local names = {}
+		for _, s in ipairs(e.supports) do names[s.name] = true end
+		for _, s in ipairs(e.supports) do
+			for _, c in ipairs(pool) do
+				if overBudget() then break end
+				if c.group ~= e.group and not names[c.name] then
+					local h = groups[c.group]
+					local a, b = g.gemList[s.index], h.gemList[c.index]
+					g.gemList[s.index], h.gemList[c.index] = b, a
+					local ok, err = pcall(function()
+						local dps, env = groupCalc(e.group)
+						local ms = mainSkillInfo(env) or {}
+						local other = byGroup[c.group]
+						local otherDps
+						if other and other.dps and other.dps > 0 then otherDps = groupCalc(c.group) end
+						e.swaps[#e.swaps + 1] = {
+							out = s.name, ["in"] = c.name, fromGroup = c.group, fromSkill = other and other.name or nil,
+							dps = dps, otherBefore = other and other.dps or nil, otherDps = otherDps,
+							disableReason = ms.disableReason, after = reqStats(env),
+						}
+					end)
+					g.gemList[s.index], h.gemList[c.index] = a, b
+					if not ok then error(err) end
+				end
+			end
+		end
+	end
+	res.partial = partial
+	res.seconds = os.clock() - t0
+	return res
+end
+
+-- ===== Ranking de gemas pelo nível do personagem (fase 10 adiantada) =====
+-- Cenário declarado: cada gema no maior nível que o personagem pode usar (levelRequirement do PoB <= nível dele),
+-- qualidade 0. O app não sabe quais gemas a pessoa tem: mostra o possível, não o inventário.
+-- Nível da gema que o personagem pode usar. No jogo, a gema de tier T é lapidada de uma gema bruta de nível >= T
+-- (a tela de lapidação mostra os tiers I, III, V...), então o menor nível possível é o tier. Devolve o maior nível
+-- entre o tier e o máximo cujo requisito de nível de personagem cabe; senão nil e o nível de personagem que libera.
+local function gemMinLevel(gd)
+	if gd.grantedEffect and gd.grantedEffect.support then return 1 end
+	return math.max(1, gd.Tier or 1)
+end
+local function gemUseLevel(gd, charLevel)
+	local ge = gd.grantedEffect
+	if not ge or not ge.levels then return nil end
+	local minL = gemMinLevel(gd)
+	local maxL = gd.naturalMaxLevel or #ge.levels
+	if not ge.levels[maxL] then maxL = #ge.levels end
+	for l = maxL, minL, -1 do
+		local lv = ge.levels[l]
+		if lv and (lv.levelRequirement or 0) <= charLevel then return l, lv.levelRequirement or 0 end
+	end
+	return nil, ge.levels[minL] and ge.levels[minL].levelRequirement or nil
+end
+
+-- Maior nível de gema de skill que o personagem usa (tabela de requisito de uma gema comum de 20 níveis).
+local function maxSkillGemLevel(charLevel)
+	local best = 1
+	for _, gd in pairs(data.gems) do
+		local ge = gd.grantedEffect
+		if gd.Tier == 1 and ge and not ge.support and ge.levels and #ge.levels >= 20 then
+			for l = 1, #ge.levels do
+				if (ge.levels[l].levelRequirement or 0) <= charLevel and l > best then best = l end
+			end
+			return best
+		end
+	end
+	return best
+end
+
+local function gemInfo(id, gd, charLevel, attrs, supportLevel)
+	local isSup = gd.grantedEffect and gd.grantedEffect.support and true or false
+	local lvl, reqLevel = gemUseLevel(gd, charLevel)
+	local useLvl = lvl or gemMinLevel(gd)
+	local needSupport = nil
+	if isSup and (gd.Tier or 0) > supportLevel then lvl = nil; reqLevel = nil; needSupport = gd.Tier end
+	local reqLv = gd.grantedEffect.levels[useLvl] and gd.grantedEffect.levels[useLvl].levelRequirement or 0
+	local req = {
+		str = calcLib.getGemStatRequirement(reqLv, gd.reqStr or 0, isSup),
+		dex = calcLib.getGemStatRequirement(reqLv, gd.reqDex or 0, isSup),
+		int = calcLib.getGemStatRequirement(reqLv, gd.reqInt or 0, isSup),
+	}
+	local missing = {}
+	if req.str > (attrs.Str or 0) then missing.str = req.str - (attrs.Str or 0) end
+	if req.dex > (attrs.Dex or 0) then missing.dex = req.dex - (attrs.Dex or 0) end
+	if req.int > (attrs.Int or 0) then missing.int = req.int - (attrs.Int or 0) end
+	return {
+		id = id, name = gd.name, support = isSup, level = lvl, needLevel = (not lvl) and reqLevel or nil, needSupportGem = needSupport,
+		req = req, missing = next(missing) and missing or nil, usable = lvl ~= nil and next(missing) == nil,
+		tags = gd.tagString, tier = gd.Tier,
+	}
+end
+
+function commands.gem_catalog(p)
+	requireBuild()
+	local charLevel = build.characterLevel or 1
+	local autoSup = math.min(5, maxSkillGemLevel(charLevel))
+	local supportLevel = (p and tonumber(p.supportLevel)) or autoSup
+	local env = runCalc()
+	local o = env.player.output
+	local attrs = { Str = o.Str, Dex = o.Dex, Int = o.Int }
+	local res = { level = build.characterLevel, skillGemLevel = maxSkillGemLevel(charLevel), supportLevel = supportLevel, autoSupportLevel = autoSup, attrs = attrs, actives = {}, supports = {}, maxSupports = 0, spiritFree = o.SpiritUnreserved, manaFree = o.ManaUnreserved }
+	for id, gd in pairs(data.gems) do
+		local ge = gd.grantedEffect
+		if ge and not ge.hidden and gd.name and gd.tags and (gd.tags.support or gd.tags.grants_active_skill) then
+			local info = gemInfo(id, gd, charLevel, attrs, supportLevel)
+			if info.support then res.supports[#res.supports + 1] = info else res.actives[#res.actives + 1] = info end
+		end
+	end
+	for _, g in ipairs(build.skillsTab.socketGroupList) do
+		local n = 0
+		for _, gem in ipairs(g.gemList or {}) do
+			if gem.gemData and gem.gemData.grantedEffect and gem.gemData.grantedEffect.support then n = n + 1 end
+		end
+		if n > res.maxSupports then res.maxSupports = n end
+	end
+	return res
+end
+
+-- Grupo temporário com a skill e os suportes; mede o DPS dela como skill principal e tira o grupo.
+local function evalGems(activeId, supportIds, partnerIds)
+	local charLevel = build.characterLevel or 1
+	local groups = build.skillsTab.socketGroupList
+	local function gem(id)
+		local gd = data.gems[id]
+		assert(gd, "gema desconhecida: " .. tostring(id))
+		local lvl = gemUseLevel(gd, charLevel) or gemMinLevel(gd)
+		return { nameSpec = gd.name, gemId = id, skillId = gd.grantedEffectId, level = lvl, quality = 0, enabled = true, enableGlobal1 = true, enableGlobal2 = true, count = 1 }
+	end
+	local g = { enabled = true, label = "", gemList = { gem(activeId) }, mainActiveSkill = 1, mainActiveSkillCalcs = 1 }
+	for _, id in ipairs(supportIds or {}) do g.gemList[#g.gemList + 1] = gem(id) end
+	local n0 = #groups
+	groups[#groups + 1] = g
+	local idx = #groups
+	-- skills parceiras (ex.: Parede de Fogo para a Centelha): cada uma no seu grupo, ligada, sem ser a principal
+	local extra = {}
+	for _, id in ipairs(partnerIds or {}) do
+		local pg = { enabled = true, label = "", gemList = { gem(id) }, mainActiveSkill = 1, mainActiveSkillCalcs = 1 }
+		groups[#groups + 1] = pg
+		extra[#extra + 1] = pg
+	end
+	local ok, a = pcall(function()
+		build.skillsTab:ProcessSocketGroup(g)
+		for _, pg in ipairs(extra) do build.skillsTab:ProcessSocketGroup(pg) end
+		local env = runCalc({ mainSocketGroup = idx })
+		if not env.player.mainSkill then env = runCalc({ mainSocketGroup = idx }) end
+		return env
+	end)
+	for i = #groups, n0 + 1, -1 do table.remove(groups, i) end
+	if not ok then error(a) end
+	return a
+end
+
+-- Caixas da aba Configuration do PoB ligadas a uma skill (ifSkill), só as de marcar (sim/não).
+local varList
+local function skillChecks(gd)
+	varList = varList or LoadModule("Modules/ConfigOptions")
+	local names = { [gd.name] = true }
+	if gd.grantedEffect and gd.grantedEffect.name then names[gd.grantedEffect.name] = true end
+	local out = {}
+	for _, v in ipairs(varList) do
+		if v.var and v.type == "check" and v.ifSkill then
+			local list = type(v.ifSkill) == "table" and v.ifSkill or { v.ifSkill }
+			for _, sname in ipairs(list) do
+				if names[sname] then out[#out + 1] = v; break end
+			end
+		end
+	end
+	return out
+end
+
+local function comboResult(env)
+	local ms = mainSkillInfo(env) or {}
+	local o = env.player.output
+	return { dps = dpsOf(env), disableReason = ms.disableReason, manaCost = o.ManaCost, manaFree = o.ManaUnreserved, spiritFree = o.SpiritUnreserved,
+		speed = o.Speed, manaRegen = o.ManaRegenRecovery }
+end
+
+-- DPS de cada skill sozinha (sem suporte)
+function commands.gem_actives(p)
+	requireBuild()
+	local out = {}
+	for i, id in ipairs(p.ids or {}) do
+		local ok, env = pcall(evalGems, id, {})
+		local r = ok and comboResult(env) or { error = tostring(env) }
+		r.id = id
+		out[i] = r
+	end
+	return out
+end
+
+-- Suportes que servem para a skill (pelas regras do PoB: tipos exigidos/excluídos) e o DPS com cada um sozinho
+function commands.gem_singles(p)
+	requireBuild()
+	local env = evalGems(p.active, {})
+	local ms = env.player.mainSkill
+	local out = { base = comboResult(env), singles = {} }
+	for _, id in ipairs(p.candidates or {}) do
+		local gd = data.gems[id]
+		if gd and ms and calcLib.canGrantedEffectSupportActiveSkill(gd.grantedEffect, ms) then
+			local ok, e2 = pcall(evalGems, p.active, { id })
+			local r = ok and comboResult(e2) or { error = tostring(e2) }
+			r.id = id
+			out.singles[#out.singles + 1] = r
+		end
+	end
+	return out
+end
+
+-- Várias combinações de suportes para uma skill (o app manda em lotes: progresso e cancelar)
+-- Pares de skills: a skill (com os suportes dados) e cada parceira na build ao mesmo tempo, com as caixas da
+-- Configuração do PoB que pertencem à parceira ligadas (ex.: Parede de Fogo: "Projectile Travelled through?").
+-- Devolve o DPS da skill principal em cada caso; quem decide se a parceira ajuda é a conta do PoB.
+function commands.gem_pairs(p)
+	requireBuild()
+	local input = build.configTab.input
+	local base = comboResult(evalGems(p.active, p.supports or {}))
+	local out = { base = base, pairs = {} }
+	for _, pid in ipairs(p.partners or {}) do
+		local gd = data.gems[pid]
+		if gd and pid ~= p.active then
+			local checks = skillChecks(gd)
+			local saved, labels = {}, {}
+			for _, v in ipairs(checks) do
+				saved[v.var] = { value = input[v.var] }; input[v.var] = true
+				-- rótulo sem os códigos de cor do PoB (^xRRGGBB, ^7)
+				labels[#labels + 1] = (v.label or v.var):gsub("%^x%x%x%x%x%x%x", ""):gsub("%^%d", "")
+			end
+			if #checks > 0 then build.configTab:BuildModList() end
+			local ok, env = pcall(evalGems, p.active, p.supports or {}, { pid })
+			for var, sv in pairs(saved) do input[var] = sv.value end
+			if #checks > 0 then build.configTab:BuildModList() end
+			local r = ok and comboResult(env) or { error = tostring(env) }
+			r.id = pid
+			r.checks = #labels > 0 and labels or nil
+			out.pairs[#out.pairs + 1] = r
+		end
+	end
+	return out
+end
+
+function commands.gem_combos(p)
+	requireBuild()
+	local out = {}
+	for i, combo in ipairs(p.combos or {}) do
+		local ok, env = pcall(evalGems, p.active, combo)
+		out[i] = ok and comboResult(env) or { error = tostring(env) }
+	end
+	return out
+end
+
+-- =============================================================================================
+-- Grafo de condições (src/shared/data/condicoes.json, gerado por scripts/condicoes-app.py).
+-- Para cada linha da build que depende de um estado (ex.: "mais dano contra inimigos congelados"):
+--   ativo       o PoB já conta a condição (sozinho ou por caixa da Configuração);
+--   pode-ligar  a build tem quem aplica o estado e o PoB tem caixa liga/desliga para isso;
+--   fonte-sem-caixa  a build aplica o estado, mas o PoB não tem caixa simples (fica como está);
+--   inativo     nada na build aplica o estado (a linha não rende nada);
+--   sem-dado    o PoB não calcula a linha (stat não suportado), lida à mão.
+-- Só entram linhas confirmadas: "pob" (ligar a condição mudou o número no teste) ou lidas à mão (sem-dado).
+local condData
+
+local function normText(t)
+	t = t:gsub("%(%-?[%d%.]+%-%-?[%d%.]+%)", "#")
+	t = t:gsub("%d+%.%d+", "#"):gsub("%d+", "#")
+	return (t:gsub("%s+", " "):gsub("^ ", ""):gsub(" $", ""):lower())
+end
+
+-- Estados que o PoB calcula sozinho a partir da habilidade (chance ou acúmulo por golpe > 0 = a build aplica).
+local SAIDAS_APLICA = {
+	ignite = { "IgniteChanceOnHit" }, shock = { "ShockChanceOnHit" }, chill = { "ChillChanceOnHit" },
+	freeze = { "FreezeChanceOnHit", "FreezeBuildupAvg" }, bleed = { "BleedChanceOnHit" }, poison = { "PoisonChanceOnHit" },
+	electrocute = { "ElectrocuteBuildupAvg" }, heavy_stun = { "HeavyStunBuildupAvg" }, pin = { "PinBuildupAvg" },
+	immobilise = { "FreezeBuildupAvg", "ElectrocuteBuildupAvg", "PinBuildupAvg" },
+}
+-- Estados que existem sem fonte da build (todo inimigo morto deixa cadáver): nunca viram "inativo".
+local SEMPRE_TEM_FONTE = { corpse = true }
+
+-- dataPath = caminho do condicoes.json; ou data = o conteúdo (texto JSON), para o app empacotado.
+-- Fica em memória: as chamadas seguintes podem mandar só o mesmo dataPath (ou nada, depois de carregado).
+local function loadCondData(p)
+	local key = p.dataPath or (p.data and ("data:" .. #p.data))
+	if condData and (key == nil or condData.key == key) then return condData end
+	local text = p.data
+	if not text then
+		assert(type(p.dataPath) == "string" and #p.dataPath > 0, "falta dataPath ou data (condicoes.json)")
+		local f = assert(io.open(p.dataPath, "rb"))
+		text = f:read("*a")
+		f:close()
+	end
+	local raw = json.decode(text)
+	assert(type(raw) == "table" and raw.consome and raw.aplica, "condicoes.json inválido")
+	local d = { key = key, estados = raw.estados, consPorChave = {}, aplPorChave = {}, caixas = {} }
+	for _, c in ipairs(raw.consome) do
+		d.consPorChave[c.chave] = d.consPorChave[c.chave] or {}
+		table.insert(d.consPorChave[c.chave], c)
+		for _, cx in ipairs(c.caixas or {}) do
+			d.caixas[cx.var] = d.caixas[cx.var] or { rotulo = cx.rotulo, seHabilidade = cx.seHabilidade, estados = {} }
+			d.caixas[cx.var].estados[c.estado] = true
+			-- caixas liga/desliga dos casos confirmados podem ser mudadas pelo set_config
+			CONFIG_ALLOWED[cx.var] = CONFIG_ALLOWED[cx.var] or { [true] = true, [false] = true }
+		end
+	end
+	for _, a in ipairs(raw.aplica) do
+		d.aplPorChave[a.chave] = d.aplPorChave[a.chave] or {}
+		table.insert(d.aplPorChave[a.chave], a)
+	end
+	condData = d
+	return d
+end
+
+-- O que está na build: nós pegos, linhas dos itens equipados (e joias da árvore), habilidades e suportes ativos.
+local function buildSources(env)
+	local src = {}
+	local function add(key, origem)
+		if not src[key] then src[key] = origem end
+	end
+	for id, node in pairs(build.spec.allocNodes) do
+		add("no:" .. tostring(id), { tipo = "arvore", nome = node.dn or node.name, id = id })
+	end
+	local function addItem(item, slotName)
+		for _, group in ipairs({ item.enchantModLines, item.runeModLines, item.implicitModLines, item.explicitModLines }) do
+			for _, ml in ipairs(group or {}) do
+				for line in (ml.line .. "\n"):gmatch("([^\n]*)\n") do
+					if line ~= "" then add("item:" .. normText(line), { tipo = "item", nome = item.name, slot = slotName, linha = line }) end
+				end
+			end
+		end
+	end
+	for _, slot in ipairs(equipmentSlots()) do
+		local item = build.itemsTab.items[slot.selItemId]
+		if item then addItem(item, slot.slotName) end
+	end
+	for nodeId, itemId in pairs(build.spec.jewels or {}) do
+		local item = build.itemsTab.items[itemId]
+		if item and build.spec.allocNodes[nodeId] then addItem(item, "Jewel") end
+	end
+	local skillNames = {}
+	for _, as in ipairs(env.player.activeSkillList or {}) do
+		for _, eff in ipairs(as.effectList or {}) do
+			local ge = eff.grantedEffect
+			if ge and ge.id then
+				add("skill:" .. ge.id, { tipo = ge.support and "suporte" or "habilidade", nome = ge.name })
+				if not ge.support and ge.name then skillNames[ge.name] = true end
+			end
+		end
+	end
+	return src, skillNames
+end
+
+local function condAtiva(env, c)
+	local db = c.lado == "enemy" and env.enemyDB or env.modDB
+	local kind, name = c.nome:match("^(%a+):(.+)$")
+	if kind == "Condition" then
+		return (db.conditions[name] and true) or db:Flag(nil, c.nome) or false
+	end
+	return (db.multipliers[name] or 0) > 0 or db:Sum("BASE", nil, c.nome) > 0
+end
+
+local function caixaVisivel(cx, skillNames)
+	if not cx.seHabilidade then return true end
+	for _, n in ipairs(cx.seHabilidade) do
+		if skillNames[n] then return true end
+	end
+	return false
+end
+
+local function conditionsReport(p)
+	requireBuild()
+	local d = loadCondData(p)
+	local env = runCalc()
+	local src, skillNames = buildSources(env)
+
+	-- quem aplica cada estado nesta build
+	local aplicadores = {}
+	local function addApl(estado, entry)
+		aplicadores[estado] = aplicadores[estado] or {}
+		table.insert(aplicadores[estado], entry)
+	end
+	for key, origem in pairs(src) do
+		for _, a in ipairs(d.aplPorChave[key] or {}) do addApl(a.estado, { texto = a.texto, origem = origem }) end
+	end
+	-- o que o PoB calcula para cada grupo de habilidade ativo (chance de inflamar etc.)
+	for gi, g in ipairs(build.skillsTab.socketGroupList) do
+		if g.enabled ~= false and #(g.gemList or {}) > 0 then
+			local ok, genv = pcall(runCalc, { mainSocketGroup = gi })
+			if ok and genv.player.mainSkill and not genv.player.mainSkill.disableReason then
+				local o = genv.player.output
+				local nome = mainSkillInfo(genv).name
+				-- ataques com arma guardam a chance por mão (output.MainHand / OffHand)
+				for estado, keys in pairs(SAIDAS_APLICA) do
+					local achou = false
+					for _, out in ipairs({ o, o.MainHand or {}, o.OffHand or {} }) do
+						for _, k in ipairs(keys) do
+							if not achou and type(out[k]) == "number" and out[k] > 0 then
+								addApl(estado, { pob = k, valor = out[k], origem = { tipo = "habilidade", nome = nome } })
+								achou = true
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	local linhas, input = {}, build.configTab.input
+	local keys = {}
+	for key in pairs(src) do keys[#keys + 1] = key end
+	table.sort(keys)
+	for _, key in ipairs(keys) do
+		for _, c in ipairs(d.consPorChave[key] or {}) do
+			local temFonte = aplicadores[c.estado] ~= nil or SEMPRE_TEM_FONTE[c.estado] or false
+			local l = { estado = c.estado, estadoPt = d.estados[c.estado] and d.estados[c.estado].pt, texto = c.texto, origem = src[key],
+				aplicadores = aplicadores[c.estado] }
+			if c.status == "sem-dado" then
+				l.status = "sem-dado"
+			else
+				local ativa = true
+				for _, cond in ipairs(c.conds) do
+					if not condAtiva(env, cond) then ativa = false end
+				end
+				local caixas = {}
+				for _, cx in ipairs(c.caixas or {}) do
+					if caixaVisivel(cx, skillNames) then caixas[#caixas + 1] = { var = cx.var, rotulo = cx.rotulo, ligada = input[cx.var] == true } end
+				end
+				l.caixas = caixas
+				if ativa then l.status = "ativo"
+				elseif not temFonte then l.status = "inativo"
+				elseif #caixas > 0 then l.status = "pode-ligar"
+				else l.status = "fonte-sem-caixa" end
+			end
+			linhas[#linhas + 1] = l
+		end
+	end
+
+	-- caixas da Configuração ligadas sem nada na build que aplique o estado
+	local semFonte = {}
+	local vars = {}
+	for var in pairs(d.caixas) do vars[#vars + 1] = var end
+	table.sort(vars)
+	for _, var in ipairs(vars) do
+		local cx = d.caixas[var]
+		if input[var] == true and caixaVisivel(cx, skillNames) then
+			local algum, lista = false, {}
+			for estado in pairs(cx.estados) do
+				lista[#lista + 1] = estado
+				if aplicadores[estado] or SEMPRE_TEM_FONTE[estado] then algum = true end
+			end
+			table.sort(lista)
+			if not algum then semFonte[#semFonte + 1] = { var = var, rotulo = cx.rotulo, estados = lista } end
+		end
+	end
+	return { linhas = linhas, caixasSemFonte = semFonte }
+end
+
+function commands.conditions(p)
+	return conditionsReport(p)
+end
+
+-- Liga as caixas dos casos "pode-ligar" (o PoB calcula, a build tem a fonte). Volta com o resumo novo e a lista.
+-- Para desfazer: set_config com value = nil em cada var.
+function commands.conditions_apply(p)
+	local r = conditionsReport(p)
+	local input = build.configTab.input
+	local ligadas, feito = {}, {}
+	for _, l in ipairs(r.linhas) do
+		if l.status == "pode-ligar" then
+			for _, cx in ipairs(l.caixas) do
+				if not cx.ligada and not feito[cx.var] then
+					feito[cx.var] = true
+					if originalConfig[cx.var] == nil then originalConfig[cx.var] = { value = input[cx.var] } end
+					input[cx.var] = true
+					ligadas[#ligadas + 1] = { var = cx.var, rotulo = cx.rotulo, estado = l.estado, linha = l.texto, aplicadores = l.aplicadores }
+				end
+			end
+		end
+	end
+	if #ligadas > 0 then
+		build.configTab:BuildModList()
+		build.buildFlag = true
+		runCallback("OnFrame")
+	end
+	return { ligadas = ligadas, summary = commands.summary() }
 end
 
 local function encode(t)

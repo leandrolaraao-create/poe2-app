@@ -3,12 +3,35 @@ import type { AppApi, EvaluationRecord } from '../shared/ipc'
 
 const api: AppApi = {
   getEngineStatus: () => ipcRenderer.invoke('engine:status'),
+  getDiagnostics: () => ipcRenderer.invoke('diagnostics'),
   importPobCode: (code) => ipcRenderer.invoke('build:importPobCode', code),
+  choosePobFile: () => ipcRenderer.invoke('build:choosePobFile'),
+  refreshPobFile: () => ipcRenderer.invoke('build:refreshPobFile'),
   getSkills: () => ipcRenderer.invoke('build:skills'),
+  supportRanking: () => ipcRenderer.invoke('build:supportRanking'),
+  rankGems: (mode, slots, supportLevel, pairs) => ipcRenderer.invoke('gems:run', mode, slots, supportLevel, pairs),
+  cancelGems: () => ipcRenderer.invoke('gems:cancel'),
+  onGemsProgress: (cb) => {
+    ipcRenderer.on('gems:progress', (_e, p) => cb(p))
+  },
   setMainSkill: (group, active) => ipcRenderer.invoke('build:setMainSkill', group, active),
+  trackSkill: (name, on) => ipcRenderer.invoke('build:trackSkill', name, on),
+  setResistPenalty: (value) => ipcRenderer.invoke('build:setResistPenalty', value),
+  nodeGains: (maxDist) => ipcRenderer.invoke('build:nodeGains', maxDist),
+  conditions: () => ipcRenderer.invoke('build:conditions'),
+  setConditionsAuto: (on) => ipcRenderer.invoke('build:setConditionsAuto', on),
+  toggleOverlayEdit: () => ipcRenderer.invoke('overlay:toggleEdit'),
+  clearOverlay: () => ipcRenderer.invoke('overlay:clear'),
   evaluateText: (text) => ipcRenderer.invoke('item:evaluateText', text),
   getSettings: () => ipcRenderer.invoke('settings:get'),
+  openLogs: () => ipcRenderer.invoke('app:openLogs'),
   setSettings: (s) => ipcRenderer.invoke('settings:set', s),
+  onRefreshed: (cb) => {
+    ipcRenderer.on('build:refreshed', (_e, r) => cb(r))
+  },
+  onSummary: (cb) => {
+    ipcRenderer.on('build:summary', (_e, s) => cb(s))
+  },
   onEvaluation: (cb) => {
     ipcRenderer.on('evaluation', (_e, r: EvaluationRecord) => cb(r))
   }

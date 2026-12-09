@@ -1,9 +1,19 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import type { AppSettings, EngineStatus, EvaluationRecord, ImportResult } from '@shared/ipc'
+import { gemPt } from '@shared/gemNames'
+import { computed, onMounted, ref, watch } from 'vue'
+import './theme/tokens.css'
+import HotkeyInput from './HotkeyInput.vue'
+import { hotKeyLabel } from '@shared/hotkeys'
+import { RESIST_PENALTIES, type NodeGainRow, type AppSettings, type Diagnostics, type EngineStatus, type EvaluationRecord, type ImportResult, type Result } from '@shared/ipc'
 import type { SkillList } from '@shared/engine'
 import { formatSource, formatStat } from './format'
+import { gameNum } from '@shared/numFormat'
 import EvaluationCard from './EvaluationCard.vue'
+import SupportRanking from './SupportRanking.vue'
+import GemRanking from './GemRanking.vue'
+import RankOrder from './RankOrder.vue'
+import SlotCriteria from './SlotCriteria.vue'
+import Conditions from './Conditions.vue'
 
 const status = ref<EngineStatus>({ state: 'parado' })
 const code = ref('')
@@ -15,6 +25,33 @@ const evaluations = ref<EvaluationRecord[]>([])
 const settings = ref<AppSettings>()
 const savedMsg = ref('')
 const itemText = ref('')
+const diag = ref<Diagnostics>()
+type Tab = 'personagem' | 'itens' | 'gemas' | 'arvore' | 'condicoes' | 'criterios' | 'config' | 'diag'
+const TABS: { id: Tab; label: string; icon: string }[] = [
+  { id: 'personagem', label: 'Personagem', icon: '👤' }, { id: 'itens', label: 'Itens avaliados', icon: '🛡' },
+  { id: 'gemas', label: 'Gemas', icon: '💎' }, { id: 'arvore', label: 'Árvore', icon: '✦' }, { id: 'condicoes', label: 'Condições', icon: '🔗' }, { id: 'criterios', label: 'Critérios', icon: '⚖' },
+  { id: 'config', label: 'Configurações', icon: '⚙' }, { id: 'diag', label: 'Diagnóstico', icon: '🩺' }
+]
+const tab = ref<Tab>('personagem')
+const condRef = ref<InstanceType<typeof Conditions>>()
+const condCounts = ref<[number, number, number]>()
+// build nova ou atualizada: confere as condições de novo (o resultado aparece no painel do personagem)
+watch(() => build.value?.summary, (s) => { condCounts.value = undefined; if (s) void condRef.value?.run() })
+/** abas que precisam do personagem importado */
+const needsBuild = (t: Tab) => t === 'gemas' || t === 'arvore'
+/** nomes das habilidades da build, sem repetir (a mesma gema em dois grupos é uma linha só) */
+const trackNames = computed(() => [...new Set((skills.value?.groups ?? []).flatMap((g) => g.actives.map((a) => a.name).filter((n): n is string => !!n)))])
+/** slots do personagem (do PoB); sem personagem, os de sempre */
+const BASE_SLOTS = ['Weapon 1', 'Weapon 2', 'Helmet', 'Body Armour', 'Gloves', 'Boots', 'Amulet', 'Ring 1', 'Ring 2', 'Belt']
+const charSlots = computed(() => build.value?.summary.slots?.filter((x) => !/^Flask/.test(x)) ?? BASE_SLOTS)
+const mainSel = computed(() => {
+  const g = skills.value?.groups.find((x) => x.index === skills.value?.mainGroup)
+  const a = g?.actives.find((x) => x.name === build.value?.summary.mainSkill?.name)
+  return g && a ? g.index + '.' + a.index : ''
+})
+function openLogs(): void { void window.app.openLogs() }
+async function loadDiag(): Promise<void> { diag.value = await window.app.getDiagnostics() }
+const mb = (v: number | undefined): string => (v !== undefined ? Math.round(v) + ' MB' : 'sem dado')
 
 async function evaluatePasted(): Promise<void> {
   await window.app.evaluateText(itemText.value)
@@ -29,6 +66,31 @@ async function refreshStatus(): Promise<void> {
   if (waiting && polls++ < 120) setTimeout(refreshStatus, 1000)
 }
 
+async function chooseFile(): Promise<void> {
+  busy.value = true
+  error.value = ''
+  const r = await window.app.choosePobFile()
+  busy.value = false
+  if (!r) return
+  settings.value = await window.app.getSettings()
+  await applyImport(r)
+}
+
+async function refreshFile(): Promise<void> {
+  busy.value = true
+  error.value = ''
+  const r = await window.app.refreshPobFile()
+  busy.value = false
+  await applyImport(r)
+}
+
+async function applyImport(r: Result<ImportResult>): Promise<void> {
+  if (!r.ok) { error.value = r.error; return }
+  build.value = r.value
+  const s = await window.app.getSkills()
+  skills.value = s.ok ? s.value : undefined
+}
+
 async function importCode(): Promise<void> {
   busy.value = true
   error.value = ''
@@ -41,16 +103,55 @@ async function importCode(): Promise<void> {
   skills.value = s.ok ? s.value : undefined
 }
 
+async function trackSkill(name: string, on: boolean): Promise<void> {
+  const list = await window.app.trackSkill(name, on)
+  if (settings.value) settings.value = { ...settings.value, trackedSkills: list }
+}
+
 async function chooseSkill(ev: Event): Promise<void> {
   const [g, a] = (ev.target as HTMLSelectElement).value.split('.').map(Number)
   const r = await window.app.setMainSkill(g!, a!)
   if (r.ok && build.value) build.value = { ...build.value, summary: r.value }
+  if (r.ok) { const s = await window.app.getSkills(); skills.value = s.ok ? s.value : undefined }
   else if (!r.ok) error.value = r.error
+}
+
+const nodeDist = ref(1)
+const nodeBusy = ref(false)
+const nodeRows = ref<NodeGainRow[]>()
+// build, skill principal ou penalidade mudaram: a lista antiga não vale mais
+watch(build, () => (nodeRows.value = undefined))
+const signed = (v: number, digits = 0): string => (v > 0 ? '+' : '') + v.toLocaleString('pt-BR', { maximumFractionDigits: digits, minimumFractionDigits: digits })
+async function loadNodeGains(): Promise<void> {
+  nodeBusy.value = true
+  const r = await window.app.nodeGains(nodeDist.value)
+  nodeBusy.value = false
+  if (r.ok) nodeRows.value = r.value
+  else error.value = r.error
+}
+
+async function onPenalty(v: string): Promise<void> {
+  const value = v === 'codigo' ? null : Number(v)
+  const r = await window.app.setResistPenalty(value)
+  if (r.ok && build.value) build.value = { ...build.value, summary: r.value }
+  else if (!r.ok) error.value = r.error
+  if (settings.value) settings.value = { ...settings.value, resistPenalty: value }
+}
+
+const clearedMsg = ref('')
+async function clearOverlay(): Promise<void> {
+  await window.app.clearOverlay()
+  clearedMsg.value = 'limpa'
+  setTimeout(() => (clearedMsg.value = ''), 1500)
+}
+
+function adjustInGame(): void {
+  void window.app.toggleOverlayEdit()
 }
 
 async function saveSettings(): Promise<void> {
   if (!settings.value) return
-  settings.value = await window.app.setSettings(settings.value)
+  settings.value = await window.app.setSettings(JSON.parse(JSON.stringify(settings.value)))
   savedMsg.value = 'salvo'
   setTimeout(() => (savedMsg.value = ''), 1500)
 }
@@ -58,6 +159,14 @@ async function saveSettings(): Promise<void> {
 onMounted(async () => {
   void refreshStatus()
   settings.value = await window.app.getSettings()
+  // skill trocada pela janela de análise no jogo: atualiza o resumo e o seletor daqui
+  window.app.onSummary(async (summary) => {
+    if (build.value) build.value = { ...build.value, summary }
+    const s = await window.app.getSkills()
+    skills.value = s.ok ? s.value : undefined
+  })
+  // tecla de atualizar apertada no jogo
+  window.app.onRefreshed((r) => void applyImport({ ok: true, value: r }))
   window.app.onEvaluation((r) => {
     evaluations.value = [r, ...evaluations.value].slice(0, 30)
   })
@@ -66,59 +175,61 @@ onMounted(async () => {
 
 <template>
   <main>
-    <header>
+    <header class="top">
+      <svg class="gem" viewBox="0 0 24 24"><path d="M12 2l7 4v9l-7 7-7-7V6z" fill="#8E1B13" stroke="#C9A45C" stroke-width="1.4" /><path d="M12 6l4 2.5v5L12 17l-4-3.5v-5z" fill="#D9503C" /></svg>
       <h1>PoE2 App</h1>
-      <span class="muted">
-        Motor: {{ status.state }}<span v-if="status.pobVersion"> · Path of Building {{ status.pobVersion }}</span>
-        <span v-if="status.message"> · {{ status.message }}</span>
-        <span v-if="status.update"> · {{ status.update }}</span>
-      </span>
+      <nav class="tabs">
+        <button v-for="t in TABS" :key="t.id" class="chip" :class="{ on: tab === t.id }" @click="tab = t.id">{{ t.icon }} {{ t.label }}</button>
+      </nav>
     </header>
-
+    <p v-if="error" class="erro barra">{{ error }} <button class="x" @click="error = ''">✕</button></p>
+    <div class="corpo">
+    <div class="frame conteudo">
+      <div v-show="tab === 'personagem'" class="pane">
     <section>
-      <h2>{{ build ? 'Reimportar build' : 'Importar build' }}</h2>
+      <h2>{{ build ? 'Reimportar personagem' : 'Importar personagem' }}</h2>
+      <p>
+        Aqui entram os dados do <strong>seu personagem</strong>: árvore, itens e habilidades. Quem busca esses dados no jogo é o
+        Path of Building (PoE2), um programa gratuito. O app lê o que ele montou de um destes jeitos:
+      </p>
+      <h3>Jeito 1 (recomendado): arquivo da build salvo no PoB</h3>
+      <ol class="passos">
+        <li>No PoB, importe o personagem (passos 2 a 4 do Jeito 2) e salve a build com <strong>Ctrl+S</strong>.</li>
+        <li>Aqui, clique em <strong>Escolher arquivo da build</strong> e escolha esse arquivo (fica em Documentos &gt; Path of Building (PoE2) &gt; Builds).</li>
+        <li>Trocou equipamento ou subiu de nível? No PoB, clique de novo em <strong>Passive Tree and Jewels</strong> e <strong>Items and Skills</strong>, salve (Ctrl+S) e aperte
+          <strong>{{ settings ? hotKeyLabel(settings.refreshKey) : 'a tecla de atualizar' }}</strong> no jogo (ou o botão abaixo). Os itens da janela de análise são recalculados com o personagem novo.</li>
+      </ol>
+      <p>
+        <button :disabled="busy || status.state !== 'pronto'" @click="chooseFile">Escolher arquivo da build</button>
+        <button :disabled="busy || !settings?.pobBuildFile || status.state !== 'pronto'" @click="refreshFile">Atualizar personagem</button>
+        <span class="muted"> {{ settings?.pobBuildFile || 'nenhum arquivo escolhido' }}</span>
+      </p>
+      <h3>Jeito 2: colar o código do PoB</h3>
+      <ol class="passos">
+        <li>Abra o <strong>Path of Building (PoE2)</strong> e crie uma build nova (só na primeira vez; depois, abra e salve sempre a mesma).</li>
+        <li>Vá na aba <strong>Import/Export Build</strong>.</li>
+        <li>Entre na sua conta da GGG quando ele pedir e escolha a <strong>liga</strong> e o <strong>personagem</strong>.</li>
+        <li>Clique em <strong>Passive Tree and Jewels</strong> e depois em <strong>Items and Skills</strong>.
+          <span class="erro">Não pule este passo:</span> sem ele o código sai vazio, sem os dados do seu personagem.</li>
+        <li>Em "Build Sharing", clique em <strong>Generate</strong> e depois em <strong>Copy</strong>.</li>
+        <li>Cole o código na caixa abaixo e clique em <strong>Importar</strong>.</li>
+      </ol>
       <p class="muted">
-        Cole o código de exportação do Path of Building (PoE2).
-        <span v-if="build">Trocou equipamento no jogo? Exporte de novo e cole aqui.</span>
-        O login pela conta da GGG fica desligado enquanto a GGG não aceitar cadastro de apps novos.
+        <span v-if="build">Trocou equipamento ou subiu de nível? Não precisa criar build nova: abra a mesma build no PoB e repita os passos 4 a 6. </span>
       </p>
       <textarea v-model="code" rows="3" placeholder="eNrtfWl..."></textarea>
       <button :disabled="busy || !code.trim() || status.state !== 'pronto'" @click="importCode">{{ busy ? 'Calculando…' : 'Importar' }}</button>
-      <p v-if="error" class="erro">{{ error }}</p>
     </section>
-
     <section v-if="build">
-      <h2>{{ build.summary.className }} {{ build.summary.ascendancy }} · nível {{ build.summary.level ?? 'sem dado' }}</h2>
-      <p class="muted">Origem: {{ formatSource(build.source) }} · Path of Building {{ status.pobVersion ?? 'sem dado' }}</p>
-      <label>
-        Skill principal (o DPS do selo é desta skill):
-        <select @change="chooseSkill">
-          <template v-for="g in skills?.groups ?? []" :key="g.index">
-            <option
-              v-for="a in g.actives"
-              :key="g.index + '.' + a.index"
-              :value="g.index + '.' + a.index"
-              :selected="build.summary.mainSkill?.name === a.name && skills?.mainGroup === g.index"
-            >
-              {{ a.name ?? '?' }} — DPS {{ a.CombinedDPS !== undefined ? Math.round(a.CombinedDPS).toLocaleString('pt-BR') : 'sem dado' }}
-              {{ a.disableReason ? '(desligada: ' + a.disableReason + ')' : '' }}
-            </option>
-          </template>
-        </select>
-      </label>
-      <p v-if="build.summary.mainSkill?.disableReason" class="erro">A skill principal está desligada no PoB: {{ build.summary.mainSkill.disableReason }}</p>
-      <table class="stats">
-        <tr><th>DPS</th><td>{{ formatStat(build.summary.stats, 'CombinedDPS') }}</td></tr>
-        <tr><th>Vida</th><td>{{ formatStat(build.summary.stats, 'Life') }}</td></tr>
-        <tr><th>ES</th><td>{{ formatStat(build.summary.stats, 'EnergyShield') }}</td></tr>
-        <tr><th>Fogo / Frio / Raio / Caos</th><td>
-          {{ formatStat(build.summary.stats, 'FireResist') }}% / {{ formatStat(build.summary.stats, 'ColdResist') }}% /
-          {{ formatStat(build.summary.stats, 'LightningResist') }}% / {{ formatStat(build.summary.stats, 'ChaosResist') }}%
-        </td></tr>
-      </table>
-      <p class="muted">Confira estes números com o painel de personagem do jogo.</p>
+      <p v-if="build.summary.mainSkill?.disableReason" class="erro">A habilidade principal está desligada no PoB: {{ build.summary.mainSkill.disableReason }}</p>
+      <p v-if="build.summary.equippedItems === 0 && build.summary.skillGroups === 0" class="erro">
+        Este código veio vazio (sem itens e sem habilidades): parece que foi gerado antes de trazer o personagem para o PoB.
+        No PoB, escolha o personagem, clique em "Passive Tree and Jewels" e em "Items and Skills", depois em "Generate"
+        e "Copy", e cole o código novo (passos 3 a 6 acima).
+      </p>
     </section>
-
+      </div>
+      <div v-show="tab === 'itens'" class="pane">
     <section>
       <h2>Itens avaliados</h2>
       <p class="muted">Com o jogo aberto, passe o mouse num item e aperte Ctrl+C (ou Ctrl+Alt+C). Ou cole aqui o texto de um item:</p>
@@ -126,7 +237,61 @@ onMounted(async () => {
       <button :disabled="!itemText.trim() || !build" @click="evaluatePasted">Avaliar texto</button>
       <EvaluationCard v-for="r in evaluations" :key="r.at" :record="r" />
     </section>
-
+      </div>
+      <div v-show="tab === 'gemas'" class="pane">
+        <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
+    <SupportRanking v-if="build" />
+    <GemRanking v-if="build" />
+      </div>
+      <div v-show="tab === 'arvore'" class="pane">
+        <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
+    <section v-if="build">
+      <h2>Ganho por nó da árvore</h2>
+      <p class="muted">
+        O PoB calcula quanto cada nó que você ainda não pegou muda o dano por segundo da habilidade principal, a vida e o escudo de energia, contando os
+        pontos do caminho até ele. Nó de atributo aparece uma vez para cada escolha (Força, Destreza, Inteligência).
+        No caminho de 2 ou 3 pontos, um nó de atributo no meio do caminho conta como ponto gasto, sem o bônus dele.
+        Os efeitos e os nomes dos nós notáveis vêm em português pela lista oficial do trade do jogo; efeito sem par fica
+        em inglês, marcado "(en)". Os nós pequenos não têm nome em português em nenhuma fonte que o app usa, então
+        aparecem pelo efeito.
+      </p>
+      <label>Até
+        <select v-model.number="nodeDist"><option :value="1">1 ponto (vizinhos)</option><option :value="2">2 pontos</option><option :value="3">3 pontos</option></select>
+        de distância <button :disabled="nodeBusy" @click="loadNodeGains">{{ nodeBusy ? 'Calculando…' : 'Calcular' }}</button>
+      </label>
+      <table v-if="nodeRows" class="nodes">
+        <tr><th>#</th><th>Nó</th><th>Pontos</th><th>Dano por segundo</th><th>Dano por ponto</th><th>Vida</th><th>Escudo de energia</th></tr>
+        <tr v-for="(r, i) in nodeRows.slice(0, 30)" :key="i">
+          <td>{{ i + 1 }}º</td>
+          <td v-if="r.namePt"><strong>{{ r.namePt }}</strong><span v-if="r.count > 1" class="muted"> ×{{ r.count }}</span><div class="muted">{{ r.stats.join(' · ') }}</div></td>
+          <td v-else><strong class="ef">{{ r.stats.join(' · ') || 'nó sem efeito listado' }}</strong><span v-if="r.count > 1" class="muted"> ×{{ r.count }}</span></td>
+          <td>{{ r.dist }}</td>
+          <td>{{ r.dps === undefined ? 'sem dado' : gameNum(r.dps, true) + (r.dpsPct !== undefined ? ' (' + signed(r.dpsPct, 1) + '%)' : '') }}</td>
+          <td>{{ r.dpsPerPoint === undefined ? 'sem dado' : gameNum(r.dpsPerPoint, true) }}</td>
+          <td>{{ r.life === undefined ? 'sem dado' : gameNum(r.life, true) }}</td>
+          <td>{{ r.es === undefined ? 'sem dado' : gameNum(r.es, true) }}</td>
+        </tr>
+      </table>
+      <p v-if="nodeRows && nodeRows.length > 30" class="muted">Mostrando os 30 primeiros de {{ nodeRows.length }}.</p>
+    </section>
+      </div>
+      <div v-show="tab === 'condicoes'" class="pane">
+        <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
+        <Conditions v-show="build" ref="condRef" @counts="(a, b, c) => (condCounts = [a, b, c])" />
+      </div>
+      <div v-show="tab === 'criterios'" class="pane">
+    <section v-if="settings">
+      <h2>Critérios do ranking da janela de análise</h2>
+      <p class="muted">Quem quebra algo da build fica sempre abaixo. Depois, cada slot usa primeiro os critérios próprios dele (se tiver) e em seguida os gerais, na ordem. O app só passa ao próximo critério quando empata no anterior.</p>
+      <h3>1. Critérios gerais</h3>
+      <RankOrder v-model="settings.rankOrder" />
+      <h3>2. Critérios por slot</h3>
+      <p class="muted">Um para cada slot do seu personagem{{ build ? '' : ' (importe o personagem para ver os slots dele)' }}. Ex.: Botas com "Velocidade de movimento" ficam: não quebra › velocidade › gerais.</p>
+      <SlotCriteria v-model="settings.rankOrderBySlot" :slots="charSlots" :general="settings.rankOrder" />
+      <p><button class="pri" @click="saveSettings">Salvar critérios</button> <span class="muted">{{ savedMsg }}</span></p>
+    </section>
+      </div>
+      <div v-show="tab === 'config'" class="pane">
     <section v-if="settings">
       <h2>Configurações</h2>
       <p class="muted">O app só escuta estas teclas; quem copia o item é o próprio jogo.</p>
@@ -134,20 +299,174 @@ onMounted(async () => {
       <label><input v-model="settings.copyKeys.ctrlAltC" type="checkbox" /> Avaliar com Ctrl+Alt+C (modo avançado)</label>
       <label>Tempo do selo na tela (segundos): <input v-model.number="settings.sealSeconds" type="number" min="1" max="10" /></label>
       <label>Título da janela do jogo: <input v-model="settings.gameWindowTitle" type="text" /></label>
+      <p class="muted">Para trocar um atalho, clique nele e aperte a tecla (pode ser com Ctrl, Alt ou Shift).</p>
+      <label>Mostrar/esconder a janela de análise no jogo:
+        <HotkeyInput v-model="settings.panelKey" :others="[settings.clearKey, settings.editKey, settings.refreshKey]" /></label>
+      <label>Apagar os números de posição em cima dos itens:
+        <HotkeyInput v-model="settings.clearKey" :others="[settings.panelKey, settings.editKey, settings.refreshKey]" /></label>
+      <label><input v-model="settings.clearAlsoList" type="checkbox" /> Essa tecla também apaga a lista da janela de análise</label>
+      <div class="opcao">Números de posição em cima dos itens:
+        <label><input v-model="settings.markersStay" type="radio" :value="true" /> ficam até eu apertar a tecla de apagar</label>
+        <label><input v-model="settings.markersStay" type="radio" :value="false" /> somem sozinhos depois de
+          <input v-model.number="settings.markerSeconds" type="number" min="2" max="300" :disabled="settings.markersStay" style="width: 4.5em" /> segundos</label>
+      </div>
+      <p class="muted">Cada item da janela de análise tem um ✕ para tirar só ele da lista.</p>
+      <label>Atualizar personagem (relê o arquivo da build salvo pelo PoB):
+        <HotkeyInput v-model="settings.refreshKey" :others="[settings.panelKey, settings.clearKey, settings.editKey]" /></label>
+      <label>Modo interativo da janela de análise (mover, redimensionar, rolar, escolher partes do equipamento e habilidade):
+        <HotkeyInput v-model="settings.editKey" :others="[settings.panelKey, settings.clearKey, settings.refreshKey]" />
+        <button @click="adjustInGame">ajustar agora</button></label>
+      <p><button @click="clearOverlay">Limpar a janela de análise</button> <span class="muted">{{ clearedMsg }}</span></p>
+      <p class="muted">
+        No modo interativo, a janela aparece no jogo com bordas amarelas: arraste pelo título para mover, puxe as bordas
+        ou os cantos para mudar o tamanho, role a lista com a roda do mouse, marque as partes do equipamento que quer ver e troque a habilidade
+        (o ranking é recalculado com ela). Aperte a mesma tecla para terminar; a posição fica salva.
+      </p>
+      <p class="muted">Os números ficam onde o mouse estava na tecla. Se você mexer o item ou trocar de aba, apague com esta tecla.</p>
       <button @click="saveSettings">Salvar</button> <span class="muted">{{ savedMsg }}</span>
       <p class="muted">O título da janela vale a partir da próxima vez que o app abrir.</p>
     </section>
+      </div>
+      <div v-show="tab === 'diag'" class="pane">
+    <section>
+      <h2>Diagnóstico</h2>
+      <button @click="loadDiag">Medir agora</button>
+      <button @click="openLogs">Abrir pasta do registro (logs)</button>
+      <p class="muted">Se algo parar de funcionar, mande o arquivo app.log dessa pasta. Ele não guarda o texto dos itens nem o que você digita.</p>
+      <table v-if="diag" class="stats">
+        <tr><th>Sistema</th><td>{{ diag.platform }}</td></tr>
+        <tr><th>Motor pronto em</th><td>{{ diag.engineBootMs !== undefined ? (diag.engineBootMs / 1000).toFixed(1) + ' s' : 'sem dado' }}</td></tr>
+        <tr><th>Memória do motor (conjunto de trabalho)</th><td>{{ mb(diag.engineRamMB) }}</td></tr>
+        <tr><th>Memória do motor (privada)</th><td>{{ mb(diag.enginePrivateMB) }}</td></tr>
+        <tr><th>Memória do app (conjunto de trabalho, soma)</th><td>{{ mb(diag.electronRamMB) }}</td></tr>
+        <tr><th>Memória do app (privada, soma)</th><td>{{ mb(diag.electronPrivateMB) }}</td></tr>
+        <tr v-for="(v, k) in diag.electronByType ?? {}" :key="k"><th>· processo {{ k }}</th><td>{{ mb(v) }}</td></tr>
+        <tr><th>Última avaliação</th><td>{{ diag.lastEvaluationMs !== undefined ? diag.lastEvaluationMs + ' ms' : 'sem dado' }}</td></tr>
+        <tr><th>Janela do jogo encontrada</th><td>{{ diag.gameAttached ? 'sim' : 'não' }}</td></tr>
+        <tr><th>Jogo em tela cheia exclusiva</th><td>{{ diag.gameFullscreen === undefined ? 'sem dado' : diag.gameFullscreen ? 'sim' : 'não' }}</td></tr>
+        <tr><th>Escuta do teclado</th><td>{{ diag.keyboardHook ? 'ligada' : 'desligada' }}</td></tr>
+        <tr v-if="diag.hookProblem"><th>Teclas do app</th><td class="erro">{{ diag.hookProblem }}</td></tr>
+        <tr v-if="diag.overlayError"><th>Erro ao ligar janela sobre o jogo/teclado</th><td class="erro">{{ diag.overlayError }}</td></tr>
+        <tr><th>Teclas recebidas pela escuta (com o jogo em foco)</th><td>{{ diag.keysSeen ? `${diag.keysSeen.total} (${diag.keysSeen.withGameFocus})` : 'sem dado' }}</td></tr>
+        <tr><th>Última tecla de copiar</th><td>{{ diag.lastCopyKey ? `${diag.lastCopyKey.key} às ${new Date(diag.lastCopyKey.at).toLocaleTimeString()}: ${diag.lastCopyKey.outcome}` : 'nenhuma desde que o app abriu' }}</td></tr>
+        <tr><th>Teclas de copiar ignoradas (jogo sem foco)</th><td>{{ diag.lastCopyKey?.ignoredNoFocus ?? 0 }}</td></tr>
+      </table>
+    </section>
+      </div>
+    </div>
+    <aside class="frame side">
+      <div class="sidehead">Seu personagem</div>
+      <template v-if="build">
+        <div class="cz nomep">{{ build.summary.className }} {{ build.summary.ascendancy }} · nível {{ build.summary.level ?? 'sem dado' }}</div>
+        <div class="muted mini">{{ formatSource(build.source) }}</div>
+        <div class="kvs">
+          <div class="kv"><span class="k">Dano/s</span><span class="v">{{ formatStat(build.summary.stats, 'CombinedDPS') }}</span></div>
+          <div class="kv"><span class="k">Vida</span><span class="v">{{ formatStat(build.summary.stats, 'Life') }}</span></div>
+          <div class="kv"><span class="k">Escudo</span><span class="v">{{ formatStat(build.summary.stats, 'EnergyShield') }}</span></div>
+          <div class="kv"><span class="k">Mana</span><span class="v">{{ formatStat(build.summary.stats, 'Mana') }}</span><span class="muted mini">livre {{ formatStat(build.summary.stats, 'ManaUnreserved') }}</span></div>
+          <div class="kv" title="ManaRegenRecovery do PoB: o PoB não separa regeneração dentro e fora de combate"><span class="k">Regen. mana</span><span class="v">{{ formatStat(build.summary.stats, 'ManaRegenRecovery') }}/s</span></div>
+          <div class="kv"><span class="k">Resist.</span><span class="v"><span class="fogo">{{ formatStat(build.summary.stats, 'FireResist') }}</span> / <span class="frio">{{ formatStat(build.summary.stats, 'ColdResist') }}</span> / <span class="raio">{{ formatStat(build.summary.stats, 'LightningResist') }}</span> / <span class="caos">{{ formatStat(build.summary.stats, 'ChaosResist') }}</span></span></div>
+        </div>
+        <div class="muted mini">Confira com o painel de personagem do jogo.</div>
+      <div class="lbl">Habilidade principal</div>
+      <label class="sel">
+        <select :value="mainSel" @change="chooseSkill">
+          <template v-for="g in skills?.groups ?? []" :key="g.index">
+            <option
+              v-for="a in g.actives"
+              :key="g.index + '.' + a.index"
+              :value="g.index + '.' + a.index"
+            >
+              {{ gemPt(a.name) ?? '?' }} — dano por segundo {{ gameNum(a.CombinedDPS) }}
+              {{ a.disableReason ? '(desligada: ' + a.disableReason + ')' : '' }}
+            </option>
+          </template>
+        </select>
+      </label>
+      <div class="lbl" title="cada habilidade marcada ganha a sua linha de dano por segundo em cada item; o ranking usa a principal">Acompanhar nas análises</div>
+      <div class="track">
+          <label v-for="n in trackNames" :key="n" class="trackchip">
+            <input type="checkbox" :checked="settings?.trackedSkills.includes(n)" @change="trackSkill(n, ($event.target as HTMLInputElement).checked)" />
+            {{ gemPt(n) }}
+          </label>
+      </div>
+        <div v-if="condCounts && (condCounts[0] || condCounts[1] || condCounts[2])" class="condside">
+          <a href="#" @click.prevent="tab = 'condicoes'">🔗 Condições:
+            <span v-if="condCounts[0]" class="perda">{{ condCounts[0] }} sem render</span><span v-if="condCounts[0] && condCounts[1]"> · </span>
+            <span v-if="condCounts[1]" class="ouro">{{ condCounts[1] }} para ligar</span>
+            <div v-if="condCounts[2]" class="perda">⚠ {{ condCounts[2] }} caixa(s) do PoB ligada(s) sem fonte</div></a>
+        </div>
+        <div class="lbl">Penalidade de resistência</div>
+          <select :value="settings?.resistPenalty ?? 'codigo'" @change="onPenalty(($event.target as HTMLSelectElement).value)">
+            <option value="codigo">a do código do PoB ({{ build.summary.resistPenalty ?? -60 }}%)</option>
+            <option v-for="p in RESIST_PENALTIES" :key="p.value" :value="p.value">{{ p.label }}</option>
+          </select>
+          <div class="muted mini">o jogo aplica a do ato em que você está; o app não tem como saber qual é</div>
+        <button class="full" :disabled="busy || !settings?.pobBuildFile || status.state !== 'pronto'" @click="refreshFile">⟳ Atualizar personagem</button>
+      </template>
+      <p v-else class="muted">Nenhum personagem ainda. Importe na aba <a href="#" @click.prevent="tab = 'personagem'">Personagem</a>.</p>
+      <div class="muted mini rodape">
+        {{ status.appVersion ? 'versão ' + status.appVersion : '' }}<span v-if="status.appCommit"> ({{ status.appCommit }})</span> · motor {{ status.state }}<span v-if="status.pobVersion"> · PoB {{ status.pobVersion }}</span>
+        <span v-if="status.message"> · {{ status.message }}</span><span v-if="status.update"> · {{ status.update }}</span>
+      </div>
+    </aside>
+    </div>
   </main>
 </template>
 
 <style>
-body { font-family: system-ui, sans-serif; background: #15151a; color: #e6e6e6; margin: 1.5rem; }
-header { display: flex; gap: 1rem; align-items: baseline; }
-section { margin-top: 1.5rem; }
-textarea, input[type='text'], input[type='number'], select { background: #22222a; color: inherit; border: 1px solid #444; }
-textarea { width: 100%; }
+body { margin: 0; background: var(--pedra-0); color: var(--pergaminho); font: 14px var(--fonte-corpo); font-variant-numeric: tabular-nums; }
+main { padding: 12px 18px 24px; }
+h1, h2, h3, .cz, .sidehead { font-family: var(--fonte-titulo); color: var(--ouro-claro); letter-spacing: 0.04em; }
+h1 { font-size: 20px; margin: 0; }
+h2 { font-size: 16px; margin: 4px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--bronze); text-transform: uppercase; letter-spacing: 0.06em; }
+h3 { font-size: 14px; margin: 14px 0 6px; }
+.top { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+.top .gem { width: 26px; height: 26px; }
+.tabs { display: flex; gap: 4px; margin-left: 14px; flex-wrap: wrap; }
+.chip { display: inline-flex; align-items: center; gap: 5px; font: 500 13px var(--fonte-corpo); color: var(--cinza); cursor: pointer; background: var(--pedra-2); border: 1px solid var(--bronze); border-radius: var(--raio-borda); padding: 5px 12px; }
+.chip:hover { color: var(--pergaminho); border-color: var(--ouro); }
+.chip.on { color: var(--ouro-claro); border-color: var(--ouro); background: rgba(201, 164, 92, 0.16); }
+.corpo { display: flex; gap: 12px; align-items: flex-start; }
+.frame { background: linear-gradient(180deg, rgba(32, 27, 23, 0.97) 0, var(--pedra-1) 64px); border: 1px solid var(--bronze); border-top: 2px solid var(--ouro); border-radius: var(--raio-borda); }
+.conteudo { flex: 1; min-width: 0; padding: 10px 16px 16px; }
+.side { width: 270px; flex: none; padding: 10px 12px; position: sticky; top: 12px; }
+.condside { margin: 8px 0; font-size: 13px; }
+.condside a { color: var(--pergaminho); text-decoration: none; }
+.condside .perda { color: var(--perda); }
+.condside .ouro { color: var(--ouro-claro); }
+.side .sidehead { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; padding-bottom: 4px; margin-bottom: 8px; border-bottom: 1px solid var(--bronze); }
+.side .nomep { font-size: 15px; }
+.side select { width: 100%; }
+.side .rodape { margin-top: 12px; }
+.kvs { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 4px; }
+.kv { display: flex; gap: 8px; align-items: baseline; }
+.kv .k, .lbl { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cinza); }
+.lbl { margin: 12px 0 4px; }
+.kv .v { font-weight: 600; }
+.fogo { color: var(--fogo); } .frio { color: var(--frio); } .raio { color: var(--raio); } .caos { color: var(--caos); }
+.mini { font-size: 11.5px; }
+.track { display: flex; flex-wrap: wrap; gap: 4px; max-height: 150px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--ouro) transparent; }
+.trackchip { display: inline-flex !important; align-items: center; gap: 4px; margin: 0 !important; font-size: 12px; background: var(--pedra-2); border: 1px solid var(--bronze); border-radius: var(--raio-borda); padding: 2px 8px; }
+section { margin-top: 1rem; }
+a { color: var(--ouro); }
+button { font: 600 13px var(--fonte-corpo); padding: 5px 12px; border-radius: var(--raio-borda); border: 1px solid var(--bronze); background: var(--pedra-2); color: var(--pergaminho); cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--ouro); }
+button:disabled { opacity: 0.5; cursor: default; }
+button.pri { background: var(--ouro); color: var(--pedra-0); border-color: var(--ouro-claro); }
+button.full { width: 100%; margin-top: 12px; }
+button.x { padding: 0 6px; margin-left: 8px; }
+.erro.barra { background: rgba(179, 38, 30, 0.2); border: 1px solid var(--sangue); border-radius: var(--raio-borda); padding: 6px 10px; }
+textarea, input[type='text'], input[type='number'], select { background: var(--pedra-2); color: inherit; border: 1px solid var(--bronze); border-radius: var(--raio-borda); padding: 3px 6px; font: inherit; }
+textarea { width: 100%; box-sizing: border-box; }
 label { display: block; margin: 0.3rem 0; }
-.muted { color: #9a9aa5; }
-.erro { color: #ff7b7b; }
-.stats th { text-align: left; padding-right: 1rem; font-weight: 400; color: #9a9aa5; }
+.nodes td, .nodes th { text-align: left; padding: 3px 12px 3px 0; vertical-align: top; }
+.nodes th, .stats th { color: var(--cinza); font-weight: 600; font-size: 12px; }
+.nodes tr + tr td { border-top: 1px solid rgba(74, 59, 42, 0.5); }
+.passos { margin: 0.3rem 0 0.6rem; padding-left: 1.4rem; line-height: 1.6; }
+.nodes strong.ef { color: var(--pergaminho); font-weight: 500; }
+strong, b { color: var(--ouro-claro); }
+.muted { color: var(--cinza); }
+.erro { color: var(--perda); }
+.stats th { text-align: left; padding-right: 1rem; }
 </style>

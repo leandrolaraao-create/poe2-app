@@ -1,9 +1,10 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { EngineProcess } from '../engine/EngineProcess'
-import { evaluate, type ItemEvaluation } from '@shared/evaluate'
+import { evaluate, sameShown, type ItemEvaluation } from '@shared/evaluate'
+import type { CompareResult } from '@shared/engine'
 import { ModDictionary, type TradeStatsFile } from './modDictionary'
-import { crossCheck, parseCtrlC, toPobRaw, type BaseResolver, type ParsedLine, type PropMismatch } from './ctrlc'
+import { crossCheck, parseCtrlC, toPobRaw, type BaseResolver, type ParsedItem, type ParsedLine, type PropMismatch } from './ctrlc'
 import { loadBaseResolver } from './baseNames'
 
 export interface EvaluationOutcome {
@@ -22,9 +23,31 @@ export interface EvaluationOutcome {
   itemName?: string
 }
 
+const BASE_KEYS = ['physMin', 'physMax', 'attackRate', 'critChance', 'reloadTime', 'armour', 'energyShield', 'spirit'] as const
+
+/**
+ * Base pt sem par certo: entre as bases en do mesmo trecho da lista do trade, fica a única cujos valores de base
+ * no PoB batem com as propriedades NÃO "(augmented)" do texto do jogo. Duas fontes de dado tendo que concordar;
+ * se sobrar zero ou mais de uma, continua sem dado.
+ */
+export async function resolveBaseByProps(engine: Pick<EngineProcess, 'request'>, parsed: ParsedItem, candidates: string[]): Promise<{ en?: string; why?: string }> {
+  if (candidates.length === 0) return {}
+  const keys = BASE_KEYS.filter((k) => parsed.shown[k] !== undefined && !parsed.augmented.includes(k))
+  if (keys.length === 0) return { why: `base "${parsed.basePt}": o texto não tem propriedade sem mod para reconhecer a base` }
+  const res = await engine.request('base_info', { names: candidates })
+  const infos = Array.isArray(res) ? res : []
+  const close = (a: number, b: number) => Math.abs(a - b) < 0.005
+  const hits = infos.filter((b) => keys.every((k) => b[k] !== undefined && close(b[k]!, parsed.shown[k]!)))
+  if (hits.length === 1) return { en: hits[0]!.name }
+  return { why: `base "${parsed.basePt}": ${hits.length} bases possíveis pelas propriedades, sem dado para escolher` }
+}
+
 /** Ctrl+C -> PoB -> avaliação. Um pedido de cada vez (a tecla já garante isso). */
 export class ItemEvaluator {
-  private dict: ModDictionary
+  /** skills acompanhadas (grupo e ativa no PoB), além da principal */
+  track: { group: number; active: number }[] = []
+
+  readonly dict: ModDictionary
   private bases?: BaseResolver
 
   constructor(private readonly engine: EngineProcess, dataDir: string) {
@@ -44,20 +67,69 @@ export class ItemEvaluator {
     } catch (err) {
       return { ok: false, error: (err as Error).message, skippedLines: [], pobUnsupported: [], mismatches: [], warnings: [] }
     }
-    if (!parsed.baseEn) return { ok: false, error: parsed.warnings[0], skippedLines: [], pobUnsupported: [], mismatches: [], warnings: parsed.warnings }
+    if (!parsed.baseEn && parsed.basePt && this.bases) {
+      const r = await resolveBaseByProps(this.engine, parsed, this.bases.candidates(parsed.basePt))
+      if (r.en) { parsed.baseEn = r.en; parsed.warnings.push(`base "${parsed.basePt}" reconhecida pelas propriedades: ${r.en}`) }
+      else if (r.why) parsed.warnings.push(r.why)
+    }
+    if (!parsed.baseEn) {
+      const msg = parsed.basePt
+        ? `base "${parsed.basePt}" sem par em inglês nos dados do trade: o PoB não consegue calcular este item`
+        : `não achei a base no nome "${parsed.name ?? '?'}": o PoB não consegue calcular este item`
+      return { ok: false, error: msg, skippedLines: [], pobUnsupported: [], mismatches: [], warnings: [msg, ...parsed.warnings], itemName: parsed.name }
+    }
     const { raw, skipped } = toPobRaw(parsed)
     try {
-      const result = await this.engine.request('compare', { raw })
+      const result = await this.engine.request('compare', { raw, track: this.track })
       if (result.slots.length === 0) {
         return { ok: false, error: 'este item não vai em nenhum slot de equipamento da build', skippedLines: skipped, pobUnsupported: result.item.unsupportedLines, mismatches: [], warnings: parsed.warnings, itemName: parsed.name }
       }
       const props = Array.isArray(result.item.props) ? {} : result.item.props
+      const evaluation = evaluate(result)
+      try {
+        const others = await this.otherEffects(parsed, result)
+        for (const s of evaluation.slots) s.others = others.get(s.slot) ?? []
+      } catch { /* sem a lista de outros efeitos: o resto da avaliação vale */ }
       return {
-        ok: true, evaluation: evaluate(result), skippedLines: skipped, pobUnsupported: result.item.unsupportedLines,
+        ok: true, evaluation, skippedLines: skipped, pobUnsupported: result.item.unsupportedLines,
         mismatches: crossCheck(parsed.shown, props), warnings: parsed.warnings, itemName: parsed.name ?? parsed.basePt
       }
     } catch (err) {
       return { ok: false, error: (err as Error).message, skippedLines: skipped, pobUnsupported: [], mismatches: [], warnings: parsed.warnings }
     }
+  }
+
+  /**
+   * Nada do item some: cada mod que não mexe em nenhum número mostrado vai para "outros efeitos", com o motivo.
+   * Como saber: o PoB calcula o item sem aquele mod; se nada mostrado muda (nem o DPS das skills acompanhadas), o mod não
+   * entra nas contas mostradas. Linhas sem tradução e linhas que o PoB não entende também vão para a lista.
+   */
+  private async otherEffects(parsed: ParsedItem, full: CompareResult): Promise<Map<string, string[]>> {
+    const out = new Map<string, string[]>(full.slots.map((s) => [s.slot, []]))
+    const addAll = (line: string) => out.forEach((l) => l.push(line))
+    const unsupported = new Set(full.item.unsupportedLines)
+    const fullTracked = (slot: string) => {
+      const s = full.slots.find((x) => x.slot === slot)
+      return Array.isArray(s?.trackedAfter) ? s!.trackedAfter.map((t) => t.dps) : []
+    }
+    let checks = 0
+    for (let i = 0; i < parsed.lines.length; i++) {
+      const l = parsed.lines[i]!
+      if (l.status !== 'traduzida' || !l.en) { addAll(`${l.pt} · o app não traduziu esta linha: fora das contas`); continue }
+      if (unsupported.has(l.en)) { addAll(`${l.pt} · o PoB não calcula este efeito`); continue }
+      if (/^Grants Skill:/.test(l.en)) { addAll(`${l.pt} · skill do item: DPS dela ainda sem dado`); continue }
+      if (++checks > 12) break
+      const { raw } = toPobRaw({ ...parsed, lines: parsed.lines.filter((_, j) => j !== i) })
+      const without = await this.engine.request('compare', { raw, track: this.track })
+      for (const s of full.slots) {
+        const w = without.slots.find((x) => x.slot === s.slot)
+        if (!w) continue
+        const tw = Array.isArray(w.trackedAfter) ? w.trackedAfter.map((t) => t.dps) : []
+        const tf = fullTracked(s.slot)
+        const sameTracked = tf.every((v, k) => v === tw[k] || (typeof v === 'number' && typeof tw[k] === 'number' && Math.abs(v - tw[k]!) <= 1e-6))
+        if (sameShown(s.after, w.after) && sameTracked) out.get(s.slot)!.push(`${l.pt} · não muda nenhum número mostrado`)
+      }
+    }
+    return out
   }
 }

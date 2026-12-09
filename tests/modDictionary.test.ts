@@ -74,3 +74,10 @@ describe('dicionário de mods pt-BR -> inglês (dados do trade oficial)', () => 
     throw new Error('não achado: ' + enText)
   }
 })
+
+describe('forma negativa (reduzido/menos) que o trade não lista', () => {
+  it('traduz pela forma positiva e troca só a palavra', () => {
+    expect(dict.translateLine('Requisitos de atributo reduzidos em 15%')).toMatchObject({ status: 'traduzida', en: '15% reduced Attribute Requirements' })
+    expect(dict.translateLine('Requisitos de atributo aumentados em 15%')).toMatchObject({ status: 'traduzida', en: '15% increased Attribute Requirements' })
+  })
+})

@@ -9,12 +9,16 @@ export interface EngineStatus {
   message?: string
   /** resultado da última procura por versão nova do PoB */
   update?: string
+  /** versão do app (0.1.<execução da CI>) e commit, para saber qual instalador está rodando */
+  appVersion?: string
+  appCommit?: string
 }
 
 /** De onde veio a build atual. */
 export type BuildSource =
   | { kind: 'codigo-pob'; importedAt: string }
   | { kind: 'api-ggg'; characterName: string; importedAt: string }
+  | { kind: 'arquivo-pob'; file: string; importedAt: string }
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string }
 
@@ -23,18 +27,113 @@ export interface ImportResult {
   source: BuildSource
 }
 
+
+import type { SlotGroup } from './ranking'
+import type { HotKey } from './hotkeys'
+import type { NodeGainRow } from './nodeGains'
+export type { NodeGainRow }
+
 export interface AppSettings {
   /** quais teclas de copiar do jogo disparam a avaliação */
   copyKeys: { ctrlC: boolean; ctrlAltC: boolean }
   /** quanto tempo o selo fica na tela */
   sealSeconds: number
+  /** números de rank em cima dos itens: true = ficam até a tecla de limpar; false = somem sozinhos */
+  markersStay: boolean
+  /** quando somem sozinhos: depois de quantos segundos */
+  markerSeconds: number
+  /** a tecla de limpar os números também apaga a lista da janela de análise */
+  clearAlsoList: boolean
+  /** ordem dos critérios do ranking (depois de "não quebra nada"); padrão DPS, EHP */
+  rankOrder: import('./rankCriteria').CriterionId[]
+  /** critérios próprios por slot (vêm antes dos gerais); slot sem lista = só os gerais */
+  rankOrderBySlot: Record<string, import('./rankCriteria').CriterionId[]>
   /** título da janela do jogo (para prender o overlay) */
   gameWindowTitle: string
+  /** tecla que mostra/esconde a janela de análise no overlay ('' = desligada) */
+  panelKey: HotKey | null
+  /** tecla que apaga os números de rank em cima dos itens ('' = desligada) */
+  clearKey: HotKey | null
+  /** tecla que liga/desliga o modo de mover e redimensionar a janela de análise com o mouse */
+  editKey: HotKey | null
+  /** tecla que relê o arquivo da build salvo pelo PoB (atualizar personagem) */
+  refreshKey: HotKey | null
+  /** arquivo .xml da build salvo pelo Path of Building; '' = nenhum */
+  pobBuildFile: string
+  /** skills que a pessoa acompanha nas análises (pelo nome): cada uma ganha a sua linha de DPS em cada item */
+  trackedSkills: string[]
+  /** penalidade de resistência usada nas contas: null = a que veio no código do PoB; senão 0, -10 … -60 */
+  resistPenalty: number | null
+  /** liga sozinho as caixas da Configuração do PoB quando a build aplica o estado e o PoB calcula (grafo de condições) */
+  conditionsAuto: boolean
+  /** posição e tamanho da janela de análise, em % da janela do jogo */
+  panelRect: PanelRect
+}
+
+export interface PanelRect {
+  /** canto esquerdo, % da largura do jogo */
+  x: number
+  /** topo, % da altura do jogo */
+  y: number
+  /** largura, % da largura do jogo */
+  w: number
+  /** altura máxima, % da altura do jogo */
+  h: number
+}
+
+export const RESIST_PENALTIES = [
+  { value: 0, label: 'Ato 1 (0%)' }, { value: -10, label: 'Ato 2 (−10%)' }, { value: -20, label: 'Ato 3 (−20%)' },
+  { value: -30, label: 'Ato 4 (−30%)' }, { value: -40, label: 'Ato 5 (−40%)' }, { value: -50, label: 'Ato 6 (−50%)' },
+  { value: -60, label: 'Fim de jogo (−60%)' }
+] as const
+
+
+/** Item que não deu para avaliar (fica fora do ranking, listado à parte). */
+export interface PanelError {
+  at: string
+  name: string
+  error: string
+}
+
+/** Número do rank em cima do lugar onde o mouse estava na tecla (posição relativa à janela do jogo). */
+export interface RankMarker {
+  x: number
+  y: number
+  /** "1" ou, para item que cabe em mais de um slot, "1/3" na ordem dos slots */
+  label: string
+  verdict: SealPayload['verdict']
+}
+
+export interface PanelPayload {
+  visible: boolean
+  groups: (SlotGroup & { slotLabels?: string[] })[]
+  errors: PanelError[]
+  markers: RankMarker[]
+  rect: PanelRect
+  /** modo interativo: a janela recebe o mouse (arrastar, redimensionar, rolar, filtrar slots, trocar skill) */
+  editing: boolean
+  /** skills da build para trocar no modo interativo; o DPS do ranking é da marcada */
+  skills: OverlaySkill[]
+  /** recalculando o ranking (ex.: trocou a skill) */
+  busy?: string
+  /** ordem dos critérios do ranking (nomes curtos), para mostrar no topo */
+  order?: string[]
+}
+
+export interface OverlaySkill {
+  group: number
+  active: number
+  name: string
+  selected: boolean
+  /** acompanhada nas análises (linha de DPS própria em cada item) */
+  tracked: boolean
 }
 
 /** Uma avaliação feita pela tecla, para o painel mostrar com todos os detalhes. */
 export interface EvaluationRecord {
   at: string
+  /** tempo da avaliação inteira (texto -> PoB -> selo), em ms */
+  ms?: number
   itemName?: string
   ok: boolean
   error?: string
@@ -44,14 +143,89 @@ export interface EvaluationRecord {
   mismatches: { prop: string; game: number; pob?: number }[]
 }
 
+/** Medições para o teste no PC (etapa 9). */
+export interface Diagnostics {
+  platform: string
+  engineBootMs?: number
+  engineRamMB?: number
+  /** soma do conjunto de trabalho de todos os processos do Electron (conta DLLs compartilhadas mais de uma vez) */
+  electronRamMB?: number
+  /** soma da memória privada (só Windows/macOS; no Linux fica sem dado) */
+  electronPrivateMB?: number
+  /** memória privada por tipo de processo (Browser, GPU, Tab, Utility…); conjunto de trabalho quando não há privada */
+  electronByType?: Record<string, number>
+  /** memória privada do motor (só Windows) */
+  enginePrivateMB?: number
+  lastEvaluationMs?: number
+  gameAttached: boolean
+  gameFullscreen?: boolean
+  keyboardHook: boolean
+  /** última vez que a tecla de copiar foi apertada e o que o app fez com ela */
+  lastCopyKey?: CopyKeyTrace
+  /** por que o overlay/escuta do teclado não ligou (mensagem do erro) */
+  overlayError?: string
+  /** escuta do teclado parada, explicada para a pessoa */
+  hookProblem?: string
+  /** quantas teclas a escuta recebeu desde que o app abriu, e quantas com o jogo em foco (só conta; não guarda quais) */
+  keysSeen?: { total: number; withGameFocus: number }
+}
+
+export type CopyKeyOutcome =
+  | 'jogo sem foco'
+  | 'tecla segurada (ignorada)'
+  | 'ainda lendo a anterior'
+  | 'esperando o jogo copiar'
+  | 'o jogo não copiou item'
+  | 'item lido'
+  | 'mesmo texto da cópia anterior'
+
+export interface CopyKeyTrace {
+  at: string
+  key: string
+  outcome: CopyKeyOutcome
+  /** quantas vezes a tecla de copiar foi ignorada por o jogo não estar em foco, desde que o app abriu */
+  ignoredNoFocus: number
+}
+
 export interface AppApi {
+  getDiagnostics(): Promise<Diagnostics>
+  /** abre a pasta do registro (logs) no Explorer */
+  openLogs(): Promise<void>
   getEngineStatus(): Promise<EngineStatus>
   importPobCode(code: string): Promise<Result<ImportResult>>
+  /** escolhe o arquivo da build salvo pelo PoB (abre a janela de arquivos) e importa */
+  choosePobFile(): Promise<Result<ImportResult> | undefined>
+  /** relê o arquivo da build já escolhido */
+  refreshPobFile(): Promise<Result<ImportResult>>
   getSkills(): Promise<Result<SkillList>>
+  /** ranking de skills e suportes (só gemas da build; calculado pelo PoB) */
+  supportRanking(): Promise<Result<import('./supportRanking').SupportView>>
+  /** ranking de gemas pelo nível do personagem (motor separado) */
+  rankGems(mode: import('./gemRank').GemRankMode, slots: number, supportLevel?: number, pairs?: boolean): Promise<Result<import('./gemRank').GemRankResult>>
+  cancelGems(): Promise<void>
+  onGemsProgress(cb: (p: import('./gemRank').GemRankProgress) => void): void
   setMainSkill(group: number, active: number): Promise<Result<BuildSummary>>
+  /** marca/desmarca uma skill para acompanhar nas análises; devolve a lista nova */
+  trackSkill(name: string, on: boolean): Promise<string[]>
+  /** liga/desliga o modo de mover e redimensionar a janela de análise no overlay */
+  toggleOverlayEdit(): Promise<void>
+  /** apaga os itens da janela de análise */
+  clearOverlay(): Promise<void>
+  /** null = usar a do código do PoB */
+  setResistPenalty(value: number | null): Promise<Result<BuildSummary>>
+  /** ganho de cada nó da árvore até maxDist pontos de distância */
+  nodeGains(maxDist: number): Promise<Result<NodeGainRow[]>>
+  /** linhas da build que dependem de um estado (inativo, pode ligar, sem dado...) */
+  conditions(): Promise<Result<import('./conditions').ConditionView>>
+  /** liga/desliga as caixas que o app liga sozinho; devolve a lista nova e o resumo da build */
+  setConditionsAuto(on: boolean): Promise<Result<{ view: import('./conditions').ConditionView; summary: BuildSummary }>>
   getSettings(): Promise<AppSettings>
   setSettings(s: AppSettings): Promise<AppSettings>
   onEvaluation(cb: (r: EvaluationRecord) => void): void
+  /** a skill principal mudou pelo overlay: resumo novo da build */
+  onSummary(cb: (s: BuildSummary) => void): void
+  /** o personagem foi atualizado pela tecla no jogo */
+  onRefreshed(cb: (r: ImportResult) => void): void
   evaluateText(text: string): Promise<void>
 }
 
@@ -70,4 +244,17 @@ export interface SealPayload {
 
 export interface OverlayApi {
   onSeal(cb: (p: SealPayload) => void): void
+  onPanel(cb: (p: PanelPayload) => void): void
+  /** onde a janela pega o clique (px da janela) e se um arrasto está em andamento; o app liga o clique pela posição do mouse */
+  setHitAreas(rects: { x: number; y: number; w: number; h: number }[], dragging: boolean): void
+  /** posição/tamanho novos da janela de análise (fim do arrasto) */
+  saveRect(r: PanelRect): void
+  /** modo interativo: trocar a skill principal (o ranking é recalculado com ela) */
+  setSkill(group: number, active: number): void
+  /** marca/desmarca uma skill para acompanhar nas análises */
+  trackSkill(name: string, on: boolean): void
+  /** modo interativo: apagar os itens da janela */
+  clear(): void
+  /** fechar itens da lista (pelas chaves) */
+  removeItems(keys: string[]): void
 }

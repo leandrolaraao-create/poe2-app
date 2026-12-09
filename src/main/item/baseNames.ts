@@ -19,7 +19,15 @@ export interface BaseMapStats {
   unresolved: number
 }
 
-export function buildBaseMap(pt: TradeItemsFile, en: TradeItemsFile): { map: Map<string, string>; stats: BaseMapStats; unresolved: string[] } {
+export interface BaseMap {
+  map: Map<string, string>
+  stats: BaseMapStats
+  unresolved: string[]
+  /** base pt sem par -> bases en do mesmo trecho entre âncoras (uma delas é a certa) */
+  candidates: Map<string, string[]>
+}
+
+export function buildBaseMap(pt: TradeItemsFile, en: TradeItemsFile): BaseMap {
   const isU = (e: { flags?: { unique?: boolean } }) => !!e.flags?.unique
   const known = new Map<string, string>()
   for (const gp of pt.result) {
@@ -31,6 +39,7 @@ export function buildBaseMap(pt: TradeItemsFile, en: TradeItemsFile): { map: Map
   }
   const map = new Map<string, string>()
   const unresolved: string[] = []
+  const candidates = new Map<string, string[]>()
   const stats: BaseMapStats = { anchors: 0, pairedBetweenAnchors: 0, unresolved: 0 }
   for (const gp of pt.result) {
     const ge = en.result.find((g) => g.id === gp.id)
@@ -54,22 +63,25 @@ export function buildBaseMap(pt: TradeItemsFile, en: TradeItemsFile): { map: Map
         stats.pairedBetweenAnchors += sp.length
       } else {
         unresolved.push(...sp)
+        for (const t of sp) candidates.set(t, se)
         stats.unresolved += sp.length
       }
     }
   }
-  return { map, stats, unresolved }
+  return { map, stats, unresolved, candidates }
 }
 
 export function loadBaseResolver(pt: TradeItemsFile, en: TradeItemsFile): BaseResolver {
-  const { map } = buildBaseMap(pt, en)
-  const byLength = [...map.keys()].sort((a, b) => b.length - a.length)
+  const { map, candidates } = buildBaseMap(pt, en)
+  const byLength = [...map.keys(), ...candidates.keys()].sort((a, b) => b.length - a.length)
   return {
     exact: (n) => map.get(n),
+    candidates: (n) => candidates.get(n) ?? [],
     findIn: (full) => {
-      // Item mágico: o nome junta prefixo + base + sufixo. A base é o maior nome de base contido no texto.
+      // Item mágico: o nome junta prefixo + base + sufixo. A base é o maior nome de base contido no texto
+      // (com ou sem par em inglês; sem par, `en` fica vazio e quem chama tenta pelas propriedades).
       const pt = byLength.find((b) => full.includes(b))
-      return pt ? { pt, en: map.get(pt)! } : undefined
+      return pt ? { pt, en: map.get(pt) } : undefined
     }
   }
 }

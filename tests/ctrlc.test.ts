@@ -42,10 +42,10 @@ describe('Ctrl+C em português (amostras reais, modo avançado)', () => {
     expect(it.lines.filter((l) => l.kind === 'implicit').map((l) => l.en)).toEqual(['+138 to Armour'])
   })
 
-  it('sem a lista de bases, avisa em vez de chutar', () => {
+  it('sem a lista de bases, não inventa a base em inglês', () => {
     const it = parseCtrlC(sample('05-raro-luvas.txt'), dict)
+    expect(it.basePt).toBe('Luvas Intrincadas')
     expect(it.baseEn).toBeUndefined()
-    expect(it.warnings[0]).toMatch(/Luvas Intrincadas/)
   })
 
   it('todas as linhas de mod das 13 amostras: traduzidas ou marcadas, nunca inventadas', () => {
@@ -60,5 +60,18 @@ describe('Ctrl+C em português (amostras reais, modo avançado)', () => {
 
   it('texto que não é item', () => {
     expect(() => parseCtrlC('qualquer coisa', dict)).toThrow(CtrlCError)
+  })
+
+  it('item Normal (branco): só a base, sem nome', () => {
+    // montado no formato das amostras (raridade "Normal" vista no print do Leandro de 08/12; falta amostra real)
+    const t = 'Classe do Item: Peitorais\nRaridade: Normal\nCouraça Enferrujada\n--------\nArmadura: 35\n--------\nRequer: Nível 5\n--------\nNível do Item: 10\n'
+    expect(parseCtrlC(t, dict)).toMatchObject({ rarity: 'NORMAL', name: undefined, basePt: 'Couraça Enferrujada', itemLevel: 10 })
+  })
+
+  it('skill concedida pelo item vira "Grants Skill" para o PoB', () => {
+    const it = parseCtrlC(sample('03-raro-cetro.txt'), dict)
+    expect(it.lines.find((l) => l.pt.startsWith('Concede'))).toMatchObject({ en: 'Grants Skill: Level 8 Malice', status: 'traduzida', kind: 'implicit' })
+    const t = 'Classe do Item: Cajados\nRaridade: Mágico\nCajado Cinzento Selante da Absorção\n--------\nConcede Habilidade: Disparo Flamejante nível 2\n--------\nNível do Item: 10\n'
+    expect(parseCtrlC(t, dict).lines[0]).toMatchObject({ en: 'Grants Skill: Level 2 Firebolt' })
   })
 })

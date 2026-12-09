@@ -32,6 +32,11 @@ export class KeyGate {
     return this.combos.some((c) => c.keycode === e.keycode && c.ctrl === e.ctrlKey && c.alt === e.altKey && c.shift === e.shiftKey)
   }
 
+  /** a tecla bate com algum atalho? (sem mexer no estado de tecla segurada) */
+  matches(e: KeyEventLike): boolean {
+    return this.combos.some((c) => c.keycode === e.keycode && c.ctrl === e.ctrlKey && c.alt === e.altKey && c.shift === e.shiftKey)
+  }
+
   up(e: { keycode: number }): void {
     this.held.delete(e.keycode)
   }

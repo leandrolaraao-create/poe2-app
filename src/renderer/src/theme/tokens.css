@@ -1,0 +1,42 @@
+/* Identidade visual do app (escolhida em 2026-12-08: ícone Gema lapidada).
+   Ainda não importado pelos componentes: entra quando as PRs da fase 1 forem mescladas.
+   Fontes: Cinzel e Inter, SIL OFL 1.1 (licenças em ./fonts). */
+
+@font-face { font-family: 'Cinzel'; font-weight: 600; font-display: swap; src: url('./fonts/cinzel-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Cinzel'; font-weight: 700; font-display: swap; src: url('./fonts/cinzel-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Inter'; font-weight: 400; font-display: swap; src: url('./fonts/inter-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Inter'; font-weight: 500; font-display: swap; src: url('./fonts/inter-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Inter'; font-weight: 600; font-display: swap; src: url('./fonts/inter-latin-600-normal.woff2') format('woff2'); }
+
+:root {
+  /* superfícies */
+  --pedra-0: #0B0A09;      /* fundo da janela */
+  --pedra-1: #15120F;      /* painéis e overlay */
+  --pedra-2: #201B17;      /* linhas, campos, cabeçalho */
+  --overlay-bg: rgba(21, 18, 15, 0.94);
+  --bronze: #4A3B2A;       /* bordas */
+
+  /* acento */
+  --ouro: #C9A45C;         /* moldura, foco, botão primário */
+  --ouro-claro: #E8CD8E;   /* títulos */
+  --sangue: #B3261E;       /* marca e alerta de cap */
+
+  /* texto */
+  --pergaminho: #ECE3D0;   /* texto e números */
+  --cinza: #A39886;        /* texto secundário */
+  --sem-dado: #7A7266;     /* valor desconhecido: escrever "sem dado", nunca 0 */
+
+  /* variação: sempre com ▲/▼, a cor só reforça */
+  --ganho: #5FD3B5;
+  --perda: #F2884B;
+
+  /* resistências: só no rótulo */
+  --fogo: #F07A4A;
+  --frio: #7CC4F0;
+  --raio: #E9CF4E;
+  --caos: #C08AE0;
+
+  --raio-borda: 4px;
+  --fonte-titulo: 'Cinzel', Georgia, serif;
+  --fonte-corpo: 'Inter', 'Segoe UI', system-ui, sans-serif;
+}

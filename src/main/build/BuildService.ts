@@ -6,6 +6,8 @@ import { decodePobCode } from './pobCode'
 /** Guarda a build atual e de onde ela veio (a tela sempre mostra a origem). */
 export class BuildService {
   private source?: BuildSource
+  /** XML da última build importada (para carregar num motor separado, ex.: ranking de gemas) */
+  lastXml?: string
 
   constructor(private readonly engine: EngineProcess) {}
 
@@ -13,19 +15,33 @@ export class BuildService {
   async importPobCode(code: string): Promise<{ summary: BuildSummary; source: BuildSource }> {
     const xml = decodePobCode(code)
     const summary = await this.engine.request('load_xml', { xml, name: 'importada' })
+    this.lastXml = xml
     this.source = { kind: 'codigo-pob', importedAt: new Date().toISOString() }
     return { summary, source: this.source }
   }
 
+  /** Arquivo .xml que o próprio PoB salvou (Ctrl+S): mesmo conteúdo do código, sem copiar e colar. */
+  async importPobFile(xml: string, file: string): Promise<{ summary: BuildSummary; source: BuildSource }> {
+    const summary = await this.engine.request('load_xml', { xml, name: 'arquivo' })
+    this.lastXml = xml
+    this.source = { kind: 'arquivo-pob', file, importedAt: new Date().toISOString() }
+    return { summary, source: this.source }
+  }
+
   /** Caminho principal: JSON do personagem vindo da API oficial (GET /character/poe2/<nome>). */
-  async importCharacterJson(json: string, characterName: string): Promise<{ summary: BuildSummary; source: BuildSource }> {
+  async importCharacterJson(json: string, characterName: string, kind: 'api-ggg' = 'api-ggg'): Promise<{ summary: BuildSummary; source: BuildSource }> {
     const summary = await this.engine.request('load_character_json', { json })
-    this.source = { kind: 'api-ggg', characterName, importedAt: new Date().toISOString() }
+    this.source = { kind, characterName, importedAt: new Date().toISOString() }
     return { summary, source: this.source }
   }
 
   skills(): Promise<SkillList> {
     return this.engine.request('skills')
+  }
+
+  /** Penalidade de resistência da config do PoB. null = a que veio no código. */
+  setResistPenalty(value: number | null): Promise<BuildSummary> {
+    return this.engine.request('set_config', { name: 'resistancePenalty', value })
   }
 
   setMainSkill(group: number, active: number): Promise<BuildSummary> {

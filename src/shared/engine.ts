@@ -9,6 +9,11 @@ export type StatKey =
   | 'FireResistOverCap' | 'ColdResistOverCap' | 'LightningResistOverCap' | 'ChaosResistOverCap'
   | 'Str' | 'Dex' | 'Int' | 'ReqStr' | 'ReqDex' | 'ReqInt'
   | 'Armour' | 'Evasion' | 'TotalEHP'
+  | 'Spirit' | 'SpiritUnreserved' | 'EffectiveBlockChance' | 'EffectiveSpellBlockChance'
+  | 'PhysicalMaximumHitTaken' | 'FireMaximumHitTaken' | 'ColdMaximumHitTaken' | 'LightningMaximumHitTaken' | 'ChaosMaximumHitTaken'
+  | 'MinMaximumHitTaken'
+  | 'EffectiveMovementSpeedMod' | 'LifeRegenRecovery' | 'StunThreshold'
+  | 'CritMultiplier' | 'TotalDotDPS' | 'BleedDPS' | 'IgniteDPS' | 'PoisonDPS' | 'AreaOfEffectRadius' | 'ProjectileCount' | 'MeleeEvadeChance' | 'ProjectileEvadeChance' | 'DeflectChance' | 'EnergyShieldRegenRecovery' | 'EnergyShieldRecharge' | 'EnergyShieldRechargeDelay' | 'ManaRegenRecovery' | 'LifeLeechGainRate' | 'ManaLeechGainRate'
 
 export type Stats = Partial<Record<StatKey, number>>
 
@@ -48,6 +53,14 @@ export interface BuildSummary {
   level?: number
   mainSkill?: MainSkill
   stats: Stats
+  /** itens equipados nos slots de equipamento */
+  equippedItems?: number
+  /** slots de equipamento que o personagem tem (nomes do PoB: "Weapon 1", "Ring 2"…) */
+  slots?: string[]
+  /** grupos de gema */
+  skillGroups?: number
+  /** penalidade de resistência elemental da config do PoB; ausente = padrão do PoB (-60, fim de jogo) */
+  resistPenalty?: number
 }
 
 export interface SkillGroup {
@@ -79,6 +92,16 @@ export interface SlotComparison {
   after: Stats
   reqSourcesAfter?: ReqSources
   mainSkillAfter?: MainSkill
+  /** DPS de cada skill acompanhada com este item (mesma ordem de CompareResult.tracked); ausente = sem dado */
+  trackedAfter?: { dps?: number }[] | Record<string, never>
+}
+
+export interface TrackedSkillDps {
+  group: number
+  active: number
+  name?: string
+  /** DPS com o equipado; ausente = sem dado */
+  before?: number
 }
 
 export interface CompareResult {
@@ -88,6 +111,8 @@ export interface CompareResult {
   mainSkillBefore?: MainSkill
   /** nível do personagem na build */
   level?: number
+  /** skills que a pessoa marcou para acompanhar */
+  tracked?: TrackedSkillDps[] | Record<string, never>
   slots: SlotComparison[]
 }
 
@@ -105,5 +130,176 @@ export interface EngineCommands {
   skills: { params: Record<string, never>; result: SkillList }
   set_main_skill: { params: { group: number; active?: number }; result: BuildSummary }
   equipped: { params: Record<string, never>; result: EquippedSlot[] }
-  compare: { params: { raw: string; slots?: Record<string, true> }; result: CompareResult }
+  gem_catalog: { params: { supportLevel?: number }; result: GemCatalog }
+  gem_actives: { params: { ids: string[] }; result: ComboResult[] | Record<string, never> }
+  gem_singles: { params: { active: string; candidates: string[] }; result: { base: ComboResult; singles: ComboResult[] | Record<string, never> } }
+  gem_combos: { params: { active: string; combos: string[][] }; result: ComboResult[] | Record<string, never> }
+  gem_pairs: { params: { active: string; supports: string[]; partners: string[] }; result: { base: ComboResult; pairs: ComboResult[] | Record<string, never> } }
+  support_ranking: { params: { seconds?: number }; result: SupportRanking }
+  compare: { params: { raw: string; slots?: Record<string, true>; track?: { group: number; active: number }[] }; result: CompareResult }
+  /** caixas liga/desliga do grafo de condições só ficam liberadas depois de um `conditions` */
+  set_config: { params: { name: 'resistancePenalty'; value: number | null } | { name: string; value: boolean | null }; result: BuildSummary }
+  /** dataPath = caminho do condicoes.json, ou data = o texto dele; depois de carregado, pode vir vazio */
+  conditions: { params: { dataPath?: string; data?: string }; result: ConditionsReport }
+  conditions_apply: { params: { dataPath?: string; data?: string }; result: { ligadas: ConditionBoxOn[] | Record<string, never>; summary: BuildSummary } }
+  node_gains: { params: { maxDist: number }; result: NodeGains }
+  base_info: { params: { names: string[] }; result: BaseInfo[] | Record<string, never> }
+}
+
+/**
+ * Grafo de condições (src/shared/data/condicoes.json). Para cada linha da build que depende de um estado:
+ * - ativo: o PoB já conta a condição;
+ * - pode-ligar: a build aplica o estado e o PoB tem caixa liga/desliga (conditions_apply liga);
+ * - fonte-sem-caixa: a build aplica o estado, mas o PoB não tem caixa simples;
+ * - inativo: nada na build aplica o estado (a linha não rende nada);
+ * - sem-dado: o PoB não calcula esta linha.
+ * Textos em inglês (dados do PoB); estadoPt vem do trade oficial.
+ */
+export type ConditionStatus = 'ativo' | 'pode-ligar' | 'fonte-sem-caixa' | 'inativo' | 'sem-dado'
+export interface ConditionSource {
+  tipo: 'arvore' | 'item' | 'habilidade' | 'suporte'
+  nome?: string
+  id?: number
+  slot?: string
+  /** linha do item como está na build */
+  linha?: string
+}
+export interface ConditionApplier {
+  /** linha do jogo que aplica o estado (catálogo) */
+  texto?: string
+  /** ou o número do PoB que prova (ex.: IgniteChanceOnHit) */
+  pob?: string
+  valor?: number
+  origem: ConditionSource
+}
+export interface ConditionLine {
+  estado: string
+  estadoPt?: string
+  texto: string
+  origem: ConditionSource
+  status: ConditionStatus
+  caixas?: { var: string; rotulo: string; ligada: boolean }[] | Record<string, never>
+  aplicadores?: ConditionApplier[]
+}
+export interface ConditionsReport {
+  linhas: ConditionLine[] | Record<string, never>
+  /** caixas da Configuração ligadas sem nada na build que aplique o estado */
+  caixasSemFonte: { var: string; rotulo: string; estados: string[] }[] | Record<string, never>
+}
+export interface ConditionBoxOn {
+  var: string
+  rotulo: string
+  estado: string
+  linha: string
+  aplicadores?: ConditionApplier[]
+}
+
+/** Ganho de cada nó da árvore ainda não pego (com o caminho até ele). Textos em inglês, dos dados da árvore do PoB. */
+export interface NodeGains {
+  before: Stats
+  nodes: { id: number; name: string; type?: string; dist: number; stats: string[]; after: Stats }[]
+}
+
+/** Valores de base do PoB (sem mods nem qualidade). */
+export interface BaseInfo {
+  name: string
+  type: string
+  physMin?: number
+  physMax?: number
+  attackRate?: number
+  critChance?: number
+  reloadTime?: number
+  armour?: number
+  evasion?: number
+  energyShield?: number
+  spirit?: number
+}
+
+/** Números de requisito/recurso depois de uma troca (do PoB). */
+export type ReqStats = Partial<Record<'Str' | 'Dex' | 'Int' | 'ReqStr' | 'ReqDex' | 'ReqInt' | 'SpiritUnreserved' | 'ManaUnreserved' | 'ManaCost' | 'LifeUnreserved' | 'LifeCost', number>>
+
+export interface SupportSwap {
+  /** suporte que sai desta skill (vai para a outra) */
+  out: string
+  /** suporte que entra (vem da outra skill) */
+  in: string
+  fromGroup: number
+  fromSkill?: string
+  /** DPS desta skill com a troca */
+  dps?: number
+  /** DPS da outra skill antes e depois (ela recebe o suporte que saiu) */
+  otherBefore?: number
+  otherDps?: number
+  disableReason?: string
+  after: ReqStats
+}
+
+export interface SkillSupports {
+  group: number
+  name?: string
+  dps?: number
+  disableReason?: string
+  /** suportes ligados nesta skill e o DPS dela sem cada um */
+  supports: { index: number; name: string; dpsWithout?: number }[] | Record<string, never>
+  swaps: SupportSwap[] | Record<string, never>
+}
+
+export interface SupportRanking {
+  skills: SkillSupports[] | Record<string, never>
+  /** true = o tempo acabou antes de testar tudo */
+  partial: boolean
+  seconds?: number
+  before: ReqStats
+}
+
+/** Gema do banco do PoB, no maior nível que o personagem pode usar (cenário declarado). */
+export interface GemInfo {
+  id: string
+  name: string
+  support: boolean
+  /** nível da gema que o personagem pode usar; ausente = nível do personagem ainda não libera */
+  level?: number
+  /** nível de personagem que libera a gema (quando ainda não libera) */
+  needLevel?: number
+  /** suporte: nível da gema de suporte bruta que ele pede (tier) quando passa do escolhido */
+  needSupportGem?: number
+  req: { str: number; dex: number; int: number }
+  missing?: { str?: number; dex?: number; int?: number }
+  usable: boolean
+  tags?: string
+  /** tier da gema no jogo (0 = não cai como gema comum: linhagem, skill de item, antiga) */
+  tier?: number
+}
+
+export interface GemCatalog {
+  level?: number
+  /** maior nível de gema de skill que o personagem usa */
+  skillGemLevel?: number
+  /** nível de gema de suporte bruta considerado (tier máximo dos suportes) */
+  supportLevel?: number
+  /** o mesmo, calculado pelo nível do personagem (padrão) */
+  autoSupportLevel?: number
+  attrs: { Str?: number; Dex?: number; Int?: number }
+  actives: GemInfo[] | Record<string, never>
+  supports: GemInfo[] | Record<string, never>
+  /** maior número de suportes numa skill da build hoje */
+  maxSupports: number
+  spiritFree?: number
+  manaFree?: number
+}
+
+export interface ComboResult {
+  id?: string
+  dps?: number
+  disableReason?: string
+  manaCost?: number
+  manaFree?: number
+  spiritFree?: number
+  /** usos por segundo da habilidade (Speed do PoB) */
+  speed?: number
+  /** mana regenerada por segundo (ManaRegenRecovery do PoB) */
+  manaRegen?: number
+  /** pares de skills: caixas da Configuração do PoB ligadas para a parceira (rótulo do PoB, em inglês) */
+  checks?: string[]
+  error?: string
 }
