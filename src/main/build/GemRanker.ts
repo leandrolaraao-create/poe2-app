@@ -5,7 +5,7 @@
 //   Rápido: um suporte de cada vez (o melhor de cada passo). Segundos; pode não achar o máximo absoluto.
 //   Completo: todas as combinações entre os melhores suportes de cada skill (os que mais ajudam sozinhos).
 import type { ComboResult, EngineCommands, GemCatalog, GemInfo } from '@shared/engine'
-import type { GemRankMode, GemRankProgress, GemRankResult, GemRankRow } from '@shared/gemRank'
+import type { GemPair, GemRankMode, GemRankProgress, GemRankResult, GemRankRow } from '@shared/gemRank'
 
 type Req = <K extends keyof EngineCommands>(cmd: K, params: EngineCommands[K]['params']) => Promise<EngineCommands[K]['result']>
 
@@ -25,6 +25,10 @@ export interface GemRankOptions {
   poolSize?: number
   /** skills que estão na build hoje, com o DPS atual */
   current?: { name: string; dps?: number }[]
+  /** testar pares de skills (skill + parceira na build, com as caixas da Configuração do PoB) */
+  pairs?: boolean
+  /** quantas parceiras mostrar por skill */
+  maxPairs?: number
   onProgress?(p: GemRankProgress): void
   cancelled?(): boolean
 }
@@ -107,7 +111,7 @@ export async function rankGems(req: Req, opt: GemRankOptions): Promise<GemRankRe
   const future = actives.filter((g) => !g.usable && dmg(g) > floor).sort((a, b) => dmg(b) - dmg(a)).slice(0, 5)
   const all = [...chosen.map((g) => ({ g, fut: false })), ...future.map((g) => ({ g, fut: true }))]
 
-  const rows: { row: GemRankRow; fut: boolean }[] = []
+  const rows: { row: GemRankRow; fut: boolean; id: string; supIds: string[] }[] = []
   const pool = opt.poolSize ?? poolFor(opt.slots)
   // estimativa de contas para o tempo que falta
   const perSkill = opt.mode === 'rapido' ? supports.length * opt.slots : supports.length + choose(Math.min(pool, supports.length), Math.min(opt.slots, pool))
@@ -153,16 +157,50 @@ export async function rankGems(req: Req, opt: GemRankOptions): Promise<GemRankRe
       }
     }
     rows.push({
-      fut,
+      fut, id: g.id, supIds: best.ids,
       row: {
         name: g.name, level: g.level, baseDps, supports: best.ids.map((id) => supById.get(id)?.name ?? id), dps: best.r.dps,
         currentDps: opt.current?.find((c) => c.name === g.name)?.dps, missing: fut ? missingText(g, cat.level) : undefined, breaks: breaksOf(best.r, cat)
       }
     })
   }
+  // Pares de skills: cada skill que pode usar (com a melhor combinação de suportes) e cada outra skill que o
+  // personagem pode usar na build junto, com as caixas da Configuração do PoB dela ligadas. Só fica o que o PoB
+  // diz que aumenta o DPS (mais de 1%).
+  let pairsTested = 0
+  if (opt.pairs && !cancelled()) {
+    const partners = actives.filter((g) => g.usable)
+    const todo = rows.filter((r) => !r.fut && typeof r.row.dps === 'number' && r.row.dps > 0)
+    let leftPairs = todo.length * partners.length
+    for (let i = 0; i < todo.length && !cancelled(); i++) {
+      const r = todo[i]!
+      const list = partners.filter((p) => p.id !== r.id).map((p) => p.id)
+      const found: GemPair[] = []
+      let baseDps: number | undefined
+      for (let c = 0; c < list.length && !cancelled(); c += 60) {
+        progress(`pares de skills: ${r.row.name} (${i + 1} de ${todo.length})`, i, todo.length, leftPairs)
+        const batch = list.slice(c, c + 60)
+        const res = await req('gem_pairs', { active: r.id, supports: r.supIds, partners: batch })
+        doneCalcs += batch.length + 1; leftPairs -= batch.length; pairsTested += batch.length
+        baseDps = res.base.dps
+        for (const x of arr<ComboResult>(res.pairs)) {
+          if (typeof x.dps !== 'number' || !baseDps || x.dps <= baseDps * 1.01) continue
+          const pg = actives.find((a) => a.id === x.id)!
+          const br = breaksOf(x, cat)
+          // a parceira sozinha: se o PoB a desliga (ex.: pede arma que você não usa), o ganho não vale e ela sai
+          const pb = baseById.get(pg.id)
+          if (pb?.disableReason) continue
+          found.push({ partner: pg.name, level: pg.level, dps: x.dps, pct: ((x.dps - baseDps) / baseDps) * 100, checks: x.checks ?? [],
+            partnerManaCost: baseById.get(pg.id)?.manaCost, spiritFree: x.spiritFree, breaks: br })
+        }
+      }
+      found.sort((a, b) => (a.breaks.length - b.breaks.length) || (b.dps ?? 0) - (a.dps ?? 0))
+      r.row.pairs = found.slice(0, opt.maxPairs ?? 3)
+    }
+  }
   const byDps = (a: GemRankRow, b: GemRankRow) => (a.breaks.length - b.breaks.length) || (b.dps ?? 0) - (a.dps ?? 0)
   return {
-    mode: opt.mode, slots: opt.slots, level: cat.level, skillGemLevel: cat.skillGemLevel, supportLevel: cat.supportLevel, autoSupportLevel: cat.autoSupportLevel, supportsTested: supports.length, pool: opt.mode === 'completo' ? pool : undefined, cancelled: cancelled(), seconds: (Date.now() - t0) / 1000,
+    mode: opt.mode, slots: opt.slots, level: cat.level, skillGemLevel: cat.skillGemLevel, supportLevel: cat.supportLevel, autoSupportLevel: cat.autoSupportLevel, supportsTested: supports.length, pairsTested: opt.pairs ? pairsTested : undefined, pool: opt.mode === 'completo' ? pool : undefined, cancelled: cancelled(), seconds: (Date.now() - t0) / 1000,
     usable: rows.filter((r) => !r.fut).map((r) => r.row).sort(byDps),
     future: rows.filter((r) => r.fut).map((r) => r.row).sort(byDps)
   }

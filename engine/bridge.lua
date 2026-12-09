@@ -638,7 +638,7 @@ function commands.gem_catalog(p)
 end
 
 -- Grupo temporário com a skill e os suportes; mede o DPS dela como skill principal e tira o grupo.
-local function evalGems(activeId, supportIds)
+local function evalGems(activeId, supportIds, partnerIds)
 	local charLevel = build.characterLevel or 1
 	local groups = build.skillsTab.socketGroupList
 	local function gem(id)
@@ -649,17 +649,44 @@ local function evalGems(activeId, supportIds)
 	end
 	local g = { enabled = true, label = "", gemList = { gem(activeId) }, mainActiveSkill = 1, mainActiveSkillCalcs = 1 }
 	for _, id in ipairs(supportIds or {}) do g.gemList[#g.gemList + 1] = gem(id) end
+	local n0 = #groups
 	groups[#groups + 1] = g
 	local idx = #groups
-	local ok, a, b = pcall(function()
+	-- skills parceiras (ex.: Parede de Fogo para a Centelha): cada uma no seu grupo, ligada, sem ser a principal
+	local extra = {}
+	for _, id in ipairs(partnerIds or {}) do
+		local pg = { enabled = true, label = "", gemList = { gem(id) }, mainActiveSkill = 1, mainActiveSkillCalcs = 1 }
+		groups[#groups + 1] = pg
+		extra[#extra + 1] = pg
+	end
+	local ok, a = pcall(function()
 		build.skillsTab:ProcessSocketGroup(g)
+		for _, pg in ipairs(extra) do build.skillsTab:ProcessSocketGroup(pg) end
 		local env = runCalc({ mainSocketGroup = idx })
 		if not env.player.mainSkill then env = runCalc({ mainSocketGroup = idx }) end
 		return env
 	end)
-	table.remove(groups, idx)
+	for i = #groups, n0 + 1, -1 do table.remove(groups, i) end
 	if not ok then error(a) end
 	return a
+end
+
+-- Caixas da aba Configuration do PoB ligadas a uma skill (ifSkill), só as de marcar (sim/não).
+local varList
+local function skillChecks(gd)
+	varList = varList or LoadModule("Modules/ConfigOptions")
+	local names = { [gd.name] = true }
+	if gd.grantedEffect and gd.grantedEffect.name then names[gd.grantedEffect.name] = true end
+	local out = {}
+	for _, v in ipairs(varList) do
+		if v.var and v.type == "check" and v.ifSkill then
+			local list = type(v.ifSkill) == "table" and v.ifSkill or { v.ifSkill }
+			for _, sname in ipairs(list) do
+				if names[sname] then out[#out + 1] = v; break end
+			end
+		end
+	end
+	return out
 end
 
 local function comboResult(env)
@@ -700,6 +727,37 @@ function commands.gem_singles(p)
 end
 
 -- Várias combinações de suportes para uma skill (o app manda em lotes: progresso e cancelar)
+-- Pares de skills: a skill (com os suportes dados) e cada parceira na build ao mesmo tempo, com as caixas da
+-- Configuração do PoB que pertencem à parceira ligadas (ex.: Parede de Fogo: "Projectile Travelled through?").
+-- Devolve o DPS da skill principal em cada caso; quem decide se a parceira ajuda é a conta do PoB.
+function commands.gem_pairs(p)
+	requireBuild()
+	local input = build.configTab.input
+	local base = comboResult(evalGems(p.active, p.supports or {}))
+	local out = { base = base, pairs = {} }
+	for _, pid in ipairs(p.partners or {}) do
+		local gd = data.gems[pid]
+		if gd and pid ~= p.active then
+			local checks = skillChecks(gd)
+			local saved, labels = {}, {}
+			for _, v in ipairs(checks) do
+				saved[v.var] = { value = input[v.var] }; input[v.var] = true
+				-- rótulo sem os códigos de cor do PoB (^xRRGGBB, ^7)
+				labels[#labels + 1] = (v.label or v.var):gsub("%^x%x%x%x%x%x%x", ""):gsub("%^%d", "")
+			end
+			if #checks > 0 then build.configTab:BuildModList() end
+			local ok, env = pcall(evalGems, p.active, p.supports or {}, { pid })
+			for var, sv in pairs(saved) do input[var] = sv.value end
+			if #checks > 0 then build.configTab:BuildModList() end
+			local r = ok and comboResult(env) or { error = tostring(env) }
+			r.id = pid
+			r.checks = #labels > 0 and labels or nil
+			out.pairs[#out.pairs + 1] = r
+		end
+	end
+	return out
+end
+
 function commands.gem_combos(p)
 	requireBuild()
 	local out = {}

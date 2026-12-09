@@ -538,7 +538,7 @@ if (firstInstance) app.whenReady().then(() => {
   })
   // Ranking de gemas pelo nível: roda num motor SEPARADO (o Ctrl+C não espera) que é desligado no fim (memória).
   let gemRun: { cancel: boolean } | undefined
-  ipcMain.handle('gems:run', async (_e, mode: unknown, slots: unknown, supLevel: unknown) => {
+  ipcMain.handle('gems:run', async (_e, mode: unknown, slots: unknown, supLevel: unknown, pairs: unknown) => {
     if (!builds || !buildLoaded || !builds.lastXml || !enginePaths) return { ok: false, error: 'importe a build primeiro' }
     if (gemRun) return { ok: false, error: 'já está calculando' }
     const m: GemRankMode = mode === 'completo' ? 'completo' : 'rapido'
@@ -556,7 +556,7 @@ if (firstInstance) app.whenReady().then(() => {
       const list = await worker.request('skills', {})
       const current = list.groups.flatMap((g) => g.actives.filter((a) => a.name).map((a) => ({ name: a.name!, dps: a.CombinedDPS })))
       const t0 = Date.now()
-      const r = await rankGems((c, p) => worker.request(c, p), { mode: m, slots: n, supportLevel, current, onProgress: send, cancelled: () => run.cancel })
+      const r = await rankGems((c, p) => worker.request(c, p), { mode: m, slots: n, supportLevel, pairs: pairs !== false, current, onProgress: send, cancelled: () => run.cancel })
       log(`ranking de gemas (${m}, ${n} suportes) em ${Date.now() - t0} ms${r.cancelled ? ' (cancelado)' : ''}`)
       return { ok: true, value: r }
     } catch (err) {

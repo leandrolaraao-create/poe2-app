@@ -8,6 +8,7 @@ const mode = ref<GemRankMode>('rapido')
 const slots = ref(3)
 /** 0 = pelo nível do personagem */
 const supLevel = ref(0)
+const pairs = ref(true)
 const busy = ref(false)
 const cancelling = ref(false)
 const error = ref('')
@@ -27,7 +28,7 @@ async function run(): Promise<void> {
   cancelling.value = false
   error.value = ''
   prog.value = undefined
-  const r = await window.app.rankGems(mode.value, slots.value, supLevel.value || undefined)
+  const r = await window.app.rankGems(mode.value, slots.value, supLevel.value || undefined, pairs.value)
   busy.value = false
   if (r.ok) result.value = r.value
   else error.value = r.error
@@ -60,6 +61,7 @@ async function cancel(): Promise<void> {
       <label>Suportes por skill
         <select v-model.number="slots" :disabled="busy"><option v-for="n in 5" :key="n" :value="n">{{ n }}</option></select>
       </label>
+      <label><input v-model="pairs" type="checkbox" :disabled="busy" /> Testar pares de skills (ex.: Centelha + Parede de Fogo)</label>
       <label>Gema de suporte bruta
         <select v-model.number="supLevel" :disabled="busy">
           <option :value="0">pelo seu nível</option>
@@ -93,6 +95,12 @@ async function cancel(): Promise<void> {
         modo {{ result.mode === 'rapido' ? 'rápido' : `completo (combinações entre os ${result.pool} melhores)` }}, {{ result.slots }} suporte(s) · {{ result.seconds.toFixed(0) }} s
       </p>
       <h3>Pode usar agora</h3>
+      <p v-if="result.pairsTested" class="muted">
+        Pares de skills: abaixo de cada skill, as outras skills que você pode usar e que, na build junto, aumentam o DPS
+        dela no PoB ({{ result.pairsTested }} pares testados; as 3 que mais ajudam). Quando a interação depende de uma caixa da
+        Configuração do PoB, ela é ligada e aparece escrita: é uma suposição (ex.: todo projétil atravessa a Parede de Fogo).
+        Interação que o PoB não modela não aparece (sem dado).
+      </p>
       <p class="muted">"Hoje na build" é a mesma skill como está na sua build (com o nível, a qualidade e os suportes que você usa).</p>
       <table class="rank">
         <thead><tr><th>#</th><th>Skill</th><th>Suportes</th><th class="n">DPS sozinha</th><th class="n">DPS com suportes</th><th class="n">Hoje na build</th></tr></thead>
@@ -110,6 +118,20 @@ async function cancel(): Promise<void> {
               </td>
             </tr>
             <tr v-for="b in r.breaks" :key="r.name + b"><td></td><td colspan="5" class="erro">⚠ {{ b }}</td></tr>
+            <tr v-for="p in r.pairs ?? []" :key="r.name + '+' + p.partner" class="pair">
+              <td></td>
+              <td colspan="2">
+                + <b>{{ gemPt(p.partner) }}</b> <span class="muted">gema nv {{ p.level ?? '?' }}, na build junto</span>
+                <div class="muted">
+                  {{ p.checks.length ? 'O PoB supõe sempre: ' + p.checks.join(' · ') + ' (en)' : 'Sem caixa na Configuração: o PoB aplica o efeito sempre que a skill está na build.' }}
+                  Custo: ocupa um espaço de gema{{ p.partnerManaCost !== undefined ? ', ' + num(p.partnerManaCost) + ' de mana por uso' : '' }}{{ p.spiritFree !== undefined ? '; spirit livre com as duas: ' + num(p.spiritFree) : '' }}.
+                </div>
+                <div v-for="b in p.breaks" :key="b" class="erro">⚠ {{ b }}</div>
+              </td>
+              <td></td>
+              <td class="n"><b>{{ num(p.dps) }}</b> <span class="ganho">{{ pf.format(p.pct ?? 0).replace('-', '−') }}%</span></td>
+              <td></td>
+            </tr>
           </template>
         </tbody>
       </table>
@@ -137,6 +159,8 @@ async function cancel(): Promise<void> {
 .bar > div { height: 100%; background: #c9a45c; transition: width 0.3s; }
 .rank { border-collapse: collapse; margin: 0.5rem 0; }
 .rank td, .rank th { padding: 2px 12px 2px 0; text-align: left; vertical-align: top; }
+.pair td { padding-top: 0; font-size: 0.92em; }
+.pair b { color: #e8cd8e; }
 .rank .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ganho { color: #5fd3b5; }
 .perda { color: #f2884b; }

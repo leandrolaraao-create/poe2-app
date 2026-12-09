@@ -80,6 +80,19 @@ describe.skipIf(!hasTestEngine())('ranking de gemas: personagem nível 2 (tiers 
     expect(fp2.needSupportGem).toBe(5)
   })
 
+  it('par Centelha + Parede de Fogo: o PoB liga a caixa da travessia e o DPS da Centelha sobe', async () => {
+    await at(2)
+    const cat = await e.request('gem_catalog', {})
+    const id = (n: string) => (cat.actives as { id: string; name: string }[]).find((g) => g.name === n)!.id
+    const r = await e.request('gem_pairs', { active: id('Spark'), supports: [], partners: [id('Flame Wall')] })
+    const p = (r.pairs as import('../src/shared/engine').ComboResult[])[0]!
+    expect(p.checks).toEqual(['Projectile Travelled through?'])
+    expect(p.dps!).toBeGreaterThan(r.base.dps! * 1.1)
+    // a build volta ao que era (nada de grupo ou caixa sobrando)
+    const again = await e.request('gem_pairs', { active: id('Spark'), supports: [], partners: [] })
+    expect(again.base.dps).toBe(r.base.dps)
+  })
+
   it('nível 3: Spark nv 2 (como no jogo: "Nível 2, requer nível 3"); suporte escolhido à mão', async () => {
     await at(3)
     const cat = await e.request('gem_catalog', { supportLevel: 3 })

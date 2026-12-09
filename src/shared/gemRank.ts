@@ -25,6 +25,23 @@ export interface GemRankRow {
   missing?: string
   /** avisos de quebra: mana, spirit, skill desligada */
   breaks: string[]
+  /** skills parceiras que aumentam o DPS desta (com os suportes acima), da que mais ajuda à que menos */
+  pairs?: GemPair[]
+}
+
+export interface GemPair {
+  partner: string
+  /** nível da gema parceira usado na conta */
+  level?: number
+  dps?: number
+  /** ganho sobre a skill com os suportes, sem a parceira (%) */
+  pct?: number
+  /** caixas da Configuração do PoB ligadas para a parceira (o PoB supõe que valem sempre) */
+  checks: string[]
+  /** custo de mana da parceira (por uso) e spirit livre com as duas */
+  partnerManaCost?: number
+  spiritFree?: number
+  breaks: string[]
 }
 
 export interface GemRankResult {
@@ -40,6 +57,8 @@ export interface GemRankResult {
   future: GemRankRow[]
   /** gemas de suporte testadas (as que o personagem pode usar, um tier de cada família) */
   supportsTested: number
+  /** pares de skills testados (skill x parceira) */
+  pairsTested?: number
   /** modo completo: quantos suportes (os melhores sozinhos de cada skill) entraram nas combinações */
   pool?: number
   cancelled: boolean

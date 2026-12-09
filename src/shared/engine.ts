@@ -131,6 +131,7 @@ export interface EngineCommands {
   gem_actives: { params: { ids: string[] }; result: ComboResult[] | Record<string, never> }
   gem_singles: { params: { active: string; candidates: string[] }; result: { base: ComboResult; singles: ComboResult[] | Record<string, never> } }
   gem_combos: { params: { active: string; combos: string[][] }; result: ComboResult[] | Record<string, never> }
+  gem_pairs: { params: { active: string; supports: string[]; partners: string[] }; result: { base: ComboResult; pairs: ComboResult[] | Record<string, never> } }
   support_ranking: { params: { seconds?: number }; result: SupportRanking }
   compare: { params: { raw: string; slots?: Record<string, true>; track?: { group: number; active: number }[] }; result: CompareResult }
   set_config: { params: { name: 'resistancePenalty'; value: number | null }; result: BuildSummary }
@@ -239,5 +240,7 @@ export interface ComboResult {
   manaCost?: number
   manaFree?: number
   spiritFree?: number
+  /** pares de skills: caixas da Configuração do PoB ligadas para a parceira (rótulo do PoB, em inglês) */
+  checks?: string[]
   error?: string
 }
