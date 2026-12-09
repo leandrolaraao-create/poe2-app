@@ -10,10 +10,10 @@ import type { AppSettings, CopyKeyTrace, Diagnostics, EngineStatus, EvaluationRe
 import { electronMemory, processMemoryMB, processPrivateMB } from './engine/diagnostics'
 import type { GameWindowState } from './overlay/attach'
 import { sealContent } from '@shared/sealFormat'
-import { nodeGainRows } from '@shared/nodeGains'
+import { nodeGainRows, withConditions } from '@shared/nodeGains'
 import { conditionView } from '@shared/conditions'
-import type { ConditionBoxOn } from '@shared/engine'
-import condicoesData from '@shared/data/condicoes.json'
+import type { ConditionBoxOn, ConditionGain } from '@shared/engine'
+import { COND_ESTADOS, COND_TEXT } from './build/condData'
 import { supportView } from '@shared/supportRanking'
 import { electronAccelerator } from '@shared/hotkeys'
 import { rankGems } from './build/GemRanker'
@@ -185,7 +185,8 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
   lastEvaluationMs = Date.now() - t0
   const record: EvaluationRecord = {
     at: new Date().toISOString(), ms: lastEvaluationMs, itemName: out.itemName, ok: out.ok, error: out.error, evaluation: out.evaluation,
-    skippedLines: out.skippedLines.map((l) => l.pt), pobUnsupported: out.pobUnsupported, mismatches: out.mismatches
+    skippedLines: out.skippedLines.map((l) => l.pt), pobUnsupported: out.pobUnsupported, mismatches: out.mismatches,
+    conditions: out.conditions
   }
   mainWindow?.webContents.send('evaluation', record)
   log(out.ok ? `item avaliado em ${lastEvaluationMs} ms` : `item não avaliado: ${out.error ?? 'sem motivo'}`)
@@ -196,6 +197,8 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
   }
   const c = sealContent(out.evaluation, out.skippedLines.length + out.pobUnsupported.length)
   if (out.mismatches.length > 0) c.lines.push('⚠ o PoB e o jogo discordam neste item: veja o painel')
+  const parados = (out.conditions ?? []).filter((r) => r.status === 'inativo').length
+  if (parados > 0) c.lines.push(`⚠ ${parados} mod${parados > 1 ? 's' : ''} parado${parados > 1 ? 's' : ''} na sua build (nada aplica o estado)`)
   showAndRemember(text, { verdict: c.verdict, title: c.title, lines: c.lines, ttlMs: sealTtl() })
   // Janela de análise no overlay: ranking por slot da sessão.
   overlay.addRanked({ key: text, name: out.itemName ?? out.evaluation.item.name ?? 'item', at: record.at, slots: out.evaluation.slots }, cursor)
@@ -261,16 +264,17 @@ async function changeMainSkill(group: number, active: number): Promise<BuildSumm
 }
 
 /** Grafo de condições: o texto do JSON vai ao motor (ele guarda em memória). */
-const COND_TEXT = JSON.stringify(condicoesData)
-const COND_ESTADOS = (condicoesData as unknown as { estados: Record<string, { en: string; pt?: string }> }).estados
 /** caixas que o app ligou nesta build (para mostrar e desfazer) */
 let condOn: ConditionBoxOn[] = []
+/** ganho de cada caixa medido com as caixas do app desligadas (o PoB supõe 100% do tempo) */
+let condGains: ConditionGain[] = []
 const listOf = <T>(x: T[] | Record<string, never>): T[] => (Array.isArray(x) ? x : [])
 
 /** Com a opção ligada, liga as caixas dos casos em que a build aplica o estado e o PoB calcula. Build recém-carregada: nada ligado antes. */
 async function applyConditions(fresh: boolean): Promise<BuildSummary | undefined> {
-  if (fresh) condOn = []
+  if (fresh) { condOn = []; condGains = [] }
   if (!engine || !settings.get().conditionsAuto) return undefined
+  if (!condOn.length) condGains = listOf((await engine.request('conditions_gain', { data: COND_TEXT })).ganhos)
   const r = await engine.request('conditions_apply', { data: COND_TEXT })
   condOn = [...condOn, ...listOf(r.ligadas)]
   if (condOn.length) log(`condições: ${condOn.length} caixa(s) ligada(s) pelo app`)
@@ -278,9 +282,12 @@ async function applyConditions(fresh: boolean): Promise<BuildSummary | undefined
 }
 
 async function conditionsNow() {
-  const report = await engine!.request('conditions', { data: COND_TEXT })
+  // sem caixas do app ligadas, mede o ganho de cada caixa agora; com elas ligadas, usa o que foi medido antes de ligar
+  const report = condOn.length ? await engine!.request('conditions', { data: COND_TEXT }) : await engine!.request('conditions_gain', { data: COND_TEXT })
+  if (!condOn.length) condGains = listOf((report as { ganhos?: ConditionGain[] | Record<string, never> }).ganhos ?? [])
   const toPt = (l: string) => evaluator?.dict.toPt(l)
-  return conditionView(report, condOn, settings.get().conditionsAuto, toPt, COND_ESTADOS)
+  // linhas com aplicadores da medição: com as caixas ligadas, a linha vira "ativo" mas os aplicadores continuam nela
+  return conditionView(report, condOn, settings.get().conditionsAuto, toPt, COND_ESTADOS, condGains)
 }
 
 /** Depois de qualquer importação: penalidade escolhida, janela de análise zerada, skills no overlay. */
@@ -655,7 +662,15 @@ if (firstInstance) app.whenReady().then(() => {
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     const d = Math.min(3, Math.max(1, Math.round(Number(maxDist) || 1)))
     try {
-      const rows = nodeGainRows(await engine.request('node_gains', { maxDist: d }))
+      const ng = await engine.request('node_gains', { maxDist: d })
+      let rows = nodeGainRows(ng)
+      // linhas condicionais de cada nó contra a build: nó parado não é sugerido
+      try {
+        const k = await engine.request('conditions_keys', { data: COND_TEXT, nodes: rows.map((r) => r.id) })
+        const toPt = (l: string) => evaluator?.dict.toPt(l)
+        const byId = new Map((Array.isArray(k.nodes) ? k.nodes : []).map((n) => [n.id, conditionView({ linhas: n.linhas, caixasSemFonte: [] }, [], false, toPt, COND_ESTADOS).rows]))
+        rows = withConditions(rows, byId)
+      } catch (err) { log(`condições dos nós: ${(err as Error).message}`) }
       // stats dos nós em português pela lista oficial do trade; sem par único fica em inglês marcado
       const pt = (l: string) => evaluator?.dict.toPt(l) ?? `${l} (en)`
       return { ok: true, value: rows.map((r) => ({ ...r, stats: r.stats.map(pt) })) }

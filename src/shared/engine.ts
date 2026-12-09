@@ -142,6 +142,10 @@ export interface EngineCommands {
   /** dataPath = caminho do condicoes.json, ou data = o texto dele; depois de carregado, pode vir vazio */
   conditions: { params: { dataPath?: string; data?: string }; result: ConditionsReport }
   conditions_apply: { params: { dataPath?: string; data?: string }; result: { ligadas: ConditionBoxOn[] | Record<string, never>; summary: BuildSummary } }
+  /** linhas condicionais de nós não pegos (ids) e de um item novo (texto em inglês), contra a build atual */
+  conditions_keys: { params: { dataPath?: string; data?: string; nodes?: number[]; raw?: string }; result: { nodes: { id: number; linhas: ConditionLine[] }[] | Record<string, never>; item: ConditionLine[] | Record<string, never> } }
+  /** dano por segundo com cada caixa "pode-ligar" ligada sozinha (o PoB supõe 100% do tempo) */
+  conditions_gain: { params: { dataPath?: string; data?: string }; result: ConditionsReport & { ganhos: ConditionGain[] | Record<string, never> } }
   node_gains: { params: { maxDist: number }; result: NodeGains }
   base_info: { params: { names: string[] }; result: BaseInfo[] | Record<string, never> }
 }
@@ -170,6 +174,11 @@ export interface ConditionApplier {
   /** ou o número do PoB que prova (ex.: IgniteChanceOnHit) */
   pob?: string
   valor?: number
+  /** duração do estado que o PoB calcula para a habilidade (s), quando existe */
+  duracao?: number
+  duracaoPob?: string
+  /** acertos (ou usos) por segundo da habilidade no PoB */
+  usosPorSeg?: number
   origem: ConditionSource
 }
 export interface ConditionLine {
@@ -185,6 +194,13 @@ export interface ConditionsReport {
   linhas: ConditionLine[] | Record<string, never>
   /** caixas da Configuração ligadas sem nada na build que aplique o estado */
   caixasSemFonte: { var: string; rotulo: string; estados: string[] }[] | Record<string, never>
+}
+export interface ConditionGain {
+  var: string
+  rotulo: string
+  estado: string
+  before?: number
+  after?: number
 }
 export interface ConditionBoxOn {
   var: string

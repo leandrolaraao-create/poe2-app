@@ -806,6 +806,9 @@ local SAIDAS_APLICA = {
 }
 -- Estados que existem sem fonte da build (todo inimigo morto deixa cadáver): nunca viram "inativo".
 local SEMPRE_TEM_FONTE = { corpse = true }
+-- Duração do estado que o PoB calcula para a habilidade (segundos), quando existe.
+-- Congelar/eletrocutar no PoE2 vêm de acúmulo, sem duração por acerto no PoB: ficam sem tempo ativo (sem dado).
+local DURACAO_SAIDA = { ignite = "IgniteDuration", shock = "ShockDuration", chill = "ChillDuration", bleed = "BleedDuration", poison = "PoisonDuration" }
 
 -- dataPath = caminho do condicoes.json; ou data = o conteúdo (texto JSON), para o app empacotado.
 -- Fica em memória: as chamadas seguintes podem mandar só o mesmo dataPath (ou nada, depois de carregado).
@@ -896,13 +899,9 @@ local function caixaVisivel(cx, skillNames)
 	return false
 end
 
-local function conditionsReport(p)
-	requireBuild()
-	local d = loadCondData(p)
-	local env = runCalc()
-	local src, skillNames = buildSources(env)
-
-	-- quem aplica cada estado nesta build
+-- Quem aplica cada estado: linhas do catálogo nas fontes da build + o que o PoB calcula para cada grupo de habilidade.
+-- Também guarda, por estado, a duração e a velocidade que o PoB calcula (para o tempo ativo).
+local function aplicadoresDe(d, src)
 	local aplicadores = {}
 	local function addApl(estado, entry)
 		aplicadores[estado] = aplicadores[estado] or {}
@@ -911,7 +910,6 @@ local function conditionsReport(p)
 	for key, origem in pairs(src) do
 		for _, a in ipairs(d.aplPorChave[key] or {}) do addApl(a.estado, { texto = a.texto, origem = origem }) end
 	end
-	-- o que o PoB calcula para cada grupo de habilidade ativo (chance de inflamar etc.)
 	for gi, g in ipairs(build.skillsTab.socketGroupList) do
 		if g.enabled ~= false and #(g.gemList or {}) > 0 then
 			local ok, genv = pcall(runCalc, { mainSocketGroup = gi })
@@ -924,7 +922,12 @@ local function conditionsReport(p)
 					for _, out in ipairs({ o, o.MainHand or {}, o.OffHand or {} }) do
 						for _, k in ipairs(keys) do
 							if not achou and type(out[k]) == "number" and out[k] > 0 then
-								addApl(estado, { pob = k, valor = out[k], origem = { tipo = "habilidade", nome = nome } })
+								local dk = DURACAO_SAIDA[estado]
+								local dur = dk and type(out[dk]) == "number" and out[dk] > 0 and out[dk] or nil
+								local hs = (type(o.HitSpeed) == "number" and o.HitSpeed > 0) and o.HitSpeed or o.Speed
+								local speed = type(hs) == "number" and hs > 0 and hs or nil
+								addApl(estado, { pob = k, valor = out[k], duracao = dur, duracaoPob = dur and dk or nil, usosPorSeg = speed,
+									origem = { tipo = "habilidade", nome = nome } })
 								achou = true
 							end
 						end
@@ -933,6 +936,39 @@ local function conditionsReport(p)
 			end
 		end
 	end
+	return aplicadores
+end
+
+local function classificar(d, env, c, origem, aplicadores, skillNames, input)
+	local temFonte = aplicadores[c.estado] ~= nil or SEMPRE_TEM_FONTE[c.estado] or false
+	local l = { estado = c.estado, estadoPt = d.estados[c.estado] and d.estados[c.estado].pt, texto = c.texto, origem = origem,
+		aplicadores = aplicadores[c.estado] }
+	if c.status == "sem-dado" then
+		l.status = "sem-dado"
+		return l
+	end
+	local ativa = true
+	for _, cond in ipairs(c.conds) do
+		if not condAtiva(env, cond) then ativa = false end
+	end
+	local caixas = {}
+	for _, cx in ipairs(c.caixas or {}) do
+		if caixaVisivel(cx, skillNames) then caixas[#caixas + 1] = { var = cx.var, rotulo = cx.rotulo, ligada = input[cx.var] == true } end
+	end
+	l.caixas = caixas
+	if ativa then l.status = "ativo"
+	elseif not temFonte then l.status = "inativo"
+	elseif #caixas > 0 then l.status = "pode-ligar"
+	else l.status = "fonte-sem-caixa" end
+	return l
+end
+
+local function conditionsReport(p)
+	requireBuild()
+	local d = loadCondData(p)
+	local env = runCalc()
+	local src, skillNames = buildSources(env)
+	local aplicadores = aplicadoresDe(d, src)
 
 	local linhas, input = {}, build.configTab.input
 	local keys = {}
@@ -940,27 +976,7 @@ local function conditionsReport(p)
 	table.sort(keys)
 	for _, key in ipairs(keys) do
 		for _, c in ipairs(d.consPorChave[key] or {}) do
-			local temFonte = aplicadores[c.estado] ~= nil or SEMPRE_TEM_FONTE[c.estado] or false
-			local l = { estado = c.estado, estadoPt = d.estados[c.estado] and d.estados[c.estado].pt, texto = c.texto, origem = src[key],
-				aplicadores = aplicadores[c.estado] }
-			if c.status == "sem-dado" then
-				l.status = "sem-dado"
-			else
-				local ativa = true
-				for _, cond in ipairs(c.conds) do
-					if not condAtiva(env, cond) then ativa = false end
-				end
-				local caixas = {}
-				for _, cx in ipairs(c.caixas or {}) do
-					if caixaVisivel(cx, skillNames) then caixas[#caixas + 1] = { var = cx.var, rotulo = cx.rotulo, ligada = input[cx.var] == true } end
-				end
-				l.caixas = caixas
-				if ativa then l.status = "ativo"
-				elseif not temFonte then l.status = "inativo"
-				elseif #caixas > 0 then l.status = "pode-ligar"
-				else l.status = "fonte-sem-caixa" end
-			end
-			linhas[#linhas + 1] = l
+			linhas[#linhas + 1] = classificar(d, env, c, src[key], aplicadores, skillNames, input)
 		end
 	end
 
@@ -986,6 +1002,74 @@ end
 
 function commands.conditions(p)
 	return conditionsReport(p)
+end
+
+-- Linhas condicionais de nós ainda não pegos (p.nodes = ids) e de um item novo (p.raw = texto do item, em inglês),
+-- classificadas contra a build atual. O próprio item novo também conta como quem aplica.
+function commands.conditions_keys(p)
+	requireBuild()
+	local d = loadCondData(p)
+	local env = runCalc()
+	local src, skillNames = buildSources(env)
+	local itemLines = {}
+	if type(p.raw) == "string" and #p.raw > 0 then
+		local item = new("Item"):Item(p.raw)
+		for _, group in ipairs({ item.enchantModLines, item.runeModLines, item.implicitModLines, item.explicitModLines }) do
+			for _, ml in ipairs(group or {}) do
+				for line in (ml.line .. "\n"):gmatch("([^\n]*)\n") do
+					if line ~= "" then
+						local key = "item:" .. normText(line)
+						local origem = { tipo = "item", nome = item.name, slot = "novo", linha = line }
+						itemLines[#itemLines + 1] = { key = key, origem = origem }
+						if not src[key] then src[key] = origem end
+					end
+				end
+			end
+		end
+	end
+	local aplicadores = aplicadoresDe(d, src)
+	local input = build.configTab.input
+	local nodes = {}
+	for _, id in ipairs(p.nodes or {}) do
+		local node = build.spec.nodes[tonumber(id)]
+		local linhas = {}
+		for _, c in ipairs(d.consPorChave["no:" .. tostring(id)] or {}) do
+			linhas[#linhas + 1] = classificar(d, env, c, { tipo = "arvore", id = tonumber(id), nome = node and (node.dn or node.name) }, aplicadores, skillNames, input)
+		end
+		if #linhas > 0 then nodes[#nodes + 1] = { id = tonumber(id), linhas = linhas } end
+	end
+	local item = {}
+	for _, il in ipairs(itemLines) do
+		for _, c in ipairs(d.consPorChave[il.key] or {}) do item[#item + 1] = classificar(d, env, c, il.origem, aplicadores, skillNames, input) end
+	end
+	return { nodes = nodes, item = item }
+end
+
+-- Para cada caixa dos casos "pode-ligar": dano por segundo da habilidade principal com só ela ligada (o PoB supõe 100% do tempo).
+function commands.conditions_gain(p)
+	local r = conditionsReport(p)
+	local input = build.configTab.input
+	local before = dpsOf(runCalc())
+	local out, feito = {}, {}
+	for _, l in ipairs(r.linhas) do
+		if l.status == "pode-ligar" then
+			for _, cx in ipairs(l.caixas) do
+				if not cx.ligada and not feito[cx.var] then
+					feito[cx.var] = true
+					local old = input[cx.var]
+					input[cx.var] = true
+					build.configTab:BuildModList()
+					local ok, after = pcall(function() return dpsOf(runCalc()) end)
+					input[cx.var] = old
+					build.configTab:BuildModList()
+					out[#out + 1] = { var = cx.var, rotulo = cx.rotulo, estado = l.estado, before = before, after = ok and after or nil }
+				end
+			end
+		end
+	end
+	build.buildFlag = true
+	runCallback("OnFrame")
+	return { ganhos = out, linhas = r.linhas, caixasSemFonte = r.caixasSemFonte }
 end
 
 -- Liga as caixas dos casos "pode-ligar" (o PoB calcula, a build tem a fonte). Volta com o resumo novo e a lista.

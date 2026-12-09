@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Grafo de condições: linhas da build que dependem de um estado (congelado, inflamado...) e se algo na build aplica esse estado.
 import { computed, ref } from 'vue'
+import { gameNum } from '@shared/numFormat'
 import type { ConditionRow, ConditionView } from '@shared/conditions'
 import type { ConditionStatus } from '@shared/engine'
 
@@ -20,6 +21,8 @@ const GROUPS: { status: ConditionStatus; title: string; help: string; cls: strin
     help: 'Linha que o motor do PoB ignora. O app não inventa o valor: o bônus não está em nenhum número da tela.' },
   { status: 'ativo', title: 'Já contadas pelo PoB', cls: 'ganho', help: 'A condição já vale no cálculo (sozinha ou por caixa ligada).' }
 ]
+const pf = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 })
+const pct = (v: number, signed = true) => (signed && v > 0 ? '+' : '') + pf.format(v).replace('-', '−') + '%'
 const by = (s: ConditionStatus): ConditionRow[] => view.value?.rows.filter((r) => r.status === s) ?? []
 const total = computed(() => view.value?.rows.length ?? 0)
 
@@ -77,6 +80,23 @@ defineExpose({ run })
           Quando a build aplica o estado e o PoB tem a caixa, o app pode ligá-la para você. Atenção: o PoB conta o estado
           o tempo todo (100%), sem simular quanto tempo o inimigo fica nele. No jogo o ganho real é menor.
         </p>
+        <table v-if="view.ganhos.length" class="ctab ganhos">
+          <thead><tr><th>Caixa do PoB</th><th>Estado</th><th class="n">Ganho no PoB (100% do tempo)</th><th class="n">Tempo ativo</th><th class="n">Ganho ajustado</th></tr></thead>
+          <tbody>
+            <tr v-for="g in view.ganhos" :key="g.var">
+              <td>{{ g.rotulo }}</td><td class="estado">{{ g.estadoPt }}</td>
+              <td class="n">{{ g.ganhoPob === undefined ? 'sem dado' : gameNum(g.ganhoPob, true) }}<span v-if="g.pctPob !== undefined" class="muted"> ({{ pct(g.pctPob) }})</span></td>
+              <td class="n">{{ g.tempoAtivo === undefined ? 'sem dado' : pct(g.tempoAtivo * 100, false) }}</td>
+              <td class="n">{{ g.ganhoAjustado === undefined ? 'sem dado' : gameNum(g.ganhoAjustado, true) }}</td>
+            </tr>
+            <tr v-for="g in view.ganhos" :key="'n' + g.var" class="nota"><td colspan="5">{{ g.rotulo }}: {{ g.nota }}</td></tr>
+          </tbody>
+        </table>
+        <p v-if="view.ganhos.length" class="muted">
+          Tempo ativo = chance de o alvo estar com o estado num instante qualquer, usando a habilidade que mais aplica, sozinha e sem parar,
+          contra um alvo, com todo uso acertando (escolhas do app). Conta: 1 − (1 − chance)^acertos dentro da duração.
+          Ganho ajustado = ganho do PoB × tempo ativo. O jogo pode dar diferente: o PoB não simula tempo.
+        </p>
         <label><input type="checkbox" :checked="view.auto" :disabled="busy" @change="setAuto(($event.target as HTMLInputElement).checked)" />
           ligar sozinho (vale para as avaliações de item, gemas e árvore)</label>
         <div v-if="view.ligadas.length" class="ligadas">
@@ -133,5 +153,8 @@ h3 { margin: 4px 0; color: var(--ouro-claro); font-size: 14px; }
 .estado { color: var(--ouro-claro); white-space: nowrap; }
 .sub { font-size: 12px; color: var(--cinza); }
 .line { margin: 6px 0; }
+.ganhos { margin: 6px 0; }
+.ganhos .n, .ctab th.n { text-align: right; white-space: nowrap; }
+.ganhos tr.nota td { font-size: 12px; color: var(--cinza); border-bottom: none; padding: 1px 4px; }
 .perdatxt { color: var(--perda); }
 </style>

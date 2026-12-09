@@ -6,6 +6,8 @@ import type { NodeGains, StatKey } from './engine'
 import { nodePt } from './nodeNames'
 
 export interface NodeGainRow {
+  /** id do primeiro nó do grupo */
+  id: number
   name: string
   /** nome oficial em pt (só notáveis); ausente = o jogo não lista (sem dado), a tela mostra os efeitos */
   namePt?: string
@@ -19,6 +21,21 @@ export interface NodeGainRow {
   dpsPerPoint?: number
   life?: number
   es?: number
+  /** linhas do nó que dependem de um estado, classificadas contra a build (aba Condições) */
+  cond?: import('./conditions').ConditionRow[]
+  /** todas as linhas do nó estão paradas: nada na build aplica o estado */
+  parado?: boolean
+}
+
+/** Junta as condições aos nós. Nó com todo efeito parado vai para o fim (não é sugerido). */
+export function withConditions(rows: NodeGainRow[], byId: Map<number, import('./conditions').ConditionRow[]>): NodeGainRow[] {
+  const out = rows.map((r) => {
+    const cond = byId.get(r.id)
+    if (!cond?.length) return r
+    const parados = cond.filter((c) => c.status === 'inativo').length
+    return { ...r, cond, parado: parados > 0 && parados >= r.stats.length }
+  })
+  return [...out.filter((r) => !r.parado), ...out.filter((r) => r.parado)]
 }
 
 function diff(g: NodeGains, after: NodeGains['nodes'][number]['after'], k: StatKey): number | undefined {
@@ -35,7 +52,7 @@ export function nodeGainRows(g: NodeGains): NodeGainRow[] {
     const dps = diff(g, n.after, 'CombinedDPS')
     const b = g.before.CombinedDPS
     rows.set(key, {
-      name: n.name, namePt: nodePt(n.id, n.name), stats: n.stats, dist: n.dist, count: 1, dps,
+      id: n.id, name: n.name, namePt: nodePt(n.id, n.name), stats: n.stats, dist: n.dist, count: 1, dps,
       dpsPct: dps !== undefined && typeof b === 'number' && b !== 0 ? (dps / Math.abs(b)) * 100 : undefined,
       dpsPerPoint: dps !== undefined ? dps / n.dist : undefined,
       life: diff(g, n.after, 'Life'), es: diff(g, n.after, 'EnergyShield')

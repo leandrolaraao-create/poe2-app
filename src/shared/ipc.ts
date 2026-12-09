@@ -141,6 +141,8 @@ export interface EvaluationRecord {
   skippedLines: string[]
   pobUnsupported: string[]
   mismatches: { prop: string; game: number; pob?: number }[]
+  /** mods do item que dependem de um estado: ativo ou parado na build (aba Condições) */
+  conditions?: import('./conditions').ConditionRow[]
 }
 
 /** Medições para o teste no PC (etapa 9). */
