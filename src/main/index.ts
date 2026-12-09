@@ -60,6 +60,16 @@ let refreshGate: KeyGate | undefined
 /** chamado quando o jogo ganha o foco (vigia da escuta do teclado) */
 let onGameFocus: (() => void) | undefined
 let onGameAttach: (() => void) | undefined
+/** reconfere os atalhos registrados no Windows (depois de salvar as Configurações) */
+let syncShortcuts: (() => void) | undefined
+/** O mesmo atalho pode chegar pela escuta e pelo Windows na mesma tecla: só a primeira vale (400 ms). */
+const lastFire = new Map<string, number>()
+function fireHotkey(name: string, fn: () => void): void {
+  const now = Date.now()
+  if (now - (lastFire.get(name) ?? 0) < 400) return
+  lastFire.set(name, now)
+  fn()
+}
 let overlayError: string | undefined
 /** problema da escuta do teclado, explicado para a pessoa (Diagnóstico) */
 let hookProblem: string | undefined
@@ -335,10 +345,10 @@ async function startOverlay(): Promise<void> {
       { gameHasFocus: () => game.hasFocus(), onItemText: onGameCopy, log, hook: new ChildHook(log) },
       combosFor(s.copyKeys),
       [
-        { name: 'janela de análise', combos: panelCombos(s.panelKey), onPress: () => overlay.togglePanel() },
-        { name: 'limpar números', combos: panelCombos(s.clearKey), onPress: () => clearKeyPressed() },
-        { name: 'modo de ajuste', combos: panelCombos(s.editKey), onPress: () => overlay.toggleEdit() },
-        { name: 'atualizar personagem', combos: panelCombos(s.refreshKey), onPress: () => void refreshFromKey() }
+        { name: 'janela de análise', combos: panelCombos(s.panelKey), onPress: () => fireHotkey('janela de análise', () => overlay.togglePanel()) },
+        { name: 'limpar números', combos: panelCombos(s.clearKey), onPress: () => fireHotkey('limpar números', () => clearKeyPressed()) },
+        { name: 'modo de ajuste', combos: panelCombos(s.editKey), onPress: () => fireHotkey('modo de ajuste', () => overlay.toggleEdit()) },
+        { name: 'atualizar personagem', combos: panelCombos(s.refreshKey), onPress: () => fireHotkey('atualizar personagem', () => void refreshFromKey()) }
       ]
     )
     gates = [input.gate, ...input.hotkeyGates]
@@ -398,37 +408,39 @@ async function startOverlay(): Promise<void> {
         }
       })
     }
-    // Plano B dos atalhos (janela de análise, limpar, ajuste, atualizar): com a escuta morta e o jogo em foco,
-    // o app registra os mesmos atalhos no Windows (RegisterHotKey), que não depende da escuta.
-    // Nesse modo a tecla do atalho não chega ao jogo (é do app). Volta ao normal quando a escuta revive.
+    // Atalhos do app também pelo Windows (RegisterHotKey), sempre que o jogo está em foco. Não dependem da escuta
+    // do teclado, que no PC do Leandro para de receber teclas com o jogo em foco mesmo sem o jogo como administrador
+    // (log da 0.1.37). A tecla do atalho não chega ao jogo enquanto ele está em foco (é do app); ao sair do jogo, solta.
+    // Se a escuta também vê a tecla, fireHotkey deixa valer só uma vez.
     const hotkeyActions: [() => import('@shared/hotkeys').HotKey | null, string, () => void][] = [
       [() => settings.get().panelKey, 'janela de análise', () => overlay.togglePanel()],
       [() => settings.get().clearKey, 'limpar números', () => clearKeyPressed()],
       [() => settings.get().editKey, 'modo de ajuste', () => overlay.toggleEdit()],
       [() => settings.get().refreshKey, 'atualizar personagem', () => void refreshFromKey()]
     ]
-    let fallbackOn = false
-    const setFallback = (on: boolean) => {
-      if (on === fallbackOn) return
-      fallbackOn = on
-      if (!on) { for (const [k] of hotkeyActions) { const a = electronAccelerator(k()); if (a) globalShortcut.unregister(a) } log('atalhos de volta pela escuta'); return }
-      const ok: string[] = []
-      for (const [k, name, fn] of hotkeyActions) {
-        const a = electronAccelerator(k())
-        if (!a) continue
-        try { if (globalShortcut.register(a, () => {
-          // a escuta acabou de ver esta tecla: ela já tratou o atalho (não alternar duas vezes)
-          if (input.idleMs() < 300) return
-          log(`atalho (plano B): ${name}`); fn()
-        })) ok.push(`${name} ${a}`) } catch { /* tecla que o Windows não aceita */ }
+    /** o que está registrado agora (atalho -> nome); comparar com o desejado evita registro velho sobrando */
+    let registered = new Map<string, string>()
+    let lastLogged = ''
+    syncShortcuts = () => {
+      const want = new Map<string, [string, () => void]>()
+      if (game.hasFocus()) {
+        for (const [k, name, fn] of hotkeyActions) { const a = electronAccelerator(k()); if (a) want.set(a, [name, fn]) }
       }
-      log(`escuta sem resposta: atalhos pelo Windows (plano B): ${ok.join(', ') || 'nenhum registrou'}`)
+      for (const [a, name] of registered) {
+        if (want.get(a)?.[0] !== name) { globalShortcut.unregister(a); registered.delete(a) }
+      }
+      for (const [a, [name, fn]] of want) {
+        if (registered.has(a)) continue
+        try {
+          if (globalShortcut.register(a, () => fireHotkey(name, () => { log(`atalho (Windows): ${name}`); fn() }))) registered.set(a, name)
+          else log(`atalho ${a} (${name}): o Windows não deixou registrar (outro programa usa essa tecla?)`)
+        } catch { log(`atalho ${a} (${name}): tecla que o Windows não aceita`) }
+      }
+      const now = [...registered].map(([a, n]) => `${n} ${a}`).join(', ')
+      if (now !== lastLogged) { log(now ? `atalhos pelo Windows: ${now}` : 'atalhos pelo Windows soltos (jogo sem foco)'); lastLogged = now }
     }
-    setInterval(() => {
-      const dead = game.hasFocus() && input.idleMs() > 4000 && overlay.msSinceCursorMoved() < 2000
-      if (dead) setFallback(true)
-      else if (input.idleMs() < 1000 || !game.hasFocus()) setFallback(false)
-    }, 500).unref()
+    registered = new Map()
+    setInterval(() => syncShortcuts?.(), 500).unref()
     app.on('will-quit', () => globalShortcut.unregisterAll())
     onGameFocus = () => {
       if (input.idleMs() < HOOK_IDLE_MS || Date.now() - lastRestart < 5000) return
@@ -514,6 +526,7 @@ if (firstInstance) app.whenReady().then(() => {
     const cur = settings.get()
     const saved = settings.set({ ...s, panelRect: cur.panelRect, pobBuildFile: cur.pobBuildFile, trackedSkills: cur.trackedSkills })
     applyMarkerMode()
+    syncShortcuts?.()
     keyGate?.setCombos(combosFor(saved.copyKeys))
     panelGate?.setCombos(panelCombos(saved.panelKey))
     clearGate?.setCombos(panelCombos(saved.clearKey))
