@@ -240,6 +240,10 @@ export interface ComboResult {
   manaCost?: number
   manaFree?: number
   spiritFree?: number
+  /** usos por segundo da habilidade (Speed do PoB) */
+  speed?: number
+  /** mana regenerada por segundo (ManaRegenRecovery do PoB) */
+  manaRegen?: number
   /** pares de skills: caixas da Configuração do PoB ligadas para a parceira (rótulo do PoB, em inglês) */
   checks?: string[]
   error?: string

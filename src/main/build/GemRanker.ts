@@ -159,7 +159,7 @@ export async function rankGems(req: Req, opt: GemRankOptions): Promise<GemRankRe
     rows.push({
       fut, id: g.id, supIds: best.ids,
       row: {
-        name: g.name, level: g.level, baseDps, supports: best.ids.map((id) => supById.get(id)?.name ?? id), dps: best.r.dps, manaCost: best.r.manaCost,
+        name: g.name, level: g.level, baseDps, supports: best.ids.map((id) => supById.get(id)?.name ?? id), dps: best.r.dps, manaCost: best.r.manaCost, speed: best.r.speed, manaFree: best.r.manaFree, manaRegen: best.r.manaRegen,
         currentDps: opt.current?.find((c) => c.name === g.name)?.dps, missing: fut ? missingText(g, cat.level) : undefined, breaks: breaksOf(best.r, cat)
       }
     })
@@ -191,7 +191,7 @@ export async function rankGems(req: Req, opt: GemRankOptions): Promise<GemRankRe
           const pb = baseById.get(pg.id)
           if (pb?.disableReason) continue
           found.push({ partner: pg.name, level: pg.level, dps: x.dps, pct: ((x.dps - baseDps) / baseDps) * 100, checks: x.checks ?? [],
-            partnerManaCost: baseById.get(pg.id)?.manaCost, spiritFree: x.spiritFree, breaks: br })
+            partnerManaCost: baseById.get(pg.id)?.manaCost, partnerSpeed: baseById.get(pg.id)?.speed, manaFree: x.manaFree, manaRegen: x.manaRegen, spiritFree: x.spiritFree, breaks: br })
         }
       }
       found.sort((a, b) => (a.breaks.length - b.breaks.length) || (b.dps ?? 0) - (a.dps ?? 0))

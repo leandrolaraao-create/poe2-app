@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { gemPt } from '@shared/gemNames'
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import './theme/tokens.css'
 import HotkeyInput from './HotkeyInput.vue'
 import { hotKeyLabel } from '@shared/hotkeys'
 import { RESIST_PENALTIES, type NodeGainRow, type AppSettings, type Diagnostics, type EngineStatus, type EvaluationRecord, type ImportResult, type Result } from '@shared/ipc'
@@ -22,6 +23,22 @@ const settings = ref<AppSettings>()
 const savedMsg = ref('')
 const itemText = ref('')
 const diag = ref<Diagnostics>()
+type Tab = 'personagem' | 'itens' | 'gemas' | 'arvore' | 'config' | 'diag'
+const TABS: { id: Tab; label: string; icon: string }[] = [
+  { id: 'personagem', label: 'Personagem', icon: '👤' }, { id: 'itens', label: 'Itens avaliados', icon: '🛡' },
+  { id: 'gemas', label: 'Gemas', icon: '💎' }, { id: 'arvore', label: 'Árvore', icon: '✦' },
+  { id: 'config', label: 'Configurações', icon: '⚙' }, { id: 'diag', label: 'Diagnóstico', icon: '🩺' }
+]
+const tab = ref<Tab>('personagem')
+/** abas que precisam do personagem importado */
+const needsBuild = (t: Tab) => t === 'gemas' || t === 'arvore'
+/** nomes das habilidades da build, sem repetir (a mesma gema em dois grupos é uma linha só) */
+const trackNames = computed(() => [...new Set((skills.value?.groups ?? []).flatMap((g) => g.actives.map((a) => a.name).filter((n): n is string => !!n)))])
+const mainSel = computed(() => {
+  const g = skills.value?.groups.find((x) => x.index === skills.value?.mainGroup)
+  const a = g?.actives.find((x) => x.name === build.value?.summary.mainSkill?.name)
+  return g && a ? g.index + '.' + a.index : ''
+})
 function openLogs(): void { void window.app.openLogs() }
 async function loadDiag(): Promise<void> { diag.value = await window.app.getDiagnostics() }
 const mb = (v: number | undefined): string => (v !== undefined ? Math.round(v) + ' MB' : 'sem dado')
@@ -148,18 +165,19 @@ onMounted(async () => {
 
 <template>
   <main>
-    <header>
+    <header class="top">
+      <svg class="gem" viewBox="0 0 24 24"><path d="M12 2l7 4v9l-7 7-7-7V6z" fill="#8E1B13" stroke="#C9A45C" stroke-width="1.4" /><path d="M12 6l4 2.5v5L12 17l-4-3.5v-5z" fill="#D9503C" /></svg>
       <h1>PoE2 App</h1>
-      <span v-if="status.appVersion" class="muted">versão {{ status.appVersion }}<span v-if="status.appCommit"> ({{ status.appCommit }})</span> ·</span>
-      <span class="muted">
-        Motor: {{ status.state }}<span v-if="status.pobVersion"> · Path of Building {{ status.pobVersion }}</span>
-        <span v-if="status.message"> · {{ status.message }}</span>
-        <span v-if="status.update"> · {{ status.update }}</span>
-      </span>
+      <nav class="tabs">
+        <button v-for="t in TABS" :key="t.id" class="chip" :class="{ on: tab === t.id }" @click="tab = t.id">{{ t.icon }} {{ t.label }}</button>
+      </nav>
     </header>
-
+    <p v-if="error" class="erro barra">{{ error }} <button class="x" @click="error = ''">✕</button></p>
+    <div class="corpo">
+    <div class="frame conteudo">
+      <div v-show="tab === 'personagem'" class="pane">
     <section>
-      <h2>{{ build ? 'Reimportar build' : 'Importar build' }}</h2>
+      <h2>{{ build ? 'Reimportar personagem' : 'Importar personagem' }}</h2>
       <p>
         Aqui entram os dados do <strong>seu personagem</strong>: árvore, itens e habilidades. Quem busca esses dados no jogo é o
         Path of Building (PoE2), um programa gratuito. O app lê o que ele montou de um destes jeitos:
@@ -191,65 +209,32 @@ onMounted(async () => {
       </p>
       <textarea v-model="code" rows="3" placeholder="eNrtfWl..."></textarea>
       <button :disabled="busy || !code.trim() || status.state !== 'pronto'" @click="importCode">{{ busy ? 'Calculando…' : 'Importar' }}</button>
-      <p v-if="error" class="erro">{{ error }}</p>
     </section>
-
     <section v-if="build">
-      <h2>{{ build.summary.className }} {{ build.summary.ascendancy }} · nível {{ build.summary.level ?? 'sem dado' }}</h2>
-      <p class="muted">Origem: {{ formatSource(build.source) }} · Path of Building {{ status.pobVersion ?? 'sem dado' }}</p>
-      <label>
-        Habilidade principal (o dano por segundo do selo é desta habilidade):
-        <select @change="chooseSkill">
-          <template v-for="g in skills?.groups ?? []" :key="g.index">
-            <option
-              v-for="a in g.actives"
-              :key="g.index + '.' + a.index"
-              :value="g.index + '.' + a.index"
-              :selected="build.summary.mainSkill?.name === a.name && skills?.mainGroup === g.index"
-            >
-              {{ gemPt(a.name) ?? '?' }} — dano por segundo {{ a.CombinedDPS !== undefined ? Math.round(a.CombinedDPS).toLocaleString('pt-BR') : 'sem dado' }}
-              {{ a.disableReason ? '(desligada: ' + a.disableReason + ')' : '' }}
-            </option>
-          </template>
-        </select>
-      </label>
-      <div class="track">
-        <span>Acompanhar nas análises (cada habilidade marcada ganha a sua linha de dano por segundo em cada item; o ranking usa a principal):</span>
-        <template v-for="g in skills?.groups ?? []" :key="'t' + g.index">
-          <label v-for="a in g.actives.filter((x) => x.name)" :key="'t' + g.index + '.' + a.index" class="trackchip">
-            <input type="checkbox" :checked="settings?.trackedSkills.includes(a.name!)" @change="trackSkill(a.name!, ($event.target as HTMLInputElement).checked)" />
-            {{ gemPt(a.name) }}
-          </label>
-        </template>
-      </div>
       <p v-if="build.summary.mainSkill?.disableReason" class="erro">A habilidade principal está desligada no PoB: {{ build.summary.mainSkill.disableReason }}</p>
       <p v-if="build.summary.equippedItems === 0 && build.summary.skillGroups === 0" class="erro">
         Este código veio vazio (sem itens e sem habilidades): parece que foi gerado antes de trazer o personagem para o PoB.
         No PoB, escolha o personagem, clique em "Passive Tree and Jewels" e em "Items and Skills", depois em "Generate"
         e "Copy", e cole o código novo (passos 3 a 6 acima).
       </p>
-      <table class="stats">
-        <tr><th>Dano por segundo</th><td>{{ formatStat(build.summary.stats, 'CombinedDPS') }}</td></tr>
-        <tr><th>Vida</th><td>{{ formatStat(build.summary.stats, 'Life') }}</td></tr>
-        <tr><th>Escudo de energia</th><td>{{ formatStat(build.summary.stats, 'EnergyShield') }}</td></tr>
-        <tr><th>Fogo / Frio / Raio / Caos</th><td>
-          {{ formatStat(build.summary.stats, 'FireResist') }}% / {{ formatStat(build.summary.stats, 'ColdResist') }}% /
-          {{ formatStat(build.summary.stats, 'LightningResist') }}% / {{ formatStat(build.summary.stats, 'ChaosResist') }}%
-        </td></tr>
-        <tr><th>Penalidade de resistência</th><td>
-          <select :value="settings?.resistPenalty ?? 'codigo'" @change="onPenalty(($event.target as HTMLSelectElement).value)">
-            <option value="codigo">a do código do PoB ({{ build.summary.resistPenalty ?? -60 }}%)</option>
-            <option v-for="p in RESIST_PENALTIES" :key="p.value" :value="p.value">{{ p.label }}</option>
-          </select>
-          <span class="muted"> o jogo aplica a do ato em que você está; o app não tem como saber qual é</span>
-        </td></tr>
-      </table>
-      <p class="muted">Confira estes números com o painel de personagem do jogo.</p>
     </section>
-
+      </div>
+      <div v-show="tab === 'itens'" class="pane">
+    <section>
+      <h2>Itens avaliados</h2>
+      <p class="muted">Com o jogo aberto, passe o mouse num item e aperte Ctrl+C (ou Ctrl+Alt+C). Ou cole aqui o texto de um item:</p>
+      <textarea v-model="itemText" rows="3" placeholder="Classe do Item: ..."></textarea>
+      <button :disabled="!itemText.trim() || !build" @click="evaluatePasted">Avaliar texto</button>
+      <EvaluationCard v-for="r in evaluations" :key="r.at" :record="r" />
+    </section>
+      </div>
+      <div v-show="tab === 'gemas'" class="pane">
+        <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
     <SupportRanking v-if="build" />
     <GemRanking v-if="build" />
-
+      </div>
+      <div v-show="tab === 'arvore'" class="pane">
+        <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
     <section v-if="build">
       <h2>Ganho por nó da árvore</h2>
       <p class="muted">
@@ -269,7 +254,7 @@ onMounted(async () => {
         <tr v-for="(r, i) in nodeRows.slice(0, 30)" :key="i">
           <td>{{ i + 1 }}º</td>
           <td v-if="r.namePt"><strong>{{ r.namePt }}</strong><span v-if="r.count > 1" class="muted"> ×{{ r.count }}</span><div class="muted">{{ r.stats.join(' · ') }}</div></td>
-          <td v-else><strong>{{ r.stats.join(' · ') || 'nó sem efeito listado' }}</strong><span v-if="r.count > 1" class="muted"> ×{{ r.count }}</span></td>
+          <td v-else><strong class="ef">{{ r.stats.join(' · ') || 'nó sem efeito listado' }}</strong><span v-if="r.count > 1" class="muted"> ×{{ r.count }}</span></td>
           <td>{{ r.dist }}</td>
           <td>{{ r.dps === undefined ? 'sem dado' : signed(r.dps) + (r.dpsPct !== undefined ? ' (' + signed(r.dpsPct, 1) + '%)' : '') }}</td>
           <td>{{ r.dpsPerPoint === undefined ? 'sem dado' : signed(r.dpsPerPoint) }}</td>
@@ -279,15 +264,8 @@ onMounted(async () => {
       </table>
       <p v-if="nodeRows && nodeRows.length > 30" class="muted">Mostrando os 30 primeiros de {{ nodeRows.length }}.</p>
     </section>
-
-    <section>
-      <h2>Itens avaliados</h2>
-      <p class="muted">Com o jogo aberto, passe o mouse num item e aperte Ctrl+C (ou Ctrl+Alt+C). Ou cole aqui o texto de um item:</p>
-      <textarea v-model="itemText" rows="3" placeholder="Classe do Item: ..."></textarea>
-      <button :disabled="!itemText.trim() || !build" @click="evaluatePasted">Avaliar texto</button>
-      <EvaluationCard v-for="r in evaluations" :key="r.at" :record="r" />
-    </section>
-
+      </div>
+      <div v-show="tab === 'config'" class="pane">
     <section v-if="settings">
       <h2>Configurações</h2>
       <p class="muted">O app só escuta estas teclas; quem copia o item é o próprio jogo.</p>
@@ -323,7 +301,8 @@ onMounted(async () => {
       <button @click="saveSettings">Salvar</button> <span class="muted">{{ savedMsg }}</span>
       <p class="muted">O título da janela vale a partir da próxima vez que o app abrir.</p>
     </section>
-
+      </div>
+      <div v-show="tab === 'diag'" class="pane">
     <section>
       <h2>Diagnóstico</h2>
       <button @click="loadDiag">Medir agora</button>
@@ -348,21 +327,108 @@ onMounted(async () => {
         <tr><th>Teclas de copiar ignoradas (jogo sem foco)</th><td>{{ diag.lastCopyKey?.ignoredNoFocus ?? 0 }}</td></tr>
       </table>
     </section>
+      </div>
+    </div>
+    <aside class="frame side">
+      <div class="sidehead">Seu personagem</div>
+      <template v-if="build">
+        <div class="cz nomep">{{ build.summary.className }} {{ build.summary.ascendancy }} · nível {{ build.summary.level ?? 'sem dado' }}</div>
+        <div class="muted mini">{{ formatSource(build.source) }}</div>
+        <div class="kvs">
+          <div class="kv"><span class="k">Dano/s</span><span class="v">{{ formatStat(build.summary.stats, 'CombinedDPS') }}</span></div>
+          <div class="kv"><span class="k">Vida</span><span class="v">{{ formatStat(build.summary.stats, 'Life') }}</span></div>
+          <div class="kv"><span class="k">Escudo</span><span class="v">{{ formatStat(build.summary.stats, 'EnergyShield') }}</span></div>
+          <div class="kv"><span class="k">Resist.</span><span class="v"><span class="fogo">{{ formatStat(build.summary.stats, 'FireResist') }}</span> / <span class="frio">{{ formatStat(build.summary.stats, 'ColdResist') }}</span> / <span class="raio">{{ formatStat(build.summary.stats, 'LightningResist') }}</span> / <span class="caos">{{ formatStat(build.summary.stats, 'ChaosResist') }}</span></span></div>
+        </div>
+        <div class="muted mini">Confira com o painel de personagem do jogo.</div>
+      <div class="lbl">Habilidade principal</div>
+      <label class="sel">
+        <select :value="mainSel" @change="chooseSkill">
+          <template v-for="g in skills?.groups ?? []" :key="g.index">
+            <option
+              v-for="a in g.actives"
+              :key="g.index + '.' + a.index"
+              :value="g.index + '.' + a.index"
+            >
+              {{ gemPt(a.name) ?? '?' }} — dano por segundo {{ a.CombinedDPS !== undefined ? Math.round(a.CombinedDPS).toLocaleString('pt-BR') : 'sem dado' }}
+              {{ a.disableReason ? '(desligada: ' + a.disableReason + ')' : '' }}
+            </option>
+          </template>
+        </select>
+      </label>
+      <div class="lbl" title="cada habilidade marcada ganha a sua linha de dano por segundo em cada item; o ranking usa a principal">Acompanhar nas análises</div>
+      <div class="track">
+          <label v-for="n in trackNames" :key="n" class="trackchip">
+            <input type="checkbox" :checked="settings?.trackedSkills.includes(n)" @change="trackSkill(n, ($event.target as HTMLInputElement).checked)" />
+            {{ gemPt(n) }}
+          </label>
+      </div>
+        <div class="lbl">Penalidade de resistência</div>
+          <select :value="settings?.resistPenalty ?? 'codigo'" @change="onPenalty(($event.target as HTMLSelectElement).value)">
+            <option value="codigo">a do código do PoB ({{ build.summary.resistPenalty ?? -60 }}%)</option>
+            <option v-for="p in RESIST_PENALTIES" :key="p.value" :value="p.value">{{ p.label }}</option>
+          </select>
+          <div class="muted mini">o jogo aplica a do ato em que você está; o app não tem como saber qual é</div>
+        <button class="full" :disabled="busy || !settings?.pobBuildFile || status.state !== 'pronto'" @click="refreshFile">⟳ Atualizar personagem</button>
+      </template>
+      <p v-else class="muted">Nenhum personagem ainda. Importe na aba <a href="#" @click.prevent="tab = 'personagem'">Personagem</a>.</p>
+      <div class="muted mini rodape">
+        {{ status.appVersion ? 'versão ' + status.appVersion : '' }}<span v-if="status.appCommit"> ({{ status.appCommit }})</span> · motor {{ status.state }}<span v-if="status.pobVersion"> · PoB {{ status.pobVersion }}</span>
+        <span v-if="status.message"> · {{ status.message }}</span><span v-if="status.update"> · {{ status.update }}</span>
+      </div>
+    </aside>
+    </div>
   </main>
 </template>
 
 <style>
-body { font-family: system-ui, sans-serif; background: #15151a; color: #e6e6e6; margin: 1.5rem; }
-header { display: flex; gap: 1rem; align-items: baseline; }
-section { margin-top: 1.5rem; }
-textarea, input[type='text'], input[type='number'], select { background: #22222a; color: inherit; border: 1px solid #444; }
-textarea { width: 100%; }
+body { margin: 0; background: var(--pedra-0); color: var(--pergaminho); font: 14px var(--fonte-corpo); font-variant-numeric: tabular-nums; }
+main { padding: 12px 18px 24px; }
+h1, h2, h3, .cz, .sidehead { font-family: var(--fonte-titulo); color: var(--ouro-claro); letter-spacing: 0.04em; }
+h1 { font-size: 20px; margin: 0; }
+h2 { font-size: 16px; margin: 4px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--bronze); text-transform: uppercase; letter-spacing: 0.06em; }
+h3 { font-size: 14px; margin: 14px 0 6px; }
+.top { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+.top .gem { width: 26px; height: 26px; }
+.tabs { display: flex; gap: 4px; margin-left: 14px; flex-wrap: wrap; }
+.chip { display: inline-flex; align-items: center; gap: 5px; font: 500 13px var(--fonte-corpo); color: var(--cinza); cursor: pointer; background: var(--pedra-2); border: 1px solid var(--bronze); border-radius: var(--raio-borda); padding: 5px 12px; }
+.chip:hover { color: var(--pergaminho); border-color: var(--ouro); }
+.chip.on { color: var(--ouro-claro); border-color: var(--ouro); background: rgba(201, 164, 92, 0.16); }
+.corpo { display: flex; gap: 12px; align-items: flex-start; }
+.frame { background: linear-gradient(180deg, rgba(32, 27, 23, 0.97) 0, var(--pedra-1) 64px); border: 1px solid var(--bronze); border-top: 2px solid var(--ouro); border-radius: var(--raio-borda); }
+.conteudo { flex: 1; min-width: 0; padding: 10px 16px 16px; }
+.side { width: 270px; flex: none; padding: 10px 12px; position: sticky; top: 12px; }
+.side .sidehead { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; padding-bottom: 4px; margin-bottom: 8px; border-bottom: 1px solid var(--bronze); }
+.side .nomep { font-size: 15px; }
+.side select { width: 100%; }
+.side .rodape { margin-top: 12px; }
+.kvs { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 4px; }
+.kv { display: flex; gap: 8px; align-items: baseline; }
+.kv .k, .lbl { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cinza); }
+.lbl { margin: 12px 0 4px; }
+.kv .v { font-weight: 600; }
+.fogo { color: var(--fogo); } .frio { color: var(--frio); } .raio { color: var(--raio); } .caos { color: var(--caos); }
+.mini { font-size: 11.5px; }
+.track { display: flex; flex-wrap: wrap; gap: 4px; max-height: 150px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--ouro) transparent; }
+.trackchip { display: inline-flex !important; align-items: center; gap: 4px; margin: 0 !important; font-size: 12px; background: var(--pedra-2); border: 1px solid var(--bronze); border-radius: var(--raio-borda); padding: 2px 8px; }
+section { margin-top: 1rem; }
+a { color: var(--ouro); }
+button { font: 600 13px var(--fonte-corpo); padding: 5px 12px; border-radius: var(--raio-borda); border: 1px solid var(--bronze); background: var(--pedra-2); color: var(--pergaminho); cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--ouro); }
+button:disabled { opacity: 0.5; cursor: default; }
+button.full { width: 100%; margin-top: 12px; }
+button.x { padding: 0 6px; margin-left: 8px; }
+.erro.barra { background: rgba(179, 38, 30, 0.2); border: 1px solid var(--sangue); border-radius: var(--raio-borda); padding: 6px 10px; }
+textarea, input[type='text'], input[type='number'], select { background: var(--pedra-2); color: inherit; border: 1px solid var(--bronze); border-radius: var(--raio-borda); padding: 3px 6px; font: inherit; }
+textarea { width: 100%; box-sizing: border-box; }
 label { display: block; margin: 0.3rem 0; }
-.nodes td, .nodes th { text-align: left; padding: 2px 10px 2px 0; vertical-align: top; }
-.rect { border: 1px solid #444; margin: 0.6rem 0; }
-.rect input[type='range'] { width: 220px; vertical-align: middle; }
+.nodes td, .nodes th { text-align: left; padding: 3px 12px 3px 0; vertical-align: top; }
+.nodes th, .stats th { color: var(--cinza); font-weight: 600; font-size: 12px; }
+.nodes tr + tr td { border-top: 1px solid rgba(74, 59, 42, 0.5); }
 .passos { margin: 0.3rem 0 0.6rem; padding-left: 1.4rem; line-height: 1.6; }
-.muted { color: #9a9aa5; }
-.erro { color: #ff7b7b; }
-.stats th { text-align: left; padding-right: 1rem; font-weight: 400; color: #9a9aa5; }
+.nodes strong.ef { color: var(--pergaminho); font-weight: 500; }
+strong, b { color: var(--ouro-claro); }
+.muted { color: var(--cinza); }
+.erro { color: var(--perda); }
+.stats th { text-align: left; padding-right: 1rem; }
 </style>

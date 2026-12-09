@@ -2,6 +2,7 @@
 // Ranking de gemas pelo nível do personagem (fase 10 adiantada). Tudo calculado pelo PoB num motor separado.
 import { gemPt } from '@shared/gemNames'
 import { computed, ref } from 'vue'
+import { manaSim, type ManaSim } from '@shared/manaSim'
 import type { GemRankMode, GemRankProgress, GemRankResult, GemRankRow } from '@shared/gemRank'
 
 const mode = ref<GemRankMode>('rapido')
@@ -31,6 +32,19 @@ const share = (r: GemRankRow) => { const t = total(r); return t && r.dps ? Math.
 const usable = computed(() => [...(result.value?.usable ?? [])].sort((a, b) => (total(b) ?? -1) - (total(a) ?? -1)))
 /** soma do custo de um uso de cada habilidade do conjunto; falta um dos dois = sem dado */
 const manaTotal = (r: GemRankRow) => { const p = best(r); return r.manaCost === undefined || p?.partnerManaCost === undefined ? 'sem dado' : num(r.manaCost + p.partnerManaCost) }
+const sec = (v?: number) => (v === undefined ? 'sem dado' : v === Infinity ? 'sem parar' : v < 10 ? v.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' s' : Math.round(v) + ' s')
+const usos = (m: ManaSim) => (m.uses === undefined ? 'sem dado' : m.uses === Infinity ? 'a regeneração sustenta (não esgota)' : `${m.uses} ${m.uses === 1 ? 'uso' : 'usos'} seguidos (~${sec(m.seconds)})`)
+/** mana em combate pelo PoB: com a parceira na build, mana livre e regeneração são as do conjunto */
+function mana(r: GemRankRow) {
+  const p = best(r)
+  const pool = p?.manaFree ?? r.manaFree, regen = p?.manaRegen ?? r.manaRegen
+  const lines: { label: string; m: ManaSim }[] = [{ label: gemPt(r.name) + (r.supports.length ? ' (com os suportes)' : ''), m: manaSim(pool, regen, [{ cost: r.manaCost, speed: r.speed }]) }]
+  if (p) {
+    lines.push({ label: gemPt(p.partner)!, m: manaSim(pool, regen, [{ cost: p.partnerManaCost, speed: p.partnerSpeed }]) })
+    lines.push({ label: 'As duas, alternando', m: manaSim(pool, regen, [{ cost: r.manaCost, speed: r.speed }, { cost: p.partnerManaCost, speed: p.partnerSpeed }]) })
+  }
+  return { pool, regen, lines, full: manaSim(pool, regen, [{ cost: 0 }]).regenFull }
+}
 const pct = computed(() => (prog.value && prog.value.total ? Math.min(100, (prog.value.done / prog.value.total) * 100) : 0))
 
 async function run(): Promise<void> {
@@ -146,6 +160,15 @@ async function cancel(): Promise<void> {
           <span v-if="best(r)?.spiritFree !== undefined" :class="{ erro: best(r)!.spiritFree! < 0 }">{{ best(r)!.spiritFree! < 0 ? '⚠ espírito: faltam ' + num(-best(r)!.spiritFree!) + ' com as duas' : 'espírito livre com as duas: ' + num(best(r)!.spiritFree) }}</span>
           <span v-if="r.currentDps !== undefined" :class="(r.dps ?? 0) >= r.currentDps ? 'ganho' : 'perda'">hoje {{ num(r.currentDps) }} → {{ num(r.dps) }} ({{ vs(r.dps, r.currentDps) }})</span>
         </div>
+        <details class="mana">
+          <summary>💧 Mana em combate: {{ usos(mana(r).lines[mana(r).lines.length - 1]!.m) }}</summary>
+          <table>
+            <tr><th></th><th>Usando sem parar</th><th>Recupera 1 uso em</th></tr>
+            <tr v-for="l in mana(r).lines" :key="l.label"><td>{{ l.label }}</td><td>{{ usos(l.m) }}</td><td>{{ sec(l.m.regenOneUse) }}</td></tr>
+          </table>
+          <div class="muted">Mana livre {{ num(mana(r).pool) }}, regenera {{ mana(r).regen === undefined ? 'sem dado' : mana(r).regen!.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) }}/s: encher do zero leva {{ sec(mana(r).full) }}.
+            Números do PoB com o seu personagem. Não conta frascos nem mana ganha por acerto ou abate.<template v-if="best(r)"> "Alternando" = uma de cada por vez, cada uma na velocidade dela.</template></div>
+        </details>
         <div v-if="(r.pairs ?? []).length > 1" class="outras">
           Outras que também ajudam:
           <span v-for="p in (r.pairs ?? []).slice(1)" :key="p.partner">{{ gemPt(p.partner) }} <span class="ganho">{{ pp(p.pct) }}</span>; </span>
@@ -197,6 +220,11 @@ async function cancel(): Promise<void> {
 .leg { font-size: .85em; color: #9a9184; }
 .total { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; border-top: 1px dashed #4a3b2a; margin-top: 8px; padding-top: 8px; }
 .total .t { color: #9a9184; font-size: .75em; text-transform: uppercase; letter-spacing: .08em; }
+.mana { margin-top: 6px; font-size: .92em; }
+.mana summary { cursor: pointer; color: #e8cd8e; }
+.mana table { border-collapse: collapse; margin: 4px 0; }
+.mana td, .mana th { padding: 1px 14px 1px 0; text-align: left; }
+.mana th { color: #9a9184; font-weight: 600; font-size: .9em; }
 .outras { margin-top: 6px; font-size: .9em; color: #9a9184; }
 .perda { color: #f2884b; }
 .aviso { color: #e8cd8e; }

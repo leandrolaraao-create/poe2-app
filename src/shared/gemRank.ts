@@ -21,6 +21,10 @@ export interface GemRankRow {
   dps?: number
   /** custo de mana por uso desta habilidade com os suportes acima (PoB) */
   manaCost?: number
+  /** usos por segundo, mana livre e regeneração de mana por segundo com esta combinação (PoB) */
+  speed?: number
+  manaFree?: number
+  manaRegen?: number
   /** DPS da mesma skill como está hoje na build (se ela estiver na build) */
   currentDps?: number
   /** o que falta para usar (só no grupo "Upgrade futuro") */
@@ -42,6 +46,11 @@ export interface GemPair {
   checks: string[]
   /** custo de mana da parceira (por uso) e spirit livre com as duas */
   partnerManaCost?: number
+  /** usos por segundo da parceira (sozinha) */
+  partnerSpeed?: number
+  /** mana livre e regeneração por segundo com as duas na build */
+  manaFree?: number
+  manaRegen?: number
   spiritFree?: number
   breaks: string[]
 }

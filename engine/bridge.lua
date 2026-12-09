@@ -692,7 +692,8 @@ end
 local function comboResult(env)
 	local ms = mainSkillInfo(env) or {}
 	local o = env.player.output
-	return { dps = dpsOf(env), disableReason = ms.disableReason, manaCost = o.ManaCost, manaFree = o.ManaUnreserved, spiritFree = o.SpiritUnreserved }
+	return { dps = dpsOf(env), disableReason = ms.disableReason, manaCost = o.ManaCost, manaFree = o.ManaUnreserved, spiritFree = o.SpiritUnreserved,
+		speed = o.Speed, manaRegen = o.ManaRegenRecovery }
 end
 
 -- DPS de cada skill sozinha (sem suporte)
