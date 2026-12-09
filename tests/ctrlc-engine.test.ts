@@ -1,3 +1,5 @@
+import { hasTestEngine, testEnginePaths } from './enginePaths'
+const paths = testEnginePaths()
 import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -8,7 +10,6 @@ import { EngineProcess } from '../src/main/engine/EngineProcess'
 
 const root = resolve(__dirname, '..')
 const d = (f: string) => JSON.parse(readFileSync(resolve(root, 'data/trade2', f), 'utf8'))
-const paths = { luajit: resolve(root, 'vendor/luajit/src/luajit'), pobSrc: resolve(root, 'vendor/pob/src'), bridge: resolve(root, 'engine/bridge.lua'), luaCPath: resolve(root, 'vendor/luamods/?.so') }
 const dir = resolve(__dirname, 'fixtures/ctrlc-ptbr')
 const dict = new ModDictionary(d('stats-ptbr.json'), d('stats-en.json'))
 const bases = loadBaseResolver(d('items-ptbr.json'), d('items-en.json'))
@@ -26,7 +27,7 @@ describe('nomes de base pt -> inglês (lista de itens do trade)', () => {
   })
 })
 
-describe.skipIf(!existsSync(paths.luajit))('13 itens reais no motor do PoB', () => {
+describe.skipIf(!hasTestEngine())('13 itens reais no motor do PoB', () => {
   const engine = new EngineProcess(paths)
   beforeAll(async () => {
     await engine.request('load_xml', { xml: readFileSync(resolve(__dirname, 'fixtures/build-a.xml'), 'utf8') })

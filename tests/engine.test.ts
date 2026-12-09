@@ -1,17 +1,12 @@
+import { hasTestEngine, testEnginePaths } from './enginePaths'
+const paths = testEnginePaths()
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { EngineProcess } from '../src/main/engine/EngineProcess'
 
 // Testes com o motor real. Precisam de `npm run engine:setup`; sem ele, ficam pulados.
-const root = resolve(__dirname, '..')
-const paths = {
-  luajit: resolve(root, 'vendor/luajit/src/luajit'),
-  pobSrc: resolve(root, 'vendor/pob/src'),
-  bridge: resolve(root, 'engine/bridge.lua'),
-  luaCPath: resolve(root, 'vendor/luamods/?.so')
-}
-const hasEngine = existsSync(paths.luajit) && existsSync(paths.pobSrc)
+const hasEngine = hasTestEngine()
 
 describe.skipIf(!hasEngine)('motor do PoB (real)', () => {
   const engine = new EngineProcess(paths)

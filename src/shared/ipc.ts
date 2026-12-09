@@ -7,6 +7,8 @@ export interface EngineStatus {
   /** versão do Path of Building carregado, mostrada junto de cada número (lição da fase 2) */
   pobVersion?: string
   message?: string
+  /** resultado da última procura por versão nova do PoB */
+  update?: string
 }
 
 /** De onde veio a build atual. */
