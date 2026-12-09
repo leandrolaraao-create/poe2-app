@@ -1,0 +1,30 @@
+import type { BuildSummary } from '@shared/engine'
+import type { BuildSource } from '@shared/ipc'
+import type { EngineProcess } from '../engine/EngineProcess'
+import { decodePobCode } from './pobCode'
+
+/** Guarda a build atual e de onde ela veio (a tela sempre mostra a origem). */
+export class BuildService {
+  private source?: BuildSource
+
+  constructor(private readonly engine: EngineProcess) {}
+
+  /** Plano B: código de exportação do PoB colado pelo usuário. */
+  async importPobCode(code: string): Promise<{ summary: BuildSummary; source: BuildSource }> {
+    const xml = decodePobCode(code)
+    const summary = await this.engine.request('load_xml', { xml, name: 'importada' })
+    this.source = { kind: 'codigo-pob', importedAt: new Date().toISOString() }
+    return { summary, source: this.source }
+  }
+
+  /** Caminho principal: JSON do personagem vindo da API oficial (GET /character/poe2/<nome>). */
+  async importCharacterJson(json: string, characterName: string): Promise<{ summary: BuildSummary; source: BuildSource }> {
+    const summary = await this.engine.request('load_character_json', { json })
+    this.source = { kind: 'api-ggg', characterName, importedAt: new Date().toISOString() }
+    return { summary, source: this.source }
+  }
+
+  get currentSource(): BuildSource | undefined {
+    return this.source
+  }
+}

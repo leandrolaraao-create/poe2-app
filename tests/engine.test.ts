@@ -80,3 +80,23 @@ describe.skipIf(!hasEngine)('motor do PoB (real)', () => {
     expect(s.stats.CombinedDPS).toBeCloseTo(spark.CombinedDPS!, 3)
   })
 })
+
+describe.skipIf(!hasEngine)('importar pelo código do PoB (motor real)', () => {
+  it('código -> mesma build da etapa 0', async () => {
+    const { BuildService } = await import('../src/main/build/BuildService')
+    const { encodePobCode } = await import('../src/main/build/pobCode')
+    const engine = new EngineProcess(paths)
+    try {
+      const svc = new BuildService(engine)
+      const xml = readFileSync(resolve(__dirname, 'fixtures/build-b.xml'), 'utf8')
+      const r = await svc.importPobCode(encodePobCode(xml))
+      expect(r.source.kind).toBe('codigo-pob')
+      expect(r.summary.stats.Life).toBe(1603)
+      expect(r.summary.stats.EnergyShield).toBe(2644)
+      // build B: a skill principal salva tem DPS 0 (achado da etapa 0) — o número vem como 0, não inventado
+      expect(r.summary.stats.CombinedDPS).toBe(0)
+    } finally {
+      await engine.stop()
+    }
+  })
+})
