@@ -12,7 +12,8 @@ const api: OverlayApi = {
   saveRect: (r) => ipcRenderer.send('overlay:rect', r),
   setSkill: (group, active) => ipcRenderer.send('overlay:skill', group, active),
   trackSkill: (name, on) => ipcRenderer.send('overlay:track', name, on),
-  clear: () => ipcRenderer.send('overlay:clear')
+  clear: () => ipcRenderer.send('overlay:clear'),
+  removeItems: (keys) => ipcRenderer.send('overlay:remove', keys)
 }
 
 contextBridge.exposeInMainWorld('overlay', api)

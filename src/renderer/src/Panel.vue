@@ -41,9 +41,17 @@ const slotName = (s: string) => SLOT_PT[s] ?? s
 type Handle = 'move' | 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
 let drag: { h: Handle; x0: number; y0: number; r0: PanelRect } | undefined
 let lastHit = ''
+/** ✕ de um item: sai da lista (e o número dele some do jogo) */
+function close(keys: string[]): void {
+  window.overlay.removeItems(keys)
+}
 function sendHitAreas(): void {
-  const els = panel.value.editing ? Array.from(document.querySelectorAll('.panel')) : Array.from(document.querySelectorAll('.panel .tools'))
-  const rects = els.map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0)
+  const els = panel.value.editing ? Array.from(document.querySelectorAll('.panel')) : Array.from(document.querySelectorAll('.panel .tools, .panel .close'))
+  // botão ✕ fora da parte visível da lista (rolagem) não pega clique
+  const box = document.querySelector('.panel .list')?.getBoundingClientRect()
+  const rects = els.map((el) => ({ el, r: el.getBoundingClientRect() }))
+    .filter(({ el, r }) => r.width > 0 && r.height > 0 && (!el.classList.contains('close') || !box || (r.top >= box.top && r.bottom <= box.bottom)))
+    .map(({ r }) => r)
     .map((r) => ({ x: Math.floor(r.left) - 2, y: Math.floor(r.top) - 2, w: Math.ceil(r.width) + 4, h: Math.ceil(r.height) + 4 }))
   const key = JSON.stringify([rects, !!drag])
   if (key === lastHit) return
@@ -215,6 +223,7 @@ function stop(): void {
             <div class="top">
               <span class="rank" :class="'r' + Math.min(row.item.rank, 3)">{{ row.item.rank }}</span>
               <span class="name">{{ row.item.name }}</span>
+              <button class="close" title="Tirar este item da lista" @click="close([row.item.key])">✕</button>
             </div>
             <div v-if="row.item.useNote" class="lock"><svg viewBox="0 0 24 24"><path :d="STAT_ICON.cadeado" /></svg>{{ row.item.useNote }}<span class="if"> · números "se pudesse usar"</span></div>
             <div v-if="row.item.skills.length" class="skills">
@@ -252,6 +261,7 @@ function stop(): void {
             <div class="top">
               <span class="rank">{{ row.from === row.to ? row.from : row.from + '–' + row.to }}</span>
               <span class="name muted">sem mudança · {{ row.names.length }} {{ row.names.length === 1 ? 'item' : 'itens' }}</span>
+              <button class="close" :title="row.names.length === 1 ? 'Tirar este item da lista' : 'Tirar estes itens da lista'" @click="close(row.keys)">✕</button>
             </div>
             <div v-if="panel.editing" class="names">{{ row.names.join(' · ') }}</div>
           </div>
@@ -345,6 +355,12 @@ function stop(): void {
 .panel .entry.futuro { border-left-color: var(--ouro); }
 .panel .entry.pior, .panel .entry.erro { border-left-color: var(--perda); }
 .panel .entry .top { display: flex; align-items: baseline; gap: 6px; }
+.panel .entry .top .name { flex: 1; min-width: 0; }
+.panel .close {
+  pointer-events: auto; flex: none; margin-left: auto; width: 18px; height: 18px; padding: 0; line-height: 16px; font-size: 11px;
+  border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--texto-2, #9a8f80); cursor: pointer; opacity: 0.55;
+}
+.panel .close:hover { opacity: 1; color: #f2884b; border-color: #f2884b55; background: #f2884b14; }
 .panel .rank {
   flex: none; min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 9px; text-align: center;
   font: 700 11px/16px var(--fonte-corpo); color: var(--pergaminho); background: var(--pedra-2); border: 1px solid var(--bronze);

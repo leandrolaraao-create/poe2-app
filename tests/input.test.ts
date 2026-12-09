@@ -54,6 +54,11 @@ describe('configurações', () => {
     expect(sanitize({ ...DEFAULT_SETTINGS, sealSeconds: 99 }).sealSeconds).toBe(10)
     expect(sanitize({ ...DEFAULT_SETTINGS, sealSeconds: Number.NaN }).sealSeconds).toBe(2)
     expect(sanitize({ ...DEFAULT_SETTINGS, gameWindowTitle: '  ' }).gameWindowTitle).toBe('Path of Exile 2')
+    expect(DEFAULT_SETTINGS.markersStay).toBe(true)
+    expect(DEFAULT_SETTINGS.clearAlsoList).toBe(false)
+    expect(sanitize({ ...DEFAULT_SETTINGS, markerSeconds: 1 }).markerSeconds).toBe(2)
+    expect(sanitize({ ...DEFAULT_SETTINGS, markerSeconds: 9999 }).markerSeconds).toBe(300)
+    expect(sanitize({ ...DEFAULT_SETTINGS, markersStay: 'x' as unknown as boolean }).markersStay).toBe(true)
   })
   it('teclas de copiar escolhidas viram os atalhos escutados', () => {
     expect(combosFor({ ctrlC: false, ctrlAltC: true })).toEqual([{ keycode: 46, ctrl: true, alt: true, shift: false }])

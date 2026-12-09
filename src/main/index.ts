@@ -39,6 +39,16 @@ let builds: BuildService | undefined
 let evaluator: ItemEvaluator | undefined
 let buildLoaded = false
 const overlay = new Overlay()
+/** tecla de limpar: os números somem; a lista junto só se a pessoa escolheu assim */
+function clearKeyPressed(): void {
+  if (settings.get().clearAlsoList) overlay.clearSession()
+  else overlay.clearMarkers()
+}
+/** números de rank: ficam até a tecla de limpar, ou somem sozinhos depois do tempo escolhido */
+function applyMarkerMode(): void {
+  const s = settings.get()
+  overlay.setMarkerTimeout(s.markersStay ? undefined : s.markerSeconds * 1000)
+}
 let settings: Settings
 let mainWindow: BrowserWindow | undefined
 let keyGate: KeyGate | undefined
@@ -325,7 +335,7 @@ async function startOverlay(): Promise<void> {
       combosFor(s.copyKeys),
       [
         { name: 'janela de análise', combos: panelCombos(s.panelKey), onPress: () => overlay.togglePanel() },
-        { name: 'limpar números', combos: panelCombos(s.clearKey), onPress: () => overlay.clearMarkers() },
+        { name: 'limpar números', combos: panelCombos(s.clearKey), onPress: () => clearKeyPressed() },
         { name: 'modo de ajuste', combos: panelCombos(s.editKey), onPress: () => overlay.toggleEdit() },
         { name: 'atualizar personagem', combos: panelCombos(s.refreshKey), onPress: () => void refreshFromKey() }
       ]
@@ -392,7 +402,7 @@ async function startOverlay(): Promise<void> {
     // Nesse modo a tecla do atalho não chega ao jogo (é do app). Volta ao normal quando a escuta revive.
     const hotkeyActions: [() => import('@shared/hotkeys').HotKey | null, string, () => void][] = [
       [() => settings.get().panelKey, 'janela de análise', () => overlay.togglePanel()],
-      [() => settings.get().clearKey, 'limpar números', () => overlay.clearMarkers()],
+      [() => settings.get().clearKey, 'limpar números', () => clearKeyPressed()],
       [() => settings.get().editKey, 'modo de ajuste', () => overlay.toggleEdit()],
       [() => settings.get().refreshKey, 'atualizar personagem', () => void refreshFromKey()]
     ]
@@ -473,6 +483,7 @@ if (firstInstance) app.whenReady().then(() => {
   // Se o jogo rodar como administrador e o app não, o Windows não deixa a escuta ver as teclas do jogo.
   if (process.platform === 'win32') execFile('net', ['session'], { windowsHide: true }, (err) => log(`app ${err ? 'sem' : 'com'} permissão de administrador`))
   settings = new Settings(join(app.getPath('userData'), 'config.json'))
+  applyMarkerMode()
   ipcMain.handle('app:openLogs', () => shell.openPath(join(app.getPath('userData'), 'logs')))
   ipcMain.handle('engine:status', () => ({ ...engineStatus, appVersion: app.getVersion(), appCommit: typeof __APP_COMMIT__ === 'string' ? __APP_COMMIT__ : undefined }))
   ipcMain.handle('settings:get', () => settings.get())
@@ -501,6 +512,7 @@ if (firstInstance) app.whenReady().then(() => {
     // posição da janela e arquivo do PoB só mudam pelos próprios caminhos (a tela pode ter uma cópia velha)
     const cur = settings.get()
     const saved = settings.set({ ...s, panelRect: cur.panelRect, pobBuildFile: cur.pobBuildFile, trackedSkills: cur.trackedSkills })
+    applyMarkerMode()
     keyGate?.setCombos(combosFor(saved.copyKeys))
     panelGate?.setCombos(panelCombos(saved.panelKey))
     clearGate?.setCombos(panelCombos(saved.clearKey))

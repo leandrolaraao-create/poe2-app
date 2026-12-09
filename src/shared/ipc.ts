@@ -38,6 +38,12 @@ export interface AppSettings {
   copyKeys: { ctrlC: boolean; ctrlAltC: boolean }
   /** quanto tempo o selo fica na tela */
   sealSeconds: number
+  /** números de rank em cima dos itens: true = ficam até a tecla de limpar; false = somem sozinhos */
+  markersStay: boolean
+  /** quando somem sozinhos: depois de quantos segundos */
+  markerSeconds: number
+  /** a tecla de limpar os números também apaga a lista da janela de análise */
+  clearAlsoList: boolean
   /** título da janela do jogo (para prender o overlay) */
   gameWindowTitle: string
   /** tecla que mostra/esconde a janela de análise no overlay ('' = desligada) */
@@ -237,4 +243,6 @@ export interface OverlayApi {
   trackSkill(name: string, on: boolean): void
   /** modo interativo: apagar os itens da janela */
   clear(): void
+  /** fechar itens da lista (pelas chaves) */
+  removeItems(keys: string[]): void
 }

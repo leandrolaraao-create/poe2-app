@@ -295,6 +295,13 @@ onMounted(async () => {
         <HotkeyInput v-model="settings.panelKey" :others="[settings.clearKey, settings.editKey, settings.refreshKey]" /></label>
       <label>Apagar os números de rank em cima dos itens:
         <HotkeyInput v-model="settings.clearKey" :others="[settings.panelKey, settings.editKey, settings.refreshKey]" /></label>
+      <label><input v-model="settings.clearAlsoList" type="checkbox" /> Essa tecla também apaga a lista da janela de análise</label>
+      <div class="opcao">Números de rank em cima dos itens:
+        <label><input v-model="settings.markersStay" type="radio" :value="true" /> ficam até eu apertar a tecla de apagar</label>
+        <label><input v-model="settings.markersStay" type="radio" :value="false" /> somem sozinhos depois de
+          <input v-model.number="settings.markerSeconds" type="number" min="2" max="300" :disabled="settings.markersStay" style="width: 4.5em" /> segundos</label>
+      </div>
+      <p class="muted">Cada item da janela de análise tem um ✕ para tirar só ele da lista.</p>
       <label>Atualizar personagem (relê o arquivo da build salvo pelo PoB):
         <HotkeyInput v-model="settings.refreshKey" :others="[settings.panelKey, settings.clearKey, settings.editKey]" /></label>
       <label>Modo interativo da janela de análise (mover, redimensionar, rolar, escolher slots e skill):

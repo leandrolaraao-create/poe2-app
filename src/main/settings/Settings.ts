@@ -6,6 +6,9 @@ import { hotKeyProblem, isHotKey, type HotKey } from '@shared/hotkeys'
 export const DEFAULT_SETTINGS: AppSettings = {
   copyKeys: { ctrlC: true, ctrlAltC: true },
   sealSeconds: 2,
+  markersStay: true,
+  markerSeconds: 10,
+  clearAlsoList: false,
   gameWindowTitle: 'Path of Exile 2',
   panelKey: { code: 'F8', ctrl: false, alt: false, shift: false },
   clearKey: { code: 'F12', ctrl: false, alt: false, shift: false },
@@ -79,6 +82,9 @@ export function sanitize(s: AppSettings): AppSettings {
   return {
     copyKeys: { ctrlC: !!s.copyKeys?.ctrlC, ctrlAltC: !!s.copyKeys?.ctrlAltC },
     sealSeconds: Number.isFinite(secs) ? Math.min(10, Math.max(1, secs)) : DEFAULT_SETTINGS.sealSeconds,
+    markersStay: typeof s.markersStay === 'boolean' ? s.markersStay : DEFAULT_SETTINGS.markersStay,
+    clearAlsoList: typeof s.clearAlsoList === 'boolean' ? s.clearAlsoList : DEFAULT_SETTINGS.clearAlsoList,
+    markerSeconds: Number.isFinite(Number(s.markerSeconds)) ? Math.min(300, Math.max(2, Math.round(Number(s.markerSeconds)))) : DEFAULT_SETTINGS.markerSeconds,
     gameWindowTitle: typeof s.gameWindowTitle === 'string' && s.gameWindowTitle.trim() ? s.gameWindowTitle.trim() : DEFAULT_SETTINGS.gameWindowTitle,
     ...keys(s),
     resistPenalty: RESIST_PENALTIES.some((p) => p.value === s.resistPenalty) ? s.resistPenalty : null,

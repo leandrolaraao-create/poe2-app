@@ -48,6 +48,11 @@ export class Overlay {
     // trocar a skill só vale no modo interativo (o clique só chega à janela nesse modo)
     // botão "limpar" da janela (só no modo interativo)
     ipcMain.on('overlay:clear', () => this.clearSession())
+    ipcMain.on('overlay:remove', (_e, keys: unknown) => {
+      if (Array.isArray(keys)) this.removeItems(keys.filter((k): k is string => typeof k === 'string'))
+    })
+    // números de rank que somem sozinhos (se a pessoa escolheu assim)
+    setInterval(() => this.expireMarkers(), 1000).unref()
     ipcMain.on('overlay:skill', (_e, group: unknown, active: unknown) => {
       if (typeof group === 'number' && typeof active === 'number') this.onSkillChosen?.(group, active)
     })
@@ -150,13 +155,37 @@ export class Overlay {
   static readonly MAX_ERRORS = 3
 
   /** onde o mouse estava quando cada item foi avaliado (posição na tela) */
-  private markers = new Map<string, { x: number; y: number }>()
+  private markers = new Map<string, { x: number; y: number; t: number }>()
+  /** undefined = os números ficam até a tecla de limpar; senão somem depois desse tempo (ms) */
+  private markerTtl?: number
+
+  setMarkerTimeout(ms: number | undefined): void {
+    this.markerTtl = ms
+    this.expireMarkers()
+  }
+
+  private expireMarkers(): void {
+    if (this.markerTtl === undefined || this.markers.size === 0) return
+    const now = Date.now()
+    let changed = false
+    for (const [k, m] of this.markers) if (now - m.t >= this.markerTtl) { this.markers.delete(k); changed = true }
+    if (changed) this.sendPanel()
+  }
+
+  /** Botão ✕ de um item (ou de uma linha "sem mudança"): sai da lista e o número dele some. */
+  removeItems(keys: string[]): void {
+    if (!keys.length) return
+    const drop = new Set(keys)
+    this.ranked = this.ranked.filter((r) => !drop.has(r.key))
+    for (const k of keys) this.markers.delete(k)
+    this.sendPanel()
+  }
 
   /** Item avaliado entra no ranking da sessão; o mesmo item de novo substitui o antigo.
    *  `at` = posição do mouse na tecla: ali aparece o número do rank. */
   addRanked(item: RankInput, at?: { x: number; y: number }): void {
     this.ranked = [item, ...this.ranked.filter((r) => r.key !== item.key)].slice(0, Overlay.MAX_ITEMS)
-    if (at) this.markers.set(item.key, at)
+    if (at) this.markers.set(item.key, { ...at, t: Date.now() })
     this.sendPanel()
   }
 

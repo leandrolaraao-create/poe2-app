@@ -111,7 +111,7 @@ export function rankBySlot(items: RankInput[]): SlotGroup[] {
 export type PanelRow =
   | { kind: 'sub'; sub: Sub; label: string }
   | { kind: 'item'; item: RankedItem }
-  | { kind: 'unchanged'; from: number; to: number; names: string[] }
+  | { kind: 'unchanged'; from: number; to: number; names: string[]; keys: string[] }
 
 export function panelRows(items: RankedItem[]): PanelRow[] {
   const out: PanelRow[] = []
@@ -122,8 +122,8 @@ export function panelRows(items: RankedItem[]): PanelRow[] {
       out.push({ kind: 'sub', sub, label: SUB_LABEL[sub] })
     }
     const last = out[out.length - 1]
-    if (it.unchanged && last?.kind === 'unchanged') { last.to = it.rank; last.names.push(it.name); continue }
-    out.push(it.unchanged ? { kind: 'unchanged', from: it.rank, to: it.rank, names: [it.name] } : { kind: 'item', item: it })
+    if (it.unchanged && last?.kind === 'unchanged') { last.to = it.rank; last.names.push(it.name); last.keys.push(it.key); continue }
+    out.push(it.unchanged ? { kind: 'unchanged', from: it.rank, to: it.rank, names: [it.name], keys: [it.key] } : { kind: 'item', item: it })
   }
   return out
 }

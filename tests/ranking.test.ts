@@ -35,6 +35,8 @@ describe('linhas da janela de análise', () => {
   it('junta os "sem mudança" seguidos numa linha e mantém os outros', () => {
     const rows = panelRows([it0(1, false), it0(2, true), it0(3, true), it0(4, true), it0(5, false), it0(6, true)])
     expect(rows.filter((r) => r.kind !== 'sub').map((r) => (r.kind === 'item' ? r.item.rank : r.kind === 'unchanged' ? `${r.from}-${r.to}:${r.names.length}` : ''))).toEqual([1, '2-4:3', 5, '6-6:1'])
+    // o ✕ da linha "sem mudança" fecha todos os itens dela
+    expect(rows.filter((r) => r.kind === 'unchanged').map((r) => (r as { keys: string[] }).keys)).toEqual([['k2', 'k3', 'k4'], ['k6']])
   })
 })
 
