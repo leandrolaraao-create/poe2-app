@@ -47,21 +47,21 @@ async function cancel(): Promise<void> {
       sabe quais estão na sua bolsa ou baú).
     </p>
     <p class="muted">
-      Entram só gemas que o seu personagem pode usar: skill cujo tier (I, III, V… na lapidação) cabe no maior nível de
+      Entram só gemas que o seu personagem pode usar: habilidade cujo tier (I, III, V… na lapidação) cabe no maior nível de
       gema que o seu nível libera, e suporte cujo tier cabe no nível da gema de suporte bruta (o suporte não pede nível
-      de personagem no jogo; o padrão usa o mesmo nível das gemas de skill, e você pode trocar).
-      O PoB testa cada skill com os suportes que você pode usar e mostra a combinação que dá mais DPS, com os seus itens
+      de personagem no jogo; o padrão usa o mesmo nível das gemas de habilidade, e você pode trocar).
+      O PoB testa cada habilidade com os suportes que você pode usar e mostra a combinação que dá mais dano por segundo, com os seus itens
       e a sua árvore. Cenário: cada gema no maior nível que o seu personagem usa, qualidade 0. Gemas de linhagem e
-      skills que vêm de item ficam de fora. Skills sem DPS no PoB (auras, maldições) não entram. Roda num motor
+      habilidades que vêm de item ficam de fora. Habilidades sem dano por segundo no PoB (auras, maldições) não entram. Roda num motor
       separado: o Ctrl+C continua funcionando enquanto calcula.
     </p>
     <div class="opts">
       <label><input v-model="mode" type="radio" value="rapido" :disabled="busy" /> <b>Rápido</b> (menos de 1 minuto)</label>
       <label><input v-model="mode" type="radio" value="completo" :disabled="busy" /> <b>Completo</b> (alguns minutos)</label>
-      <label>Suportes por skill
+      <label>Suportes por habilidade
         <select v-model.number="slots" :disabled="busy"><option v-for="n in 5" :key="n" :value="n">{{ n }}</option></select>
       </label>
-      <label><input v-model="pairs" type="checkbox" :disabled="busy" /> Testar pares de skills (ex.: Centelha + Parede de Fogo)</label>
+      <label><input v-model="pairs" type="checkbox" :disabled="busy" /> Testar pares de habilidades (ex.: Centelha + Parede de Fogo)</label>
       <label>Gema de suporte bruta
         <select v-model.number="supLevel" :disabled="busy">
           <option :value="0">pelo seu nível</option>
@@ -74,8 +74,8 @@ async function cancel(): Promise<void> {
       combinação absoluta, porque dois suportes juntos às vezes valem mais que o melhor sozinho.
     </p>
     <p v-else class="muted">
-      Completo: testa todas as combinações entre os suportes que mais ajudam cada skill sozinhos (até 20; com 4 ou 5
-      suportes por skill, menos, para caber em alguns minutos). Dá para cancelar e continuar usando o app.
+      Completo: testa todas as combinações entre os suportes que mais ajudam cada habilidade sozinhos (até 20; com 4 ou 5
+      suportes por habilidade, menos, para caber em alguns minutos). Dá para cancelar e continuar usando o app.
     </p>
     <div class="row">
       <button :disabled="busy" @click="run">{{ busy ? 'Calculando…' : result ? 'Calcular de novo' : 'Calcular' }}</button>
@@ -87,23 +87,23 @@ async function cancel(): Promise<void> {
     </div>
     <p v-if="error" class="erro">{{ error }}</p>
     <template v-if="result && !busy">
-      <p v-if="result.cancelled" class="aviso">Cancelado: a lista mostra só as skills testadas até ali.</p>
+      <p v-if="result.cancelled" class="aviso">Cancelado: a lista mostra só as habilidades testadas até ali.</p>
       <p class="muted">
-        Nível {{ result.level ?? 'sem dado' }} · gemas de skill até o nível {{ result.skillGemLevel ?? '?' }} ·
+        Nível {{ result.level ?? 'sem dado' }} · gemas de habilidade até o nível {{ result.skillGemLevel ?? '?' }} ·
         suportes até o tier {{ result.supportLevel ?? '?' }}{{ result.supportLevel === result.autoSupportLevel ? ' (pelo seu nível)' : ' (escolhido)' }} ·
         {{ result.supportsTested }} suportes testados (o tier mais alto de cada um) ·
         modo {{ result.mode === 'rapido' ? 'rápido' : `completo (combinações entre os ${result.pool} melhores)` }}, {{ result.slots }} suporte(s) · {{ result.seconds.toFixed(0) }} s
       </p>
       <h3>Pode usar agora</h3>
       <p v-if="result.pairsTested" class="muted">
-        Pares de skills: abaixo de cada skill, as outras skills que você pode usar e que, na build junto, aumentam o DPS
+        Pares de habilidades: abaixo de cada habilidade, as outras habilidades que você pode usar e que, na build junto, aumentam o dano por segundo
         dela no PoB ({{ result.pairsTested }} pares testados; as 3 que mais ajudam). Quando a interação depende de uma caixa da
         Configuração do PoB, ela é ligada e aparece escrita: é uma suposição (ex.: todo projétil atravessa a Parede de Fogo).
         Interação que o PoB não modela não aparece (sem dado).
       </p>
-      <p class="muted">"Hoje na build" é a mesma skill como está na sua build (com o nível, a qualidade e os suportes que você usa).</p>
+      <p class="muted">"Hoje na build" é a mesma habilidade como está na sua build (com o nível, a qualidade e os suportes que você usa).</p>
       <table class="rank">
-        <thead><tr><th>#</th><th>Skill</th><th>Suportes</th><th class="n">DPS sozinha</th><th class="n">DPS com suportes</th><th class="n">Hoje na build</th></tr></thead>
+        <thead><tr><th>#</th><th>Habilidade</th><th>Suportes</th><th class="n">Dano por segundo sozinha</th><th class="n">Dano por segundo com suportes</th><th class="n">Hoje na build</th></tr></thead>
         <tbody>
           <template v-for="(r, i) in result.usable" :key="r.name">
             <tr>
@@ -123,8 +123,8 @@ async function cancel(): Promise<void> {
               <td colspan="2">
                 + <b>{{ gemPt(p.partner) }}</b> <span class="muted">gema nv {{ p.level ?? '?' }}, na build junto</span>
                 <div class="muted">
-                  {{ p.checks.length ? 'O PoB supõe sempre: ' + p.checks.join(' · ') + ' (en)' : 'Sem caixa na Configuração: o PoB aplica o efeito sempre que a skill está na build.' }}
-                  Custo: ocupa um espaço de gema{{ p.partnerManaCost !== undefined ? ', ' + num(p.partnerManaCost) + ' de mana por uso' : '' }}{{ p.spiritFree !== undefined ? '; spirit livre com as duas: ' + num(p.spiritFree) : '' }}.
+                  {{ p.checks.length ? 'O PoB supõe sempre: ' + p.checks.join(' · ') + ' (en)' : 'Sem caixa na Configuração: o PoB aplica o efeito sempre que a habilidade está na build.' }}
+                  Custo: ocupa um espaço de gema{{ p.partnerManaCost !== undefined ? ', ' + num(p.partnerManaCost) + ' de mana por uso' : '' }}{{ p.spiritFree !== undefined ? '; espírito livre com as duas: ' + num(p.spiritFree) : '' }}.
                 </div>
                 <div v-for="b in p.breaks" :key="b" class="erro">⚠ {{ b }}</div>
               </td>
@@ -135,11 +135,11 @@ async function cancel(): Promise<void> {
           </template>
         </tbody>
       </table>
-      <h3>🔒 Upgrade futuro</h3>
-      <p class="muted">Skills que entrariam nesta lista mas que o seu personagem ainda não pode usar (DPS calculado como se pudesse).</p>
-      <p v-if="!result.future.length" class="muted">Nenhuma: no seu nível e atributos, as skills que mais dão dano já estão liberadas.</p>
+      <h3>🔒 Melhoria futura</h3>
+      <p class="muted">Habilidades que entrariam nesta lista mas que o seu personagem ainda não pode usar (dano por segundo calculado como se pudesse).</p>
+      <p v-if="!result.future.length" class="muted">Nenhuma: no seu nível e atributos, as habilidades que mais dão dano já estão liberadas.</p>
       <table v-else class="rank">
-        <thead><tr><th>Skill</th><th>Falta</th><th>Suportes</th><th class="n">DPS com suportes</th></tr></thead>
+        <thead><tr><th>Habilidade</th><th>Falta</th><th>Suportes</th><th class="n">Dano por segundo com suportes</th></tr></thead>
         <tbody>
           <tr v-for="r in result.future" :key="r.name">
             <td>{{ gemPt(r.name) }}</td><td class="aviso">{{ r.missing || 'sem dado' }}</td><td>{{ r.supports.map(gemPt).join(' + ') || 'nenhum ajuda' }}</td><td class="n">{{ num(r.dps) }}</td>

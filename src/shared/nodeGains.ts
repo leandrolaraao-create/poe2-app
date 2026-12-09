@@ -3,9 +3,12 @@
 // Ordem: ganho de DPS por ponto gasto, depois vida, depois ES. Sem dado fica por último.
 
 import type { NodeGains, StatKey } from './engine'
+import { nodePt } from './nodeNames'
 
 export interface NodeGainRow {
   name: string
+  /** nome oficial em pt (só notáveis); ausente = o jogo não lista (sem dado), a tela mostra os efeitos */
+  namePt?: string
   stats: string[]
   /** pontos para chegar (o próprio nó incluído) */
   dist: number
@@ -32,7 +35,7 @@ export function nodeGainRows(g: NodeGains): NodeGainRow[] {
     const dps = diff(g, n.after, 'CombinedDPS')
     const b = g.before.CombinedDPS
     rows.set(key, {
-      name: n.name, stats: n.stats, dist: n.dist, count: 1, dps,
+      name: n.name, namePt: nodePt(n.id, n.name), stats: n.stats, dist: n.dist, count: 1, dps,
       dpsPct: dps !== undefined && typeof b === 'number' && b !== 0 ? (dps / Math.abs(b)) * 100 : undefined,
       dpsPerPoint: dps !== undefined ? dps / n.dist : undefined,
       life: diff(g, n.after, 'Life'), es: diff(g, n.after, 'EnergyShield')

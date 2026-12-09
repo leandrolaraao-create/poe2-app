@@ -61,7 +61,7 @@ function desc(a: number | undefined, b: number | undefined): number {
 }
 
 export type Sub = 'agora' | 'futuro' | 'pior'
-export const SUB_LABEL: Record<Sub, string> = { agora: 'Upgrade agora', futuro: 'Upgrade futuro', pior: 'Pior ou quebra a build' }
+export const SUB_LABEL: Record<Sub, string> = { agora: 'Melhoria agora', futuro: 'Melhoria futura', pior: 'Pior ou quebra a build' }
 const SUB_ORDER: Record<Sub, number> = { agora: 0, futuro: 1, pior: 2 }
 
 /** ESCOLHA DO APP (aprovada pelo Leandro em 08/12): quebra ou piora vai para "pior", mesmo que ainda não dê para usar. */

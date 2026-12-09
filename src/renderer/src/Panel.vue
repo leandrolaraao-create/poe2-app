@@ -173,7 +173,7 @@ function stop(): void {
       <svg class="gem" viewBox="0 0 24 24"><path d="M12 2l7 4v9l-7 7-7-7V6z" fill="#8E1B13" stroke="#C9A45C" stroke-width="1.4" /><path d="M12 6l4 2.5v5L12 17l-4-3.5v-5z" fill="#D9503C" /></svg>
       <div class="titles">
         <div class="title">Análises da sessão</div>
-        <div v-if="mainSkill" class="subtitle">DPS de <b>{{ gemPt(mainSkill) }}</b></div>
+        <div v-if="mainSkill" class="subtitle">Dano por segundo de <b>{{ gemPt(mainSkill) }}</b></div>
         <div v-if="panel.order?.length" class="subtitle">ordem: não quebra › {{ panel.order.join(' › ') }}</div>
       </div>
     </div>
@@ -230,7 +230,7 @@ function stop(): void {
             <div v-if="row.item.useNote" class="lock"><svg viewBox="0 0 24 24"><path :d="STAT_ICON.cadeado" /></svg>{{ row.item.useNote }}<span class="if"> · números "se pudesse usar"</span></div>
             <div v-if="row.item.skills.length" class="skills">
               <div v-for="k in row.item.skills" :key="k.name" class="skill" :class="[dpsTone(k.before, k.after), { main: k.main }]">
-                <span class="sname">{{ gemPt(k.name) ?? 'skill principal' }}<span v-if="k.main" class="star" title="skill principal: o ranking usa esta">★</span></span>
+                <span class="sname">{{ gemPt(k.name) ?? 'habilidade principal' }}<span v-if="k.main" class="star" title="habilidade principal: o ranking usa esta">★</span></span>
                 <span class="sval">{{ k.before !== undefined && k.before === k.after ? fmt(k.before) : fmt(k.before) + ' → ' + fmt(k.after) }}</span>
                 <span class="spct">{{ skillDelta(k) }}</span>
               </div>
@@ -269,7 +269,7 @@ function stop(): void {
           </div>
         </template>
       </section>
-      <div v-if="hidden.size && shownGroups.length === 0 && panel.groups.length" class="empty">Todos os slots estão desmarcados.</div>
+      <div v-if="hidden.size && shownGroups.length === 0 && panel.groups.length" class="empty">Todas as partes do equipamento estão desmarcadas.</div>
       <section v-if="panel.errors.length" class="group">
         <header class="slot"><svg viewBox="0 0 24 24"><path :d="STAT_ICON.aviso" /></svg><span>Sem avaliação</span></header>
         <div v-for="e in panel.errors" :key="e.at" class="entry erro">

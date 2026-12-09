@@ -26,21 +26,21 @@ const base = (over: Partial<CompareResult> = {}): CompareResult => ({
 })
 
 describe('avaliação do item (sem motor)', () => {
-  it('tudo melhora = verde, com DPS em % e vida', () => {
+  it('tudo melhora = verde, com dano/s em % e vida', () => {
     const r = base()
     r.slots = [{ slot: 'Helmet', after: { ...r.before, CombinedDPS: 1120, Life: 1150 } }]
     const e = evaluate(r).slots[0]!
     expect(e.verdict).toBe('melhor')
-    expect(e.seal.map(nb)).toEqual(['+12% DPS Centelha (1 mil→1,1 mil)', '+150 vida'])
+    expect(e.seal.map(nb)).toEqual(['+12% dano/s Centelha (1 mil→1,1 mil)', '+150 vida'])
   })
 
-  it('resistência que sai do cap vira alerta antes do DPS, e o veredito não é verde', () => {
+  it('resistência que sai do limite vira alerta antes do dano/s, e o veredito não é verde', () => {
     const r = base()
     r.slots = [{ slot: 'Ring 1', after: { ...r.before, CombinedDPS: 1200, FireResist: 68, MissingFireResist: 7 } }]
     const e = evaluate(r).slots[0]!
     expect(e.breaks).toEqual([{ kind: 'resist-saiu-do-cap', element: 'Fire', before: 75, after: 68, missing: 7 }])
-    expect(e.seal[0]).toBe('⚠ fogo sai do cap: 75%→68%')
-    expect(nb(e.seal[1]!)).toBe('+20% DPS Centelha (1 mil→1,2 mil)')
+    expect(e.seal[0]).toBe('⚠ fogo sai do limite: 75%→68%')
+    expect(nb(e.seal[1]!)).toBe('+20% dano/s Centelha (1 mil→1,2 mil)')
     expect(e.verdict).toBe('misto')
   })
 
@@ -89,7 +89,7 @@ describe('avaliação do item (sem motor)', () => {
     r.slots = [{ slot: 'Boots', after: { Life: 1000 } }]
     const e = evaluate(r).slots[0]!
     expect(e.dps.diff).toBeUndefined()
-    expect(e.seal[0]).toBe('DPS Centelha: sem dado')
+    expect(e.seal[0]).toBe('dano/s Centelha: sem dado')
   })
 })
 
@@ -101,25 +101,25 @@ describe.skipIf(!hasTestEngine())('avaliação com o motor real', () => {
   })
   afterAll(() => engine.stop())
 
-  it('anel 2 no slot do anel 1: raio sai do cap (75%→42%) e isso é o primeiro alerta', async () => {
+  it('anel 2 no slot do anel 1: raio sai do limite (75%→42%) e isso é o primeiro alerta', async () => {
     const eq = await engine.request('equipped')
     const r = await engine.request('compare', { raw: eq.find((e) => e.slot === 'Ring 2')!.raw! })
     const ev = evaluate(r)
     const s1 = ev.slots.find((s) => s.slot === 'Ring 1')!
     expect(s1.breaks.some((b) => b.kind === 'resist-saiu-do-cap' && b.element === 'Lightning')).toBe(true)
-    expect(s1.seal[0]).toBe('⚠ raio sai do cap: 75%→42%')
+    expect(s1.seal[0]).toBe('⚠ raio sai do limite: 75%→42%')
     expect(s1.verdict).not.toBe('melhor')
     const s2 = ev.slots.find((s) => s.slot === 'Ring 2')!
     expect(s2.verdict).toBe('igual')
     expect(s2.seal).toEqual(['sem mudança'])
   })
 
-  it('skills acompanhadas: uma linha de DPS por skill que muda; a principal vem primeiro e não repete', () => {
+  it('skills acompanhadas: uma linha de dano/s por skill que muda; a principal vem primeiro e não repete', () => {
     const r = base()
     r.tracked = [{ group: 1, active: 1, name: 'Spark', before: 1000 }, { group: 2, active: 1, name: 'Unearth', before: 2000 }, { group: 3, active: 1, name: 'Contagion', before: 300 }]
     r.slots = [{ slot: 'Helmet', after: { ...r.before, CombinedDPS: 1100 }, trackedAfter: [{ dps: 1100 }, { dps: 1500 }, { dps: 300 }] }]
     const e = evaluate(r).slots[0]!
-    expect(e.changes.map(nb)).toEqual(['+10% DPS Centelha (1 mil→1,1 mil)'])
+    expect(e.changes.map(nb)).toEqual(['+10% dano/s Centelha (1 mil→1,1 mil)'])
     expect(e.skills.map((k) => [k.name, k.main, k.before, k.after, k.pct])).toEqual([
       ['Spark', true, 1000, 1100, 10], ['Unearth', false, 2000, 1500, -25], ['Contagion', false, 300, 300, 0]
     ])

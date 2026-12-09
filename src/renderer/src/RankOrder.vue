@@ -48,7 +48,7 @@ function add(e: Event): void {
         <option value="">+ adicionar critério…</option>
         <option v-for="c in rest" :key="c.id" :value="c.id">{{ c.label }}</option>
       </select>
-      <button @click="order = [...DEFAULT_RANK_ORDER]">Voltar ao padrão (DPS, EHP)</button>
+      <button @click="order = [...DEFAULT_RANK_ORDER]">Voltar ao padrão (dano por segundo, vida efetiva)</button>
     </div>
     <p class="muted">Tudo vem do PoB. Passe o mouse num critério para ver qual número é.</p>
   </div>

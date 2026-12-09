@@ -25,11 +25,11 @@ async function run(): Promise<void> {
 
 <template>
   <section class="sr">
-    <h2>Skills e suportes que dão mais dano</h2>
+    <h2>Habilidades e suportes que dão mais dano</h2>
     <p class="muted">Enquanto calcula, a avaliação do Ctrl+C espera.</p>
     <p class="muted">
-      O PoB testa só as gemas que já estão na sua build: o DPS de cada skill, quanto cada suporte vale (o DPS sem ele)
-      e trocar um suporte por outro que está em outra skill (as duas gemas trocam de lugar). Gemas que você tem fora da
+      O PoB testa só as gemas que já estão na sua build: o dano por segundo de cada habilidade, quanto cada suporte vale (o dano por segundo sem ele)
+      e trocar um suporte por outro que está em outra habilidade (as duas gemas trocam de lugar). Gemas que você tem fora da
       build o app não conhece: sem dado. Leva alguns segundos.
     </p>
     <button :disabled="busy" @click="run">{{ busy ? 'Calculando…' : view ? 'Calcular de novo' : 'Calcular ranking' }}</button>
@@ -37,14 +37,14 @@ async function run(): Promise<void> {
     <template v-if="view">
       <p v-if="view.partial" class="aviso">O tempo acabou antes de testar todas as trocas: a lista está incompleta.</p>
       <table class="rank">
-        <thead><tr><th>#</th><th>Skill</th><th class="n">DPS (PoB)</th></tr></thead>
+        <thead><tr><th>#</th><th>Habilidade</th><th class="n">Dano por segundo (PoB)</th></tr></thead>
         <tbody>
           <tr v-for="(k, i) in view.skills" :key="k.group"><td>{{ i + 1 }}º</td><td>{{ gemPt(k.name) }}<span v-if="k.disableReason" class="erro"> (desligada: {{ k.disableReason }})</span></td><td class="n">{{ num(k.dps) }}</td></tr>
         </tbody>
       </table>
-      <p v-if="view.noDps.length" class="muted">Sem DPS no PoB (auras, maldições, gatilhos; o efeito delas já entra no DPS das outras): {{ view.noDps.join(', ') }}.</p>
+      <p v-if="view.noDps.length" class="muted">Sem dano por segundo no PoB (auras, maldições, gatilhos; o efeito delas já entra no dano por segundo das outras): {{ view.noDps.join(', ') }}.</p>
       <div v-for="k in view.skills" :key="'c' + k.group" class="card">
-        <h3>{{ gemPt(k.name) }} <span class="muted">· {{ num(k.dps) }} DPS</span></h3>
+        <h3>{{ gemPt(k.name) }} <span class="muted">· {{ num(k.dps) }} dano por segundo</span></h3>
         <div class="cols">
           <div>
             <h4>Quanto cada suporte vale</h4>
@@ -53,18 +53,18 @@ async function run(): Promise<void> {
               <span>{{ gemPt(s.name) }}</span>
               <span :class="tone(s.pct)">{{ pct(s.pct) }}</span>
             </div>
-            <p v-if="k.supports.some((s) => (s.pct ?? 0) < -0.05)" class="aviso">Suporte com valor negativo: sem ele a skill dá MAIS dano.</p>
+            <p v-if="k.supports.some((s) => (s.pct ?? 0) < -0.05)" class="aviso">Suporte com valor negativo: sem ele a habilidade dá MAIS dano.</p>
           </div>
           <div>
             <h4>Melhores trocas</h4>
-            <p v-if="!k.swaps.length" class="muted">Nenhuma troca com as gemas da build aumenta o dano desta skill.</p>
+            <p v-if="!k.swaps.length" class="muted">Nenhuma troca com as gemas da build aumenta o dano desta habilidade.</p>
             <div v-for="w in k.swaps" :key="w.out + w.in" class="swap">
               <div><b>{{ gemPt(w.out) }}</b> → <b>{{ gemPt(w.in) }}</b> <span class="muted">(vem de {{ gemPt(w.fromSkill) ?? '?' }})</span></div>
               <div><span class="muted">{{ gemPt(k.name) }}: {{ num(w.dpsBefore) }} → {{ num(w.dpsAfter) }}</span> <span :class="tone(w.pct)">{{ pct(w.pct) }}</span></div>
               <div class="muted">
-                {{ gemPt(w.fromSkill) ?? 'outra skill' }} recebe {{ gemPt(w.out) }}:
+                {{ gemPt(w.fromSkill) ?? 'outra habilidade' }} recebe {{ gemPt(w.out) }}:
                 <span v-if="w.otherHasDps" :class="tone(w.otherPct)">{{ pct(w.otherPct) }}</span>
-                <span v-else>sem DPS no PoB (efeito dela não medido)</span>
+                <span v-else>sem dano por segundo no PoB (efeito dela não medido)</span>
               </div>
               <div v-for="b in w.breaks" :key="b" class="erro">⚠ {{ b }}</div>
             </div>

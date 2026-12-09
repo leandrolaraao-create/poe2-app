@@ -28,16 +28,16 @@ const PROP_PT: Record<string, string> = {
     <p v-if="!record.ok" class="erro">{{ record.error }}</p>
     <template v-if="record.evaluation">
       <div v-for="s in record.evaluation.slots" :key="s.slot" class="slot" :class="s.verdict">
-        <h4>vs {{ SLOT_PT[s.slot] ?? s.slot }}<span v-if="s.current?.name" class="muted"> ({{ s.current.name }})</span></h4>
+        <h4>contra {{ SLOT_PT[s.slot] ?? s.slot }}<span v-if="s.current?.name" class="muted"> ({{ s.current.name }})</span></h4>
         <p v-for="b in s.breaks" :key="b.kind" class="erro">{{ describeBreak(b) }}</p>
         <table>
-          <tr><th>DPS ({{ gemPt(record.evaluation.mainSkill) ?? 'skill principal' }})</th><td>{{ fmt(s.dps) }}</td></tr>
+          <tr><th>Dano por segundo ({{ gemPt(record.evaluation.mainSkill) ?? 'habilidade principal' }})</th><td>{{ fmt(s.dps) }}</td></tr>
           <tr v-if="changed(s.life)"><th>Vida</th><td>{{ fmt(s.life) }}</td></tr>
-          <tr v-if="changed(s.es)"><th>ES</th><td>{{ fmt(s.es) }}</td></tr>
+          <tr v-if="changed(s.es)"><th>Escudo de energia</th><td>{{ fmt(s.es) }}</td></tr>
           <tr v-for="x in s.extras ?? []" :key="x.key"><th>{{ x.label }}</th><td>{{ fmt(x, x.unit === '%' ? '%' : '') }}</td></tr>
           <tr v-for="r in s.resists.filter(changed)" :key="r.element">
             <th>{{ ELEMENT_PT[r.element] }}</th>
-            <td>{{ fmt(r, '%') }}<span v-if="r.missingAfter !== undefined">{{ r.missingAfter === 0 ? ' · no cap' : ` · faltam ${r.missingAfter}% para o cap` }}</span></td>
+            <td>{{ fmt(r, '%') }}<span v-if="r.missingAfter !== undefined">{{ r.missingAfter === 0 ? ' · no limite' : ` · faltam ${r.missingAfter}% para o limite` }}</span></td>
           </tr>
         </table>
         <p class="muted small">Linhas que não mudam ficam escondidas.</p>

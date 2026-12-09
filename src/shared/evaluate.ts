@@ -79,7 +79,7 @@ export interface SkillDps extends Delta {
 }
 
 /** linha de DPS de skill (fica no bloco das skills, fora das faixas ganha/perde) */
-export const isDpsLine = (l: string): boolean => /^\S+ DPS\b|^DPS\b/.test(l)
+export const isDpsLine = (l: string): boolean => /^\S+ dano\/s\b|^dano\/s\b/.test(l)
 
 export interface ItemEvaluation {
   item: ItemInfo
@@ -229,7 +229,7 @@ const signed = (n: number, f = nf0): string => (n > 0 ? '+' : n < 0 ? '−' : '�
 export function describeBreak(b: Breakage): string {
   switch (b.kind) {
     case 'skill-desligada':
-      return `⚠ desliga ${gemPt(b.skill) ?? 'a skill principal'}${b.reason ? ` (${b.reason})` : ''}`
+      return `⚠ desliga ${gemPt(b.skill) ?? 'a habilidade principal'}${b.reason ? ` (${b.reason})` : ''}`
     case 'requisito':
       return `⚠ falta ${nf0.format(b.need - b.have)} de ${ATTR_PT[b.attr]}${b.source ? ` para ${gemPtOrUndefined(b.source) ?? b.source}` : ''}`
     case 'custo-mana':
@@ -237,7 +237,7 @@ export function describeBreak(b: Breakage): string {
     case 'custo-vida':
       return `⚠ vida livre (${nf0.format(b.available)}) não cobre o custo (${nf0.format(b.cost)})`
     case 'resist-saiu-do-cap':
-      return `⚠ ${ELEMENT_PT[b.element]} sai do cap: ${nf0.format(b.before)}%→${nf0.format(b.after)}%`
+      return `⚠ ${ELEMENT_PT[b.element]} sai do limite: ${nf0.format(b.before)}%→${nf0.format(b.after)}%`
   }
 }
 
@@ -251,13 +251,13 @@ function sealLines(dps: Delta, life: Delta, es: Delta, resists: ResistDelta[], b
   if (typeof dps.diff === 'number' && Math.abs(dps.diff) > EPS) {
     lines.push(dpsLine(dps, gemPt(skill)))
   } else if (dps.after === undefined) {
-    lines.push(`DPS${skill ? ' ' + gemPt(skill) : ''}: sem dado`)
+    lines.push(`dano/s${skill ? ' ' + gemPt(skill) : ''}: sem dado`)
   }
   const crossing = resists.filter((r) => typeof r.diff === 'number' && Math.abs(r.diff) > EPS &&
     (r.missingBefore === 0) !== (r.missingAfter === 0) && !breaks.some((b) => b.kind === 'resist-saiu-do-cap' && b.element === r.element))
-  for (const r of crossing) lines.push(resistLine(r) + (r.missingAfter === 0 ? ' (cap)' : ''))
+  for (const r of crossing) lines.push(resistLine(r) + (r.missingAfter === 0 ? ' (no limite)' : ''))
   if (typeof life.diff === 'number' && Math.abs(life.diff) > EPS) lines.push(`${signed(life.diff)} vida`)
-  if (typeof es.diff === 'number' && Math.abs(es.diff) > EPS) lines.push(`${signed(es.diff)} ES`)
+  if (typeof es.diff === 'number' && Math.abs(es.diff) > EPS) lines.push(`${signed(es.diff)} escudo de energia`)
   const rest = resists
     .filter((r) => typeof r.diff === 'number' && Math.abs(r.diff) > EPS && !crossing.includes(r))
     .sort((a, b) => Math.abs(b.diff!) - Math.abs(a.diff!))
@@ -272,7 +272,7 @@ const compact = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFra
 export function dpsLine(d: Delta, skill?: string): string {
   const head = typeof d.pct === 'number' ? `${signed(d.pct, nf1)}%` : signed(d.diff!)
   const range = typeof d.before === 'number' && typeof d.after === 'number' ? ` (${compact.format(d.before)}→${compact.format(d.after)})` : ''
-  return `${head} DPS${skill ? ' ' + skill : ''}${range}`
+  return `${head} dano/s${skill ? ' ' + skill : ''}${range}`
 }
 
 /** "+7% raio (0%→7%)": o sinal diz se soma ou reduz; entre parênteses, de quanto para quanto. */
@@ -293,12 +293,12 @@ export interface ExtraDelta extends Delta {
 
 /** Números a mais, todos do PoB. ESCOLHA DO APP: quais mostrar e a ordem. */
 export const EXTRA_STATS: { key: StatKey; label: string; lowerIsBetter?: boolean; unit?: '%' | '/s'; scale?: number }[] = [
-  { key: 'TotalEHP', label: 'EHP' },
+  { key: 'TotalEHP', label: 'vida efetiva' },
   { key: 'EffectiveMovementSpeedMod', label: 'velocidade de movimento', unit: '%', scale: 100 },
   { key: 'LifeRegenRecovery', label: 'regeneração de vida', unit: '/s' },
   { key: 'StunThreshold', label: 'limite de atordoamento' },
   { key: 'MinMaximumHitTaken', label: 'maior golpe aguentado' },
-  { key: 'SpiritUnreserved', label: 'spirit livre' },
+  { key: 'SpiritUnreserved', label: 'espírito livre' },
   { key: 'Mana', label: 'mana máxima' },
   { key: 'Armour', label: 'armadura' },
   { key: 'Evasion', label: 'evasão' },

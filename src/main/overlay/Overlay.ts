@@ -12,7 +12,7 @@ import { CRITERIA, DEFAULT_RANK_ORDER, type CriterionId } from '@shared/rankCrit
 /** área da janela (px CSS = DIP) que pega o clique */
 interface HitRect { x: number; y: number; w: number; h: number }
 
-const SHORT: Partial<Record<CriterionId, string>> = { dps: 'DPS', ehp: 'EHP', movimento: 'velocidade', vida: 'vida', es: 'ES', resist: 'resist.', regen: 'regen.', golpe: 'maior golpe', atordoamento: 'atordoamento' }
+const SHORT: Partial<Record<CriterionId, string>> = { dps: 'dano/s', ehp: 'vida efetiva', movimento: 'velocidade', vida: 'vida', es: 'escudo', resist: 'resist.', regen: 'regen.', golpe: 'maior golpe', atordoamento: 'atordoamento' }
 
 export class Overlay {
   private win?: BrowserWindow

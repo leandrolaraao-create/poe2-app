@@ -68,7 +68,7 @@ function missingText(g: GemInfo, level?: number): string {
 
 function breaksOf(r: ComboResult, cat: GemCatalog): string[] {
   const out: string[] = []
-  if (r.disableReason) out.push(`skill desligada (${r.disableReason})`)
+  if (r.disableReason) out.push(`habilidade desligada (${r.disableReason})`)
   if (typeof r.manaCost === 'number' && typeof r.manaFree === 'number' && r.manaCost > r.manaFree) out.push(`mana livre (${Math.round(r.manaFree)}) não cobre o custo (${Math.round(r.manaCost)})`)
   if (typeof r.spiritFree === 'number' && r.spiritFree < 0 && (cat.spiritFree ?? 0) >= 0) out.push(`spirit insuficiente (${Math.round(r.spiritFree)})`)
   return out
@@ -97,7 +97,7 @@ export async function rankGems(req: Req, opt: GemRankOptions): Promise<GemRankRe
   }
 
   // 1) DPS de cada skill sozinha (as que pode usar e as que ainda não)
-  progress('testando cada skill sozinha', 0, 1, actives.length)
+  progress('testando cada habilidade sozinha', 0, 1, actives.length)
   const base = arr<ComboResult>(await req('gem_actives', { ids: actives.map((g) => g.id) }))
   doneCalcs += actives.length
   const baseById = new Map(base.map((r) => [r.id!, r]))
@@ -178,7 +178,7 @@ export async function rankGems(req: Req, opt: GemRankOptions): Promise<GemRankRe
       const found: GemPair[] = []
       let baseDps: number | undefined
       for (let c = 0; c < list.length && !cancelled(); c += 60) {
-        progress(`pares de skills: ${r.row.name} (${i + 1} de ${todo.length})`, i, todo.length, leftPairs)
+        progress(`pares de habilidades: ${r.row.name} (${i + 1} de ${todo.length})`, i, todo.length, leftPairs)
         const batch = list.slice(c, c + 60)
         const res = await req('gem_pairs', { active: r.id, supports: r.supIds, partners: batch })
         doneCalcs += batch.length + 1; leftPairs -= batch.length; pairsTested += batch.length

@@ -16,12 +16,12 @@ export interface Criterion {
 }
 
 export const CRITERIA: Criterion[] = [
-  { id: 'dps', label: 'DPS da skill principal', help: 'CombinedDPS da skill principal no PoB' },
-  { id: 'ehp', label: 'EHP', help: 'vida efetiva do PoB: junta vida, ES, resistências, armadura, evasão e bloqueio contra o inimigo da configuração' },
+  { id: 'dps', label: 'Dano por segundo da habilidade principal', help: 'CombinedDPS da habilidade principal no PoB' },
+  { id: 'ehp', label: 'Vida efetiva', help: 'vida efetiva do PoB: junta vida, escudo de energia, resistências, armadura, evasão e bloqueio contra o inimigo da configuração' },
   { id: 'movimento', label: 'Velocidade de movimento', help: 'modificador de velocidade de movimento do PoB (em pontos percentuais)' },
   { id: 'vida', label: 'Vida máxima', help: 'Life do PoB' },
   { id: 'es', label: 'Escudo de energia', help: 'EnergyShield do PoB' },
-  { id: 'resist', label: 'Resistências (soma)', help: 'soma da variação das resistências de fogo, frio, raio e caos, já com o limite (cap)' },
+  { id: 'resist', label: 'Resistências (soma)', help: 'soma da variação das resistências de fogo, frio, raio e caos, já contando o limite de cada uma' },
   { id: 'regen', label: 'Regeneração de vida', help: 'vida regenerada por segundo no PoB' },
   { id: 'golpe', label: 'Maior golpe aguentado', help: 'menor "maior golpe aguentado" entre os tipos de dano, no PoB' },
   { id: 'armadura', label: 'Armadura', help: 'Armour do PoB' },
@@ -29,7 +29,7 @@ export const CRITERIA: Criterion[] = [
   { id: 'bloqueio', label: 'Bloqueio', help: 'chance efetiva de bloqueio do PoB' },
   { id: 'atordoamento', label: 'Limite de atordoamento', help: 'StunThreshold do PoB' },
   { id: 'mana', label: 'Mana máxima', help: 'Mana do PoB' },
-  { id: 'spirit', label: 'Spirit livre', help: 'spirit não reservado no PoB' }
+  { id: 'spirit', label: 'Espírito livre', help: 'espírito não reservado no PoB (Spirit)' }
 ]
 
 /** padrão aprovado pelo Leandro em 09/12: (quebra) > DPS > EHP */

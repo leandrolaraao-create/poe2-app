@@ -161,7 +161,7 @@ onMounted(async () => {
     <section>
       <h2>{{ build ? 'Reimportar build' : 'Importar build' }}</h2>
       <p>
-        Aqui entram os dados do <strong>seu personagem</strong>: árvore, itens e skills. Quem busca esses dados no jogo é o
+        Aqui entram os dados do <strong>seu personagem</strong>: árvore, itens e habilidades. Quem busca esses dados no jogo é o
         Path of Building (PoE2), um programa gratuito. O app lê o que ele montou de um destes jeitos:
       </p>
       <h3>Jeito 1 (recomendado): arquivo da build salvo no PoB</h3>
@@ -198,7 +198,7 @@ onMounted(async () => {
       <h2>{{ build.summary.className }} {{ build.summary.ascendancy }} · nível {{ build.summary.level ?? 'sem dado' }}</h2>
       <p class="muted">Origem: {{ formatSource(build.source) }} · Path of Building {{ status.pobVersion ?? 'sem dado' }}</p>
       <label>
-        Skill principal (o DPS do selo é desta skill):
+        Habilidade principal (o dano por segundo do selo é desta habilidade):
         <select @change="chooseSkill">
           <template v-for="g in skills?.groups ?? []" :key="g.index">
             <option
@@ -207,14 +207,14 @@ onMounted(async () => {
               :value="g.index + '.' + a.index"
               :selected="build.summary.mainSkill?.name === a.name && skills?.mainGroup === g.index"
             >
-              {{ gemPt(a.name) ?? '?' }} — DPS {{ a.CombinedDPS !== undefined ? Math.round(a.CombinedDPS).toLocaleString('pt-BR') : 'sem dado' }}
+              {{ gemPt(a.name) ?? '?' }} — dano por segundo {{ a.CombinedDPS !== undefined ? Math.round(a.CombinedDPS).toLocaleString('pt-BR') : 'sem dado' }}
               {{ a.disableReason ? '(desligada: ' + a.disableReason + ')' : '' }}
             </option>
           </template>
         </select>
       </label>
       <div class="track">
-        <span>Acompanhar nas análises (cada skill marcada ganha a sua linha de DPS em cada item; o ranking usa a principal):</span>
+        <span>Acompanhar nas análises (cada habilidade marcada ganha a sua linha de dano por segundo em cada item; o ranking usa a principal):</span>
         <template v-for="g in skills?.groups ?? []" :key="'t' + g.index">
           <label v-for="a in g.actives.filter((x) => x.name)" :key="'t' + g.index + '.' + a.index" class="trackchip">
             <input type="checkbox" :checked="settings?.trackedSkills.includes(a.name!)" @change="trackSkill(a.name!, ($event.target as HTMLInputElement).checked)" />
@@ -222,16 +222,16 @@ onMounted(async () => {
           </label>
         </template>
       </div>
-      <p v-if="build.summary.mainSkill?.disableReason" class="erro">A skill principal está desligada no PoB: {{ build.summary.mainSkill.disableReason }}</p>
+      <p v-if="build.summary.mainSkill?.disableReason" class="erro">A habilidade principal está desligada no PoB: {{ build.summary.mainSkill.disableReason }}</p>
       <p v-if="build.summary.equippedItems === 0 && build.summary.skillGroups === 0" class="erro">
-        Este código veio vazio (sem itens e sem skills): parece que foi gerado antes de trazer o personagem para o PoB.
+        Este código veio vazio (sem itens e sem habilidades): parece que foi gerado antes de trazer o personagem para o PoB.
         No PoB, escolha o personagem, clique em "Passive Tree and Jewels" e em "Items and Skills", depois em "Generate"
         e "Copy", e cole o código novo (passos 3 a 6 acima).
       </p>
       <table class="stats">
-        <tr><th>DPS</th><td>{{ formatStat(build.summary.stats, 'CombinedDPS') }}</td></tr>
+        <tr><th>Dano por segundo</th><td>{{ formatStat(build.summary.stats, 'CombinedDPS') }}</td></tr>
         <tr><th>Vida</th><td>{{ formatStat(build.summary.stats, 'Life') }}</td></tr>
-        <tr><th>ES</th><td>{{ formatStat(build.summary.stats, 'EnergyShield') }}</td></tr>
+        <tr><th>Escudo de energia</th><td>{{ formatStat(build.summary.stats, 'EnergyShield') }}</td></tr>
         <tr><th>Fogo / Frio / Raio / Caos</th><td>
           {{ formatStat(build.summary.stats, 'FireResist') }}% / {{ formatStat(build.summary.stats, 'ColdResist') }}% /
           {{ formatStat(build.summary.stats, 'LightningResist') }}% / {{ formatStat(build.summary.stats, 'ChaosResist') }}%
@@ -253,21 +253,23 @@ onMounted(async () => {
     <section v-if="build">
       <h2>Ganho por nó da árvore</h2>
       <p class="muted">
-        O PoB calcula quanto cada nó que você ainda não pegou muda o DPS da skill principal, a vida e o ES, contando os
+        O PoB calcula quanto cada nó que você ainda não pegou muda o dano por segundo da habilidade principal, a vida e o escudo de energia, contando os
         pontos do caminho até ele. Nó de atributo aparece uma vez para cada escolha (Força, Destreza, Inteligência).
         No caminho de 2 ou 3 pontos, um nó de atributo no meio do caminho conta como ponto gasto, sem o bônus dele.
-        Os efeitos dos nós aparecem em português pela lista oficial do trade do jogo; efeito sem par fica em inglês,
-        marcado "(en)". O nome do nó fica em inglês: o PoB só tem em inglês e o trade não lista nomes de nó.
+        Os efeitos e os nomes dos nós notáveis vêm em português pela lista oficial do trade do jogo; efeito sem par fica
+        em inglês, marcado "(en)". Os nós pequenos não têm nome em português em nenhuma fonte que o app usa, então
+        aparecem pelo efeito.
       </p>
       <label>Até
         <select v-model.number="nodeDist"><option :value="1">1 ponto (vizinhos)</option><option :value="2">2 pontos</option><option :value="3">3 pontos</option></select>
         de distância <button :disabled="nodeBusy" @click="loadNodeGains">{{ nodeBusy ? 'Calculando…' : 'Calcular' }}</button>
       </label>
       <table v-if="nodeRows" class="nodes">
-        <tr><th>#</th><th>Nó</th><th>Pontos</th><th>DPS</th><th>DPS por ponto</th><th>Vida</th><th>ES</th></tr>
+        <tr><th>#</th><th>Nó</th><th>Pontos</th><th>Dano por segundo</th><th>Dano por ponto</th><th>Vida</th><th>Escudo de energia</th></tr>
         <tr v-for="(r, i) in nodeRows.slice(0, 30)" :key="i">
           <td>{{ i + 1 }}º</td>
-          <td><strong>{{ r.name }}</strong><span v-if="r.count > 1" class="muted"> ×{{ r.count }}</span><div class="muted">{{ r.stats.join(' · ') }}</div></td>
+          <td v-if="r.namePt"><strong>{{ r.namePt }}</strong><span v-if="r.count > 1" class="muted"> ×{{ r.count }}</span><div class="muted">{{ r.stats.join(' · ') }}</div></td>
+          <td v-else><strong>{{ r.stats.join(' · ') || 'nó sem efeito listado' }}</strong><span v-if="r.count > 1" class="muted"> ×{{ r.count }}</span></td>
           <td>{{ r.dist }}</td>
           <td>{{ r.dps === undefined ? 'sem dado' : signed(r.dps) + (r.dpsPct !== undefined ? ' (' + signed(r.dpsPct, 1) + '%)' : '') }}</td>
           <td>{{ r.dpsPerPoint === undefined ? 'sem dado' : signed(r.dpsPerPoint) }}</td>
@@ -296,10 +298,10 @@ onMounted(async () => {
       <p class="muted">Para trocar um atalho, clique nele e aperte a tecla (pode ser com Ctrl, Alt ou Shift).</p>
       <label>Mostrar/esconder a janela de análise no jogo:
         <HotkeyInput v-model="settings.panelKey" :others="[settings.clearKey, settings.editKey, settings.refreshKey]" /></label>
-      <label>Apagar os números de rank em cima dos itens:
+      <label>Apagar os números de posição em cima dos itens:
         <HotkeyInput v-model="settings.clearKey" :others="[settings.panelKey, settings.editKey, settings.refreshKey]" /></label>
       <label><input v-model="settings.clearAlsoList" type="checkbox" /> Essa tecla também apaga a lista da janela de análise</label>
-      <div class="opcao">Números de rank em cima dos itens:
+      <div class="opcao">Números de posição em cima dos itens:
         <label><input v-model="settings.markersStay" type="radio" :value="true" /> ficam até eu apertar a tecla de apagar</label>
         <label><input v-model="settings.markersStay" type="radio" :value="false" /> somem sozinhos depois de
           <input v-model.number="settings.markerSeconds" type="number" min="2" max="300" :disabled="settings.markersStay" style="width: 4.5em" /> segundos</label>
@@ -308,13 +310,13 @@ onMounted(async () => {
       <RankOrder v-model="settings.rankOrder" />
       <label>Atualizar personagem (relê o arquivo da build salvo pelo PoB):
         <HotkeyInput v-model="settings.refreshKey" :others="[settings.panelKey, settings.clearKey, settings.editKey]" /></label>
-      <label>Modo interativo da janela de análise (mover, redimensionar, rolar, escolher slots e skill):
+      <label>Modo interativo da janela de análise (mover, redimensionar, rolar, escolher partes do equipamento e habilidade):
         <HotkeyInput v-model="settings.editKey" :others="[settings.panelKey, settings.clearKey, settings.refreshKey]" />
         <button @click="adjustInGame">ajustar agora</button></label>
       <p><button @click="clearOverlay">Limpar a janela de análise</button> <span class="muted">{{ clearedMsg }}</span></p>
       <p class="muted">
         No modo interativo, a janela aparece no jogo com bordas amarelas: arraste pelo título para mover, puxe as bordas
-        ou os cantos para mudar o tamanho, role a lista com a roda do mouse, marque os slots que quer ver e troque a skill
+        ou os cantos para mudar o tamanho, role a lista com a roda do mouse, marque as partes do equipamento que quer ver e troque a habilidade
         (o ranking é recalculado com ela). Aperte a mesma tecla para terminar; a posição fica salva.
       </p>
       <p class="muted">Os números ficam onde o mouse estava na tecla. Se você mexer o item ou trocar de aba, apague com esta tecla.</p>
@@ -340,7 +342,7 @@ onMounted(async () => {
         <tr><th>Jogo em tela cheia exclusiva</th><td>{{ diag.gameFullscreen === undefined ? 'sem dado' : diag.gameFullscreen ? 'sim' : 'não' }}</td></tr>
         <tr><th>Escuta do teclado</th><td>{{ diag.keyboardHook ? 'ligada' : 'desligada' }}</td></tr>
         <tr v-if="diag.hookProblem"><th>Teclas do app</th><td class="erro">{{ diag.hookProblem }}</td></tr>
-        <tr v-if="diag.overlayError"><th>Erro ao ligar overlay/teclado</th><td class="erro">{{ diag.overlayError }}</td></tr>
+        <tr v-if="diag.overlayError"><th>Erro ao ligar janela sobre o jogo/teclado</th><td class="erro">{{ diag.overlayError }}</td></tr>
         <tr><th>Teclas recebidas pela escuta (com o jogo em foco)</th><td>{{ diag.keysSeen ? `${diag.keysSeen.total} (${diag.keysSeen.withGameFocus})` : 'sem dado' }}</td></tr>
         <tr><th>Última tecla de copiar</th><td>{{ diag.lastCopyKey ? `${diag.lastCopyKey.key} às ${new Date(diag.lastCopyKey.at).toLocaleTimeString()}: ${diag.lastCopyKey.outcome}` : 'nenhuma desde que o app abriu' }}</td></tr>
         <tr><th>Teclas de copiar ignoradas (jogo sem foco)</th><td>{{ diag.lastCopyKey?.ignoredNoFocus ?? 0 }}</td></tr>

@@ -11,13 +11,13 @@ function ev(slot: string, dps?: number, life = 0, breaks = 0): SlotEvaluation {
 }
 const item = (key: string, ...slots: SlotEvaluation[]) => ({ key, name: key, at: key, slots })
 
-describe('ranking da janela de análise (quebra, DPS, vida, ES)', () => {
-  it('quem quebra algo fica abaixo, mesmo com mais DPS', () => {
+describe('ranking da janela de análise (quebra, dano/s, vida, ES)', () => {
+  it('quem quebra algo fica abaixo, mesmo com mais dano/s', () => {
     const g = rankBySlot([item('a', ev('Helmet', 900, 0, 1)), item('b', ev('Helmet', 100)), item('c', ev('Helmet', 300))])
     expect(g[0]!.items.map((i) => [i.rank, i.key])).toEqual([[1, 'c'], [2, 'b'], [1, 'a']])
     expect(g[0]!.items[2]!.sub).toBe('pior')
   })
-  it('empate de DPS decide pela vida; DPS sem dado vai por último', () => {
+  it('empate de dano/s decide pela vida; DPS sem dado vai por último', () => {
     const g = rankBySlot([item('a', ev('Boots', 50, 10)), item('b', ev('Boots', undefined, 999)), item('c', ev('Boots', 50, 40))], ['dps', 'vida'])
     expect(g[0]!.items.map((i) => i.key)).toEqual(['c', 'a', 'b'])
   })
@@ -41,7 +41,7 @@ import { panelRows, type RankedItem } from '../src/shared/ranking'
 
 describe('linhas da janela de análise', () => {
   const it0 = (rank: number, unchanged: boolean): RankedItem =>
-    ({ rank, key: 'k' + rank, name: 'item ' + rank, at: '', verdict: unchanged ? 'neutro' : 'melhor', breaks: 0, seal: unchanged ? ['sem mudança'] : ['+1% DPS'], unchanged, sub: 'agora', extras: [], changes: [], skills: [], others: [] }) as RankedItem
+    ({ rank, key: 'k' + rank, name: 'item ' + rank, at: '', verdict: unchanged ? 'neutro' : 'melhor', breaks: 0, seal: unchanged ? ['sem mudança'] : ['+1% dano/s'], unchanged, sub: 'agora', extras: [], changes: [], skills: [], others: [] }) as RankedItem
   it('junta os "sem mudança" seguidos numa linha e mantém os outros', () => {
     const rows = panelRows([it0(1, false), it0(2, true), it0(3, true), it0(4, true), it0(5, false), it0(6, true)])
     expect(rows.filter((r) => r.kind !== 'sub').map((r) => (r.kind === 'item' ? r.item.rank : r.kind === 'unchanged' ? `${r.from}-${r.to}:${r.names.length}` : ''))).toEqual([1, '2-4:3', 5, '6-6:1'])
@@ -51,7 +51,7 @@ describe('linhas da janela de análise', () => {
 })
 
 describe('três grupos: upgrade agora, upgrade futuro, pior', () => {
-  it('quem não pode usar vai para o subgrupo de baixo, com numeração própria, mesmo com mais DPS', () => {
+  it('quem não pode usar vai para o subgrupo de baixo, com numeração própria, mesmo com mais dano/s', () => {
     const ev = (dps: number, canUse: boolean) => ({
       slot: 'Weapon 1', dps: { key: 'CombinedDPS', before: 100, after: 100 + dps, diff: dps }, life: { key: 'Life', diff: 0 }, es: { key: 'EnergyShield', diff: 0 },
       resists: [], extras: [], breaks: [], verdict: dps > 0 ? 'melhor' : 'pior', seal: [`${dps}`], changes: [], skills: [], others: [],
@@ -65,7 +65,7 @@ describe('três grupos: upgrade agora, upgrade futuro, pior', () => {
     ])[0]!
     expect(g.items.map((i) => `${i.sub}:${i.rank}:${i.name}`)).toEqual(['agora:1:A', 'futuro:1:B', 'futuro:2:D', 'pior:1:C'])
     expect(g.items[1]!.useNote).toBe('Nv 34 (faltam 3) · +31 Int')
-    expect(panelRows(g.items).filter((r) => r.kind === 'sub').map((r) => (r as { label: string }).label)).toEqual(['Upgrade agora', 'Upgrade futuro', 'Pior ou quebra a build'])
+    expect(panelRows(g.items).filter((r) => r.kind === 'sub').map((r) => (r as { label: string }).label)).toEqual(['Melhoria agora', 'Melhoria futura', 'Pior ou quebra a build'])
   })
 })
 
