@@ -780,6 +780,240 @@ function commands.gem_combos(p)
 	return out
 end
 
+-- =============================================================================================
+-- Grafo de condições (src/shared/data/condicoes.json, gerado por scripts/condicoes-app.py).
+-- Para cada linha da build que depende de um estado (ex.: "mais dano contra inimigos congelados"):
+--   ativo       o PoB já conta a condição (sozinho ou por caixa da Configuração);
+--   pode-ligar  a build tem quem aplica o estado e o PoB tem caixa liga/desliga para isso;
+--   fonte-sem-caixa  a build aplica o estado, mas o PoB não tem caixa simples (fica como está);
+--   inativo     nada na build aplica o estado (a linha não rende nada);
+--   sem-dado    o PoB não calcula a linha (stat não suportado), lida à mão.
+-- Só entram linhas confirmadas: "pob" (ligar a condição mudou o número no teste) ou lidas à mão (sem-dado).
+local condData
+
+local function normText(t)
+	t = t:gsub("%(%-?[%d%.]+%-%-?[%d%.]+%)", "#")
+	t = t:gsub("%d+%.%d+", "#"):gsub("%d+", "#")
+	return (t:gsub("%s+", " "):gsub("^ ", ""):gsub(" $", ""):lower())
+end
+
+-- Estados que o PoB calcula sozinho a partir da habilidade (chance ou acúmulo por golpe > 0 = a build aplica).
+local SAIDAS_APLICA = {
+	ignite = { "IgniteChanceOnHit" }, shock = { "ShockChanceOnHit" }, chill = { "ChillChanceOnHit" },
+	freeze = { "FreezeChanceOnHit", "FreezeBuildupAvg" }, bleed = { "BleedChanceOnHit" }, poison = { "PoisonChanceOnHit" },
+	electrocute = { "ElectrocuteBuildupAvg" }, heavy_stun = { "HeavyStunBuildupAvg" }, pin = { "PinBuildupAvg" },
+	immobilise = { "FreezeBuildupAvg", "ElectrocuteBuildupAvg", "PinBuildupAvg" },
+}
+-- Estados que existem sem fonte da build (todo inimigo morto deixa cadáver): nunca viram "inativo".
+local SEMPRE_TEM_FONTE = { corpse = true }
+
+-- dataPath = caminho do condicoes.json; ou data = o conteúdo (texto JSON), para o app empacotado.
+-- Fica em memória: as chamadas seguintes podem mandar só o mesmo dataPath (ou nada, depois de carregado).
+local function loadCondData(p)
+	local key = p.dataPath or (p.data and ("data:" .. #p.data))
+	if condData and (key == nil or condData.key == key) then return condData end
+	local text = p.data
+	if not text then
+		assert(type(p.dataPath) == "string" and #p.dataPath > 0, "falta dataPath ou data (condicoes.json)")
+		local f = assert(io.open(p.dataPath, "rb"))
+		text = f:read("*a")
+		f:close()
+	end
+	local raw = json.decode(text)
+	assert(type(raw) == "table" and raw.consome and raw.aplica, "condicoes.json inválido")
+	local d = { key = key, estados = raw.estados, consPorChave = {}, aplPorChave = {}, caixas = {} }
+	for _, c in ipairs(raw.consome) do
+		d.consPorChave[c.chave] = d.consPorChave[c.chave] or {}
+		table.insert(d.consPorChave[c.chave], c)
+		for _, cx in ipairs(c.caixas or {}) do
+			d.caixas[cx.var] = d.caixas[cx.var] or { rotulo = cx.rotulo, seHabilidade = cx.seHabilidade, estados = {} }
+			d.caixas[cx.var].estados[c.estado] = true
+			-- caixas liga/desliga dos casos confirmados podem ser mudadas pelo set_config
+			CONFIG_ALLOWED[cx.var] = CONFIG_ALLOWED[cx.var] or { [true] = true, [false] = true }
+		end
+	end
+	for _, a in ipairs(raw.aplica) do
+		d.aplPorChave[a.chave] = d.aplPorChave[a.chave] or {}
+		table.insert(d.aplPorChave[a.chave], a)
+	end
+	condData = d
+	return d
+end
+
+-- O que está na build: nós pegos, linhas dos itens equipados (e joias da árvore), habilidades e suportes ativos.
+local function buildSources(env)
+	local src = {}
+	local function add(key, origem)
+		if not src[key] then src[key] = origem end
+	end
+	for id, node in pairs(build.spec.allocNodes) do
+		add("no:" .. tostring(id), { tipo = "arvore", nome = node.dn or node.name, id = id })
+	end
+	local function addItem(item, slotName)
+		for _, group in ipairs({ item.enchantModLines, item.runeModLines, item.implicitModLines, item.explicitModLines }) do
+			for _, ml in ipairs(group or {}) do
+				for line in (ml.line .. "\n"):gmatch("([^\n]*)\n") do
+					if line ~= "" then add("item:" .. normText(line), { tipo = "item", nome = item.name, slot = slotName, linha = line }) end
+				end
+			end
+		end
+	end
+	for _, slot in ipairs(equipmentSlots()) do
+		local item = build.itemsTab.items[slot.selItemId]
+		if item then addItem(item, slot.slotName) end
+	end
+	for nodeId, itemId in pairs(build.spec.jewels or {}) do
+		local item = build.itemsTab.items[itemId]
+		if item and build.spec.allocNodes[nodeId] then addItem(item, "Jewel") end
+	end
+	local skillNames = {}
+	for _, as in ipairs(env.player.activeSkillList or {}) do
+		for _, eff in ipairs(as.effectList or {}) do
+			local ge = eff.grantedEffect
+			if ge and ge.id then
+				add("skill:" .. ge.id, { tipo = ge.support and "suporte" or "habilidade", nome = ge.name })
+				if not ge.support and ge.name then skillNames[ge.name] = true end
+			end
+		end
+	end
+	return src, skillNames
+end
+
+local function condAtiva(env, c)
+	local db = c.lado == "enemy" and env.enemyDB or env.modDB
+	local kind, name = c.nome:match("^(%a+):(.+)$")
+	if kind == "Condition" then
+		return (db.conditions[name] and true) or db:Flag(nil, c.nome) or false
+	end
+	return (db.multipliers[name] or 0) > 0 or db:Sum("BASE", nil, c.nome) > 0
+end
+
+local function caixaVisivel(cx, skillNames)
+	if not cx.seHabilidade then return true end
+	for _, n in ipairs(cx.seHabilidade) do
+		if skillNames[n] then return true end
+	end
+	return false
+end
+
+local function conditionsReport(p)
+	requireBuild()
+	local d = loadCondData(p)
+	local env = runCalc()
+	local src, skillNames = buildSources(env)
+
+	-- quem aplica cada estado nesta build
+	local aplicadores = {}
+	local function addApl(estado, entry)
+		aplicadores[estado] = aplicadores[estado] or {}
+		table.insert(aplicadores[estado], entry)
+	end
+	for key, origem in pairs(src) do
+		for _, a in ipairs(d.aplPorChave[key] or {}) do addApl(a.estado, { texto = a.texto, origem = origem }) end
+	end
+	-- o que o PoB calcula para cada grupo de habilidade ativo (chance de inflamar etc.)
+	for gi, g in ipairs(build.skillsTab.socketGroupList) do
+		if g.enabled ~= false and #(g.gemList or {}) > 0 then
+			local ok, genv = pcall(runCalc, { mainSocketGroup = gi })
+			if ok and genv.player.mainSkill and not genv.player.mainSkill.disableReason then
+				local o = genv.player.output
+				local nome = mainSkillInfo(genv).name
+				-- ataques com arma guardam a chance por mão (output.MainHand / OffHand)
+				for estado, keys in pairs(SAIDAS_APLICA) do
+					local achou = false
+					for _, out in ipairs({ o, o.MainHand or {}, o.OffHand or {} }) do
+						for _, k in ipairs(keys) do
+							if not achou and type(out[k]) == "number" and out[k] > 0 then
+								addApl(estado, { pob = k, valor = out[k], origem = { tipo = "habilidade", nome = nome } })
+								achou = true
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	local linhas, input = {}, build.configTab.input
+	local keys = {}
+	for key in pairs(src) do keys[#keys + 1] = key end
+	table.sort(keys)
+	for _, key in ipairs(keys) do
+		for _, c in ipairs(d.consPorChave[key] or {}) do
+			local temFonte = aplicadores[c.estado] ~= nil or SEMPRE_TEM_FONTE[c.estado] or false
+			local l = { estado = c.estado, estadoPt = d.estados[c.estado] and d.estados[c.estado].pt, texto = c.texto, origem = src[key],
+				aplicadores = aplicadores[c.estado] }
+			if c.status == "sem-dado" then
+				l.status = "sem-dado"
+			else
+				local ativa = true
+				for _, cond in ipairs(c.conds) do
+					if not condAtiva(env, cond) then ativa = false end
+				end
+				local caixas = {}
+				for _, cx in ipairs(c.caixas or {}) do
+					if caixaVisivel(cx, skillNames) then caixas[#caixas + 1] = { var = cx.var, rotulo = cx.rotulo, ligada = input[cx.var] == true } end
+				end
+				l.caixas = caixas
+				if ativa then l.status = "ativo"
+				elseif not temFonte then l.status = "inativo"
+				elseif #caixas > 0 then l.status = "pode-ligar"
+				else l.status = "fonte-sem-caixa" end
+			end
+			linhas[#linhas + 1] = l
+		end
+	end
+
+	-- caixas da Configuração ligadas sem nada na build que aplique o estado
+	local semFonte = {}
+	local vars = {}
+	for var in pairs(d.caixas) do vars[#vars + 1] = var end
+	table.sort(vars)
+	for _, var in ipairs(vars) do
+		local cx = d.caixas[var]
+		if input[var] == true and caixaVisivel(cx, skillNames) then
+			local algum, lista = false, {}
+			for estado in pairs(cx.estados) do
+				lista[#lista + 1] = estado
+				if aplicadores[estado] or SEMPRE_TEM_FONTE[estado] then algum = true end
+			end
+			table.sort(lista)
+			if not algum then semFonte[#semFonte + 1] = { var = var, rotulo = cx.rotulo, estados = lista } end
+		end
+	end
+	return { linhas = linhas, caixasSemFonte = semFonte }
+end
+
+function commands.conditions(p)
+	return conditionsReport(p)
+end
+
+-- Liga as caixas dos casos "pode-ligar" (o PoB calcula, a build tem a fonte). Volta com o resumo novo e a lista.
+-- Para desfazer: set_config com value = nil em cada var.
+function commands.conditions_apply(p)
+	local r = conditionsReport(p)
+	local input = build.configTab.input
+	local ligadas, feito = {}, {}
+	for _, l in ipairs(r.linhas) do
+		if l.status == "pode-ligar" then
+			for _, cx in ipairs(l.caixas) do
+				if not cx.ligada and not feito[cx.var] then
+					feito[cx.var] = true
+					if originalConfig[cx.var] == nil then originalConfig[cx.var] = { value = input[cx.var] } end
+					input[cx.var] = true
+					ligadas[#ligadas + 1] = { var = cx.var, rotulo = cx.rotulo, estado = l.estado, linha = l.texto, aplicadores = l.aplicadores }
+				end
+			end
+		end
+	end
+	if #ligadas > 0 then
+		build.configTab:BuildModList()
+		build.buildFlag = true
+		runCallback("OnFrame")
+	end
+	return { ligadas = ligadas, summary = commands.summary() }
+end
+
 local function encode(t)
 	return json.encode(t, { exception = function() return "null" end })
 end

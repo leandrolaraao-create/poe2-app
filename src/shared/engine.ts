@@ -137,9 +137,61 @@ export interface EngineCommands {
   gem_pairs: { params: { active: string; supports: string[]; partners: string[] }; result: { base: ComboResult; pairs: ComboResult[] | Record<string, never> } }
   support_ranking: { params: { seconds?: number }; result: SupportRanking }
   compare: { params: { raw: string; slots?: Record<string, true>; track?: { group: number; active: number }[] }; result: CompareResult }
-  set_config: { params: { name: 'resistancePenalty'; value: number | null }; result: BuildSummary }
+  /** caixas liga/desliga do grafo de condições só ficam liberadas depois de um `conditions` */
+  set_config: { params: { name: 'resistancePenalty'; value: number | null } | { name: string; value: boolean | null }; result: BuildSummary }
+  /** dataPath = caminho do condicoes.json, ou data = o texto dele; depois de carregado, pode vir vazio */
+  conditions: { params: { dataPath?: string; data?: string }; result: ConditionsReport }
+  conditions_apply: { params: { dataPath?: string; data?: string }; result: { ligadas: ConditionBoxOn[] | Record<string, never>; summary: BuildSummary } }
   node_gains: { params: { maxDist: number }; result: NodeGains }
   base_info: { params: { names: string[] }; result: BaseInfo[] | Record<string, never> }
+}
+
+/**
+ * Grafo de condições (src/shared/data/condicoes.json). Para cada linha da build que depende de um estado:
+ * - ativo: o PoB já conta a condição;
+ * - pode-ligar: a build aplica o estado e o PoB tem caixa liga/desliga (conditions_apply liga);
+ * - fonte-sem-caixa: a build aplica o estado, mas o PoB não tem caixa simples;
+ * - inativo: nada na build aplica o estado (a linha não rende nada);
+ * - sem-dado: o PoB não calcula esta linha.
+ * Textos em inglês (dados do PoB); estadoPt vem do trade oficial.
+ */
+export type ConditionStatus = 'ativo' | 'pode-ligar' | 'fonte-sem-caixa' | 'inativo' | 'sem-dado'
+export interface ConditionSource {
+  tipo: 'arvore' | 'item' | 'habilidade' | 'suporte'
+  nome?: string
+  id?: number
+  slot?: string
+  /** linha do item como está na build */
+  linha?: string
+}
+export interface ConditionApplier {
+  /** linha do jogo que aplica o estado (catálogo) */
+  texto?: string
+  /** ou o número do PoB que prova (ex.: IgniteChanceOnHit) */
+  pob?: string
+  valor?: number
+  origem: ConditionSource
+}
+export interface ConditionLine {
+  estado: string
+  estadoPt?: string
+  texto: string
+  origem: ConditionSource
+  status: ConditionStatus
+  caixas?: { var: string; rotulo: string; ligada: boolean }[] | Record<string, never>
+  aplicadores?: ConditionApplier[]
+}
+export interface ConditionsReport {
+  linhas: ConditionLine[] | Record<string, never>
+  /** caixas da Configuração ligadas sem nada na build que aplique o estado */
+  caixasSemFonte: { var: string; rotulo: string; estados: string[] }[] | Record<string, never>
+}
+export interface ConditionBoxOn {
+  var: string
+  rotulo: string
+  estado: string
+  linha: string
+  aplicadores?: ConditionApplier[]
 }
 
 /** Ganho de cada nó da árvore ainda não pego (com o caminho até ele). Textos em inglês, dos dados da árvore do PoB. */

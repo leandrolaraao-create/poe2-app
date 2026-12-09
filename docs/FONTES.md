@@ -81,7 +81,7 @@ Se a árvore do PoB mudar de versão (pasta nova em `TreeData/`, como `0_6`), tr
 | | |
 |---|---|
 | O que é | Personagens salvos pelo PoB, usados só nos testes |
-| Onde | `tests/fixtures/build-a.xml`, `build-b.xml`, `build-vazia-ranger.xml` |
+| Onde | `tests/fixtures/build-a.xml`, `build-b.xml`, `build-vazia-ranger.xml`, `build-condicoes.xml` (Warrior com maça montada à mão no formato do PoB, para o grafo de condições) |
 | Atualizar | Não precisa. Se o PoB deixar de abrir algum, os testes avisam. |
 
 ## 7. O seu personagem
@@ -103,6 +103,18 @@ Se a árvore do PoB mudar de versão (pasta nova em `TreeData/`, como `0_6`), tr
 
 ---
 
+## 9. Grafo de condições (quem aplica e quem consome cada estado)
+
+| | |
+|---|---|
+| O que é | Para cada estado do jogo (congelado, inflamado, cargas, cegueira, infusões...): que linhas de gemas, árvore e itens o aplicam e quais dependem dele. Diz se o PoB calcula a linha (e qual caixa da Configuração liga), ou se ignora. |
+| De onde | Tudo do PoB (item 1): stats das gemas, árvore, mods de item, caixas da Configuração e o ModParser. O que é aplicar ou consumir é lido por regra de frase e conferido à mão (revisão de 09/12/2026). Nomes pt dos estados vêm do trade oficial (item 2). |
+| Confirmação | Só entram linhas confirmadas: **pob** = ligar e desligar a condição muda o número no PoB (teste automático em builds de teste); **sem dado** = o PoB marca o stat como não suportado e a linha foi lida à mão. Linhas sem confirmação ficam fora. |
+| Versão | PoB `97b8e1d`, catálogo e testes de 09/12/2026 |
+| Onde | `src/shared/data/condicoes.json` (gerado por `scripts/condicoes-app.py`). O catálogo completo, a revisão e os scripts de teste ficam na pasta do projeto `catalogo-interacoes/` (fora do git). |
+| Quem usa | `engine/bridge.lua`: comandos `conditions` (linha inativa na sua build, caixa ligada sem fonte, "sem dado") e `conditions_apply` (liga a caixa quando a build tem a fonte). |
+| Atualizar | Na pasta `catalogo-interacoes/`: `bash atualizar.sh <repo>`, rode de novo `verificar.lua` e `verificar-gemas.lua` (teste no PoB) e reveja as linhas novas em `revisao-manual.json`. Depois `python3 -I scripts/condicoes-app.py <catalogo-interacoes/dados> <commit do PoB>` e `npm test`. |
+
 ## O que o app NÃO usa (decidido)
 
 POESESSID, poe.ninja, poe.re (AGPL), poe2db, Client.txt, leitura da tela e leitura da memória do jogo.
@@ -113,5 +125,6 @@ POESESSID, poe.ninja, poe.re (AGPL), poe2db, Client.txt, leitura da tela e leitu
 2. Baixe de novo os 4 arquivos do trade (itens 2 e 3) e salve por cima dos antigos em `data/trade2/`.
 3. Troque `POB_COMMIT` em `scripts/setup-engine.sh` pelo commit da release e rode `npm run engine:setup`.
 4. Rode os dois scripts de nomes (item 4).
+4b. Regere o grafo de condições (item 9) e reveja as linhas novas.
 5. Rode `npm test`.
 6. Anote a data e a versão nas tabelas acima e gere uma versão nova do app.
