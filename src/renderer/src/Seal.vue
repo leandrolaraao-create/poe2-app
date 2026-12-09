@@ -1,0 +1,31 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import type { SealPayload } from '@shared/ipc'
+
+const seal = ref<SealPayload>()
+let timer: ReturnType<typeof setTimeout> | undefined
+
+window.overlay.onSeal((p) => {
+  seal.value = p
+  if (timer) clearTimeout(timer)
+  timer = setTimeout(() => (seal.value = undefined), p.ttlMs)
+})
+</script>
+
+<template>
+  <div v-if="seal" class="seal" :class="seal.verdict" :style="{ left: seal.x + 18 + 'px', top: seal.y + 18 + 'px' }">
+    <div v-if="seal.title" class="title">{{ seal.title }}</div>
+    <div v-for="(l, i) in seal.lines" :key="i">{{ l }}</div>
+  </div>
+</template>
+
+<style>
+.seal {
+  position: absolute; padding: 6px 10px; border-radius: 6px; font: 600 14px system-ui, sans-serif;
+  color: #fff; background: rgba(40, 40, 46, 0.92); border-left: 4px solid #888; pointer-events: none; max-width: 360px;
+}
+.seal .title { font-weight: 400; font-size: 12px; opacity: 0.8; }
+.seal.melhor { border-left-color: #3ccf6e; }
+.seal.pior, .seal.erro { border-left-color: #ff5a5a; }
+.seal.misto, .seal.igual, .seal.sem-dado { border-left-color: #9a9aa5; }
+</style>

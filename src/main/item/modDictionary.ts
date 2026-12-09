@@ -1,0 +1,109 @@
+// Dicionário pt-BR -> inglês dos textos de mod, montado só com os dados do trade oficial (data/trade2/).
+// O par (grupo, id) é o mesmo nos dois sites; a ordem das listas não é (conferido em 08/12/2026).
+
+export interface TradeStatsFile {
+  result: { id: string; label: string; entries: { id: string; text: string; type: string }[] }[]
+}
+
+interface Template {
+  group: string
+  id: string
+  pt: string
+  en: string
+  regex: RegExp
+  /** quantos valores (#) o texto tem */
+  slots: number
+}
+
+export interface LineTranslation {
+  /** texto em inglês com os valores do item, ou undefined se não houver tradução segura */
+  en?: string
+  status: 'traduzida' | 'sem-traducao' | 'ambigua'
+  /** opções em inglês quando a tradução é ambígua */
+  candidates?: string[]
+  /** a linha tem 2+ valores: a ordem dos valores é a mesma nos dois idiomas, conferida só pelos exemplos reais */
+  multiValue?: boolean
+}
+
+// Número como aparece no jogo: com sinal opcional e decimal com ponto ou vírgula.
+const NUM = '([+-]?\\d+(?:[.,]\\d+)?)'
+const IGNORED_GROUPS = new Set(['pseudo'])
+
+const stripLocal = (s: string): string => s.replace(/\s*\((?:Local|Local Jewel)\)\s*$/i, '').trim()
+const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** Chave de busca: números e # viram "#", espaços normalizados, sem diferença de maiúsculas. */
+const skeleton = (s: string): string => s.replace(/[+-]?(?:\d+(?:[.,]\d+)?|#)/g, '#').replace(/\s+/g, ' ').trim().toLowerCase()
+
+function compile(ptText: string): RegExp {
+  const parts = ptText.split('#').map((p) => escapeRe(p).replace(/\s+/g, '\\s+'))
+  // "+#" no modelo: o sinal faz parte do texto fixo, então o número que vem depois não tem sinal próprio.
+  return new RegExp('^' + parts.join(NUM) + '$', 'i')
+}
+
+export class ModDictionary {
+  private byKey = new Map<string, Template[]>()
+  readonly size: number
+
+  constructor(pt: TradeStatsFile, en: TradeStatsFile) {
+    const enIndex = new Map<string, string[]>()
+    for (const g of en.result) {
+      for (const e of g.entries) {
+        const k = `${g.id}\u0000${e.id}`
+        const list = enIndex.get(k) ?? []
+        list.push(e.text)
+        enIndex.set(k, list)
+      }
+    }
+    const seen = new Map<string, number>()
+    let n = 0
+    for (const g of pt.result) {
+      if (IGNORED_GROUPS.has(g.id)) continue
+      for (const e of g.entries) {
+        const k = `${g.id}\u0000${e.id}`
+        // Mesmo id repetido no grupo (variantes): pareia pela ordem dentro do id.
+        const ord = seen.get(k) ?? 0
+        seen.set(k, ord + 1)
+        const enText = enIndex.get(k)?.[ord]
+        if (!enText) continue
+        const ptClean = stripLocal(e.text)
+        const enClean = stripLocal(enText)
+        for (const [ptLine, enLine] of zipLines(ptClean, enClean)) {
+          const t: Template = { group: g.id, id: e.id, pt: ptLine, en: enLine, regex: compile(ptLine), slots: ptLine.split('#').length - 1 }
+          const key = skeleton(ptLine)
+          const list = this.byKey.get(key) ?? []
+          if (!list.some((x) => x.pt === t.pt && x.en === t.en)) {
+            list.push(t)
+            n++
+          }
+          this.byKey.set(key, list)
+        }
+      }
+    }
+    this.size = n
+  }
+
+  translateLine(line: string): LineTranslation {
+    const clean = line.trim()
+    const cands = (this.byKey.get(skeleton(clean)) ?? []).filter((t) => t.regex.test(clean))
+    const ens = [...new Set(cands.map((t) => fill(t, clean)))]
+    if (ens.length === 0) return { status: 'sem-traducao' }
+    if (ens.length > 1) return { status: 'ambigua', candidates: ens }
+    const t = cands[0]!
+    return { status: 'traduzida', en: ens[0], multiValue: t.slots > 1 || undefined }
+  }
+}
+
+function fill(t: Template, line: string): string {
+  const m = t.regex.exec(line)!
+  let i = 1
+  return t.en.replace(/#/g, () => (m[i++] ?? '#').replace(',', '.'))
+}
+
+/** Mods de várias linhas: só pareia linha a linha se os dois idiomas têm o mesmo número de linhas. */
+function zipLines(pt: string, en: string): [string, string][] {
+  const a = pt.split('\n').map((s) => s.trim())
+  const b = en.split('\n').map((s) => s.trim())
+  if (a.length !== b.length) return []
+  return a.map((s, i) => [s, b[i]!] as [string, string]).filter(([p, e]) => p.split('#').length === e.split('#').length)
+}

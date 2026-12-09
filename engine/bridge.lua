@@ -106,6 +106,21 @@ local function runCalc(override)
 	return env
 end
 
+-- Quem exige o maior requisito de cada atributo (o PoB guarda em output.Req<Attr>Item).
+local function reqSources(output)
+	local t = {}
+	for _, attr in ipairs({ "Str", "Dex", "Int" }) do
+		local src = output["Req" .. attr .. "Item"]
+		if type(src) == "table" then
+			local name
+			if src.source == "Item" and src.sourceItem then name = src.sourceItem.name
+			elseif src.source == "Gem" and src.sourceGem then name = src.sourceGem.nameSpec end
+			t[attr] = { source = src.source, name = name, slot = src.sourceSlot }
+		end
+	end
+	return t
+end
+
 local function mainSkillInfo(env)
 	local ms = env.player.mainSkill
 	if not ms then return nil end
@@ -134,6 +149,25 @@ local function unsupportedLines(item)
 	return lines
 end
 
+-- Propriedades que o PoB calculou para o item (para conferir com o texto do jogo).
+local function itemProps(item)
+	local p = {}
+	local a = item.armourData
+	if a then
+		if (a.Armour or 0) > 0 then p.armour = a.Armour end
+		if (a.Evasion or 0) > 0 then p.evasion = a.Evasion end
+		if (a.EnergyShield or 0) > 0 then p.energyShield = a.EnergyShield end
+	end
+	local w = item.weaponData and item.weaponData[1]
+	if w then
+		p.physMin, p.physMax = w.PhysicalMin, w.PhysicalMax
+		p.attackRate, p.critChance = w.AttackRate, w.CritChance
+	end
+	if item.spiritValue then p.spirit = item.spiritValue end
+	p.quality = item.quality
+	return p
+end
+
 local function itemInfo(item)
 	local req = item.requirements or {}
 	return {
@@ -148,6 +182,7 @@ local function itemInfo(item)
 			int = req.intMod or req.int,
 		},
 		unsupportedLines = unsupportedLines(item),
+		props = itemProps(item),
 	}
 end
 
@@ -252,9 +287,10 @@ function commands.compare(p)
 	assert(type(p.raw) == "string" and #p.raw > 0, "texto do item vazio")
 	local item = new("Item"):Item(p.raw)
 	if not item.base then error("o PoB não reconheceu a base do item") end
-	item:NormaliseQuality()
+	-- Sem NormaliseQuality: ela supõe qualidade 20 em item sem qualidade. Aqui vale só o que o texto diz.
+	if not item.quality then item.quality = 0 end
 	local baseEnv = runCalc()
-	local res = { item = itemInfo(item), before = pickStats(baseEnv.player.output), mainSkillBefore = mainSkillInfo(baseEnv), slots = {} }
+	local res = { item = itemInfo(item), before = pickStats(baseEnv.player.output), reqSourcesBefore = reqSources(baseEnv.player.output), mainSkillBefore = mainSkillInfo(baseEnv), level = build.characterLevel, slots = {} }
 	for _, slot in ipairs(equipmentSlots()) do
 		local name = slot.slotName
 		if (not p.slots or p.slots[name]) and build.itemsTab:IsItemValidForSlot(item, name) then
@@ -264,6 +300,7 @@ function commands.compare(p)
 				slot = name,
 				current = cur and itemInfo(cur) or nil,
 				after = pickStats(env.player.output),
+				reqSourcesAfter = reqSources(env.player.output),
 				mainSkillAfter = mainSkillInfo(env),
 			}
 		end

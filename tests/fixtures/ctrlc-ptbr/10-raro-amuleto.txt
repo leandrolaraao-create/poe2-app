@@ -1,0 +1,24 @@
+Classe do Item: Amuletos
+Raridade: Raro
+MedalhãoHorror
+Amuleto Carmesim
+--------
+Requer: Nível 48
+--------
+Nível do Item: 79
+--------
+{ Modificador Implícito — Vida }
+3.1(2-4) de regeneração de vida por segundo
+--------
+{ Modificador de Prefixo "da Condessa"(Nível: 1) }
++47(47-50) de espírito
+{ Modificador de Prefixo "Apoiado"(Nível: 4) — Armadura }
+Armadura aumentada em 27(27-32)%
+{ Modificador de Prefixo "Calíbeo"(Nível: 5) — Mana }
++122(105-124) de mana máximo
+{ Modificador de Sufixo "do Consolo"(Nível: 4) — Vida, Mana }
+13(13-15)% do dano sofrido é recuperado como mana
+{ Modificador de Sufixo "do Gorila"(Nível: 4) — Atributo }
++22(21-24) à Força
+{ Modificador de Sufixo "do Capataz"(Nível: 3) — Lacaio, Gema }
++1 ao nível de todas as habilidades de lacaio

@@ -24,3 +24,20 @@ export interface AppApi {
   getEngineStatus(): Promise<EngineStatus>
   importPobCode(code: string): Promise<Result<ImportResult>>
 }
+
+/** Selo perto do cursor (Fase 1). */
+export interface SealPayload {
+  /** posição do cursor relativa à janela do jogo */
+  x: number
+  y: number
+  verdict: 'melhor' | 'pior' | 'misto' | 'igual' | 'sem-dado' | 'erro'
+  /** título curto (ex.: slot comparado) */
+  title?: string
+  lines: string[]
+  /** some sozinho depois disso (ms) */
+  ttlMs: number
+}
+
+export interface OverlayApi {
+  onSeal(cb: (p: SealPayload) => void): void
+}

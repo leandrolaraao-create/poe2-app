@@ -1,0 +1,24 @@
+Classe do Item: Anéis
+Raridade: Raro
+ApertoSangue
+Anel Prismático
+--------
+Requer: Nível 35
+--------
+Nível do Item: 40
+--------
+{ Modificador Implícito — Elemental, Fogo, Frio, Eletricidade, Resistência }
++9(7-10)% a todas as resistências elementais
+--------
+{ Modificador de Prefixo "do Coletor"(Nível: 2) — Queda }
+Raridade de itens encontrados aumentada em 13(12-15)%
+{ Modificador de Prefixo "Focado"(Nível: 6) — Ataque }
++78(61-84) de precisão
+{ Modificador de Prefixo "Cortante"(Nível: 5) — Dano, Elemental, Frio }
+Dano de frio aumentado em 10(8-12)%
+{ Modificador de Sufixo "da Arqueologia"(Nível: 1) — Queda }
+Raridade de itens encontrados aumentada em 19(15-18)%
+{ Modificador de Sufixo "do Áugure"(Nível: 5) — Atributo }
++17(17-20) à Inteligência
+{ Modificador de Sufixo "da Nuvem"(Nível: 8) — Elemental, Eletricidade, Resistência }
++8(6-10)% à resistência a dano elétrico

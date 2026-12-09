@@ -1,0 +1,18 @@
+Classe do Item: Frascos de Mana
+Raridade: Mágico
+Frasco de Mana Transcendental Substancial da Caridade
+--------
+Recupera 470 (augmented) de Mana em 3,50 Segundos
+Consome 10 de 107 (augmented) Cargas ao usar
+107 Cargas no Momento
+--------
+Requer: Nível 50
+--------
+Nível do Item: 51
+--------
+{ Modificador de Prefixo "Substancial"(Nível: 4) }
+Quantidade recuperada aumentada em 65(61-65)%
+{ Modificador de Sufixo "da Caridade"(Nível: 4) }
+Cargas aumentadas em 43(39-46)%
+--------
+Clique com o botão direito para beber. Só pode armazenar cargas enquanto estiver no cinto. Recarrega em poços ou ao matar monstros.

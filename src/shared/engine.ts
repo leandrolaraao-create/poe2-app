@@ -26,6 +26,20 @@ export interface ItemInfo {
   requirements: { level?: number; str?: number; dex?: number; int?: number }
   /** linhas que o PoB não entendeu */
   unsupportedLines: string[]
+  /** propriedades calculadas pelo PoB, para conferir com o texto do jogo */
+  props?: ItemProps
+}
+
+export interface ItemProps {
+  armour?: number
+  evasion?: number
+  energyShield?: number
+  physMin?: number
+  physMax?: number
+  attackRate?: number
+  critChance?: number
+  spirit?: number
+  quality?: number
 }
 
 export interface BuildSummary {
@@ -56,17 +70,24 @@ export interface EquippedSlot {
   raw?: string
 }
 
+/** Quem exige o maior requisito de cada atributo, segundo o PoB. */
+export type ReqSources = Partial<Record<'Str' | 'Dex' | 'Int', { source: string; name?: string; slot?: string }>>
+
 export interface SlotComparison {
   slot: string
   current?: ItemInfo
   after: Stats
+  reqSourcesAfter?: ReqSources
   mainSkillAfter?: MainSkill
 }
 
 export interface CompareResult {
   item: ItemInfo
   before: Stats
+  reqSourcesBefore?: ReqSources
   mainSkillBefore?: MainSkill
+  /** nível do personagem na build */
+  level?: number
   slots: SlotComparison[]
 }
 

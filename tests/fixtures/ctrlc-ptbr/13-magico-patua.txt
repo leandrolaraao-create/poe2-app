@@ -1,0 +1,20 @@
+Classe do Item: Patuás
+Raridade: Mágico
+Patuá de Ametista Vicejante
+--------
+Dura 4 Segundos
+Consome 30 de 40 Cargas ao usar
+38 Cargas no Momento
++18% à resistência a dano de caos
+--------
+Requer: Nível 40
+--------
+Nível do Item: 51
+--------
+{ Modificador Implícito }
+Usado quando você sofrer dano de caos de um ataque — Valor não escalável
+--------
+{ Modificador de Prefixo "Vicejante"(Nível: 6) — Patuá, Vida }
+Recupera 14(63-92) de vida quando usado
+--------
+Usado automaticamente quando a condição é atendida. Só pode armazenar cargas enquanto estiver no cinto. Recarrega em poços ou ao matar monstros.

@@ -1,0 +1,19 @@
+Classe do Item: Frascos de Vida
+Raridade: Mágico
+Frasco de Vida Gigantesco Vertiginoso do Médico
+--------
+Recupera 1221 (augmented) de Vida em 5 Segundos
+Consome 10 de 75 Cargas ao usar
+75 Cargas no Momento
+--------
+Requer: Nível 40
+--------
+Nível do Item: 43
+--------
+{ Modificador de Prefixo "Vertiginoso"(Nível: 4) — Vida, Mana }
+Vida recuperada aumentada em 72(69-76)%
+Remove 15% de vida recuperada do mana quando usado
+{ Modificador de Sufixo "do Médico"(Nível: 3) }
+22(21-25)% de chance de ganhar 1 carga ao matar um inimigo
+--------
+Clique com o botão direito para beber. Só pode armazenar cargas enquanto estiver no cinto. Recarrega em poços ou ao matar monstros.

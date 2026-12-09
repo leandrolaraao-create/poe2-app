@@ -1,0 +1,28 @@
+Classe do Item: Botas
+Raridade: Raro
+LigaSol
+Perneiras de Adepto
+--------
+Armadura: 117 (augmented)
+Escudo de Energia: 34 (augmented)
+--------
+Requer: Nível 45, 34 For, 34 Int
+--------
+Encaixes: S 
+--------
+Nível do Item: 67
+--------
++14% à resistência a dano de fogo (rune)
+--------
+{ Modificador de Prefixo "da Gazela"(Nível: 3) — Velocidade }
+Velocidade de movimento aumentada em 25%
+{ Modificador de Prefixo "Opalescente"(Nível: 3) — Mana }
++85(80-89) de mana máximo
+{ Modificador de Prefixo "Infixada"(Nível: 7) — Armadura, Escudo de Energia }
+Armadura e escudo de energia aumentados em 22(15-26)%
+{ Modificador de Sufixo "do Brigão"(Nível: 7) — Atributo }
++11(9-12) à Força
+{ Modificador de Sufixo "do Dragonete"(Nível: 6) — Elemental, Fogo, Resistência }
++19(16-20)% à resistência a dano de fogo
+{ Modificador de Sufixo "da Morsa"(Nível: 4) — Elemental, Frio, Resistência }
++26(26-30)% à resistência a dano de frio

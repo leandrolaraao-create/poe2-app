@@ -1,0 +1,33 @@
+Classe do Item: Elmos
+Raridade: Raro
+Você não pode usar este item. Os efeitos serão ignorados.
+--------
+GuaridaEmpyreana
+Coroa do Deserto
+--------
+Qualidade: +20% (augmented)
+Escudo de Energia: 174 (augmented)
+--------
+Requer: Nível 51, 73 (unmet) Int
+--------
+Encaixes: S 
+--------
+Nível do Item: 80
+--------
+Armadura, evasão e escudo de energia aumentados em 16% (rune)
+--------
+{ Modificador de Prefixo "do Acumulador"(Nível: 1) — Queda }
+Raridade de itens encontrados aumentada em 21(16-19)%
+{ Modificador de Prefixo "Lustrosa"(Nível: 6) — Escudo de Energia }
++30(25-30) de escudo de energia máximo
+{ Modificador de Prefixo "do Abade"(Nível: 4) — Vida, Escudo de Energia }
+Escudo de energia aumentado em 22(21-26)%
++21(20-25) de vida máxima
+{ Modificador de Sufixo "do Narval"(Nível: 6) — Elemental, Frio, Resistência }
++18(16-20)% à resistência a dano de frio
+{ Modificador de Sufixo "do Déspota"(Nível: 1) — Lacaio, Gema }
++2 ao nível de todas as habilidades de lacaio
+{ Modificador de Sufixo "da Salamandra"(Nível: 8) — Vida }
+1.4(1-2) de regeneração de vida por segundo
+--------
+Corrompido
