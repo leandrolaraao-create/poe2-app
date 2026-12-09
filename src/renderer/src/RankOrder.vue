@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Ordem dos critérios do ranking da janela de análise (o usuário liga, desliga e ordena).
 import { computed } from 'vue'
-import { CRITERIA, DEFAULT_RANK_ORDER, type CriterionId } from '@shared/rankCriteria'
+import { CRITERIA, CRITERION_GROUPS, DEFAULT_RANK_ORDER, type CriterionId } from '@shared/rankCriteria'
 
 const order = defineModel<CriterionId[]>({ required: true })
 const label = (id: CriterionId) => CRITERIA.find((c) => c.id === id)?.label ?? id
@@ -28,8 +28,7 @@ function add(e: Event): void {
 
 <template>
   <div class="ro">
-    <div class="ttl">Ordem do ranking da janela de análise</div>
-    <p class="muted">
+        <p class="muted">
       O app compara os itens de um slot por um critério de cada vez, nesta ordem, e só passa ao próximo quando
       empata. Quem quebra algo da build fica sempre abaixo. Atenção: o 1º critério manda: qualquer ganho nele
       (ex.: +1% de velocidade) passa na frente de um ganho grande no 2º. Pesos (quanto vale cada um) ficam para a nota da fase 4.
@@ -46,7 +45,7 @@ function add(e: Event): void {
     <div class="row">
       <select @change="add">
         <option value="">+ adicionar critério…</option>
-        <option v-for="c in rest" :key="c.id" :value="c.id">{{ c.label }}</option>
+        <optgroup v-for="g in CRITERION_GROUPS" :key="g" :label="g"><option v-for="c in CRITERIA.filter((c) => c.group === g && !order.includes(c.id))" :key="c.id" :value="c.id">{{ c.label }}</option></optgroup>
       </select>
       <button @click="order = [...DEFAULT_RANK_ORDER]">Voltar ao padrão (dano por segundo, vida efetiva)</button>
     </div>

@@ -3,7 +3,7 @@
 // rankCriteria.ts), um de cada vez. Variação sem dado fica abaixo das que têm número. Nenhum peso inventado.
 
 import { formatExtra, useNote, type SkillDps, type SlotEvaluation } from './evaluate'
-import { criterionValue, DEFAULT_RANK_ORDER, type CriterionId } from './rankCriteria'
+import { criterionValue, DEFAULT_RANK_ORDER, type CriterionId, slotOrder } from './rankCriteria'
 
 export interface RankInput {
   /** identifica o item (texto copiado); avaliar de novo o mesmo item substitui a entrada antiga */
@@ -44,6 +44,8 @@ export interface RankedItem {
 
 export interface SlotGroup {
   slot: string
+  /** critérios próprios deste slot (antes dos gerais); ausente = só os gerais */
+  slotCriteria?: CriterionId[]
   items: RankedItem[]
 }
 
@@ -87,7 +89,7 @@ export function compareSlot(a: SlotEvaluation, b: SlotEvaluation, order: Criteri
 /** diferenças de ponto flutuante (ex.: 1e-12) não decidem a ordem */
 const round = (v: number | undefined) => (v === undefined ? undefined : Math.round(v * 1000) / 1000)
 
-export function rankBySlot(items: RankInput[], order: CriterionId[] = DEFAULT_RANK_ORDER): SlotGroup[] {
+export function rankBySlot(items: RankInput[], order: CriterionId[] = DEFAULT_RANK_ORDER, bySlotOrder: Record<string, CriterionId[]> = {}): SlotGroup[] {
   const bySlot = new Map<string, { item: RankInput; ev: SlotEvaluation }[]>()
   for (const item of items) {
     for (const ev of item.slots) {
@@ -101,8 +103,9 @@ export function rankBySlot(items: RankInput[], order: CriterionId[] = DEFAULT_RA
     .sort(([a], [b]) => pos(a) - pos(b) || a.localeCompare(b))
     .map(([slot, list]) => ({
       slot,
+      slotCriteria: bySlotOrder[slot]?.length ? bySlotOrder[slot] : undefined,
       items: list
-        .sort((x, y) => compareSlot(x.ev, y.ev, order))
+        .sort((x, y) => compareSlot(x.ev, y.ev, slotOrder(order, bySlotOrder[slot])))
         .map(({ item, ev }, i, all) => {
           const sub = subOf(ev)
           const rank = i + 1 - all.filter((x) => later(x.ev) < SUB_ORDER[sub]).length

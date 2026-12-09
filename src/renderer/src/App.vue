@@ -11,6 +11,7 @@ import EvaluationCard from './EvaluationCard.vue'
 import SupportRanking from './SupportRanking.vue'
 import GemRanking from './GemRanking.vue'
 import RankOrder from './RankOrder.vue'
+import SlotCriteria from './SlotCriteria.vue'
 
 const status = ref<EngineStatus>({ state: 'parado' })
 const code = ref('')
@@ -23,10 +24,10 @@ const settings = ref<AppSettings>()
 const savedMsg = ref('')
 const itemText = ref('')
 const diag = ref<Diagnostics>()
-type Tab = 'personagem' | 'itens' | 'gemas' | 'arvore' | 'config' | 'diag'
+type Tab = 'personagem' | 'itens' | 'gemas' | 'arvore' | 'criterios' | 'config' | 'diag'
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'personagem', label: 'Personagem', icon: '👤' }, { id: 'itens', label: 'Itens avaliados', icon: '🛡' },
-  { id: 'gemas', label: 'Gemas', icon: '💎' }, { id: 'arvore', label: 'Árvore', icon: '✦' },
+  { id: 'gemas', label: 'Gemas', icon: '💎' }, { id: 'arvore', label: 'Árvore', icon: '✦' }, { id: 'criterios', label: 'Critérios', icon: '⚖' },
   { id: 'config', label: 'Configurações', icon: '⚙' }, { id: 'diag', label: 'Diagnóstico', icon: '🩺' }
 ]
 const tab = ref<Tab>('personagem')
@@ -34,6 +35,9 @@ const tab = ref<Tab>('personagem')
 const needsBuild = (t: Tab) => t === 'gemas' || t === 'arvore'
 /** nomes das habilidades da build, sem repetir (a mesma gema em dois grupos é uma linha só) */
 const trackNames = computed(() => [...new Set((skills.value?.groups ?? []).flatMap((g) => g.actives.map((a) => a.name).filter((n): n is string => !!n)))])
+/** slots do personagem (do PoB); sem personagem, os de sempre */
+const BASE_SLOTS = ['Weapon 1', 'Weapon 2', 'Helmet', 'Body Armour', 'Gloves', 'Boots', 'Amulet', 'Ring 1', 'Ring 2', 'Belt']
+const charSlots = computed(() => build.value?.summary.slots?.filter((x) => !/^Flask/.test(x)) ?? BASE_SLOTS)
 const mainSel = computed(() => {
   const g = skills.value?.groups.find((x) => x.index === skills.value?.mainGroup)
   const a = g?.actives.find((x) => x.name === build.value?.summary.mainSkill?.name)
@@ -265,6 +269,18 @@ onMounted(async () => {
       <p v-if="nodeRows && nodeRows.length > 30" class="muted">Mostrando os 30 primeiros de {{ nodeRows.length }}.</p>
     </section>
       </div>
+      <div v-show="tab === 'criterios'" class="pane">
+    <section v-if="settings">
+      <h2>Critérios do ranking da janela de análise</h2>
+      <p class="muted">Quem quebra algo da build fica sempre abaixo. Depois, cada slot usa primeiro os critérios próprios dele (se tiver) e em seguida os gerais, na ordem. O app só passa ao próximo critério quando empata no anterior.</p>
+      <h3>1. Critérios gerais</h3>
+      <RankOrder v-model="settings.rankOrder" />
+      <h3>2. Critérios por slot</h3>
+      <p class="muted">Um para cada slot do seu personagem{{ build ? '' : ' (importe o personagem para ver os slots dele)' }}. Ex.: Botas com "Velocidade de movimento" ficam: não quebra › velocidade › gerais.</p>
+      <SlotCriteria v-model="settings.rankOrderBySlot" :slots="charSlots" :general="settings.rankOrder" />
+      <p><button class="pri" @click="saveSettings">Salvar critérios</button> <span class="muted">{{ savedMsg }}</span></p>
+    </section>
+      </div>
       <div v-show="tab === 'config'" class="pane">
     <section v-if="settings">
       <h2>Configurações</h2>
@@ -285,7 +301,6 @@ onMounted(async () => {
           <input v-model.number="settings.markerSeconds" type="number" min="2" max="300" :disabled="settings.markersStay" style="width: 4.5em" /> segundos</label>
       </div>
       <p class="muted">Cada item da janela de análise tem um ✕ para tirar só ele da lista.</p>
-      <RankOrder v-model="settings.rankOrder" />
       <label>Atualizar personagem (relê o arquivo da build salvo pelo PoB):
         <HotkeyInput v-model="settings.refreshKey" :others="[settings.panelKey, settings.clearKey, settings.editKey]" /></label>
       <label>Modo interativo da janela de análise (mover, redimensionar, rolar, escolher partes do equipamento e habilidade):
@@ -416,6 +431,7 @@ a { color: var(--ouro); }
 button { font: 600 13px var(--fonte-corpo); padding: 5px 12px; border-radius: var(--raio-borda); border: 1px solid var(--bronze); background: var(--pedra-2); color: var(--pergaminho); cursor: pointer; }
 button:hover:not(:disabled) { border-color: var(--ouro); }
 button:disabled { opacity: 0.5; cursor: default; }
+button.pri { background: var(--ouro); color: var(--pedra-0); border-color: var(--ouro-claro); }
 button.full { width: 100%; margin-top: 12px; }
 button.x { padding: 0 6px; margin-left: 8px; }
 .erro.barra { background: rgba(179, 38, 30, 0.2); border: 1px solid var(--sangue); border-radius: var(--raio-borda); padding: 6px 10px; }

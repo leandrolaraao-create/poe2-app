@@ -35,7 +35,7 @@ function toggleSlot(slot: string): void {
 }
 const shownGroups = computed(() => panel.value.groups
   .filter((g) => !hidden.value.has(g.slot))
-  .map((g) => ({ slot: g.slot, rows: panelRows(g.items) })))
+  .map((g) => ({ slot: g.slot, slotLabels: g.slotLabels, rows: panelRows(g.items) })))
 const slotName = (s: string) => SLOT_PT[s] ?? s
 // Onde a janela pega o clique: fora do modo de ajuste, só a área dos botões; no modo de ajuste, a janela inteira.
 // O app olha a posição do mouse e liga o clique só com ele em cima dessas áreas (o resto vai para o jogo).
@@ -213,6 +213,7 @@ function stop(): void {
         <header class="slot">
           <svg viewBox="0 0 24 24"><path :d="slotIcon(g.slot)" /></svg>
           <span>{{ slotName(g.slot) }}</span>
+          <span v-if="g.slotLabels?.length" class="slotord" title="critério próprio deste slot (vem antes dos gerais)">› {{ g.slotLabels.join(' › ') }}</span>
         </header>
         <template v-for="(row, ri) in g.rows" :key="row.kind === 'item' ? row.item.key : row.kind + ri">
           <div v-if="row.kind === 'sub'" class="sub" :class="row.sub">
@@ -344,6 +345,7 @@ function stop(): void {
   display: flex; align-items: center; gap: 6px; padding: 4px 0 3px; margin-bottom: 4px; border-bottom: 1px solid var(--bronze);
   font: 600 12px var(--fonte-titulo); color: var(--ouro-claro); letter-spacing: 0.06em; text-transform: uppercase;
 }
+.panel .slot .slotord { margin-left: auto; font: 500 10.5px var(--fonte-corpo); color: var(--ouro); text-transform: none; letter-spacing: 0; }
 .panel .slot svg { color: var(--ouro); width: 16px; height: 16px; }
 .panel .sub { display: flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; margin: 6px 0 3px; }
 .panel .sub svg { width: 12px; height: 12px; }

@@ -13,6 +13,7 @@ import { CRITERIA, DEFAULT_RANK_ORDER, type CriterionId } from '@shared/rankCrit
 interface HitRect { x: number; y: number; w: number; h: number }
 
 const SHORT: Partial<Record<CriterionId, string>> = { dps: 'dano/s', ehp: 'vida efetiva', movimento: 'velocidade', vida: 'vida', es: 'escudo', resist: 'resist.', regen: 'regen.', golpe: 'maior golpe', atordoamento: 'atordoamento' }
+const short = (id: CriterionId): string => SHORT[id] ?? CRITERIA.find((c) => c.id === id)?.label ?? id
 
 export class Overlay {
   private win?: BrowserWindow
@@ -162,10 +163,12 @@ export class Overlay {
   /** undefined = os números ficam até a tecla de limpar; senão somem depois desse tempo (ms) */
   private markerTtl?: number
   private order: CriterionId[] = [...DEFAULT_RANK_ORDER]
+  private bySlot: Record<string, CriterionId[]> = {}
 
   /** ordem dos critérios escolhida nas Configurações; a lista é reordenada na hora */
-  setRankOrder(order: CriterionId[]): void {
+  setRankOrder(order: CriterionId[], bySlot: Record<string, CriterionId[]> = {}): void {
     this.order = order
+    this.bySlot = bySlot
     this.sendPanel()
   }
 
@@ -241,10 +244,10 @@ export class Overlay {
   private sendPanel(): void {
     const win = this.win
     if (!win) return
-    const groups = rankBySlot(this.ranked, this.order)
+    const groups = rankBySlot(this.ranked, this.order, this.bySlot).map((g) => ({ ...g, slotLabels: g.slotCriteria?.map(short) }))
     const payload: PanelPayload = {
       visible: this.panelVisible || this.editing, editing: this.editing, groups, errors: this.errors, markers: this.rankMarkers(groups), rect: this.rect,
-      skills: this.skills, busy: this.busy, order: this.order.map((id) => SHORT[id] ?? CRITERIA.find((c) => c.id === id)?.label ?? id)
+      skills: this.skills, busy: this.busy, order: this.order.map(short)
     }
     win.webContents.send('panel:update', payload)
     if ((payload.visible || payload.markers.length > 0) && !win.isVisible()) win.showInactive()

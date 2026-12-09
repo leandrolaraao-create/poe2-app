@@ -13,6 +13,7 @@ export type StatKey =
   | 'PhysicalMaximumHitTaken' | 'FireMaximumHitTaken' | 'ColdMaximumHitTaken' | 'LightningMaximumHitTaken' | 'ChaosMaximumHitTaken'
   | 'MinMaximumHitTaken'
   | 'EffectiveMovementSpeedMod' | 'LifeRegenRecovery' | 'StunThreshold'
+  | 'CritMultiplier' | 'TotalDotDPS' | 'BleedDPS' | 'IgniteDPS' | 'PoisonDPS' | 'AreaOfEffectRadius' | 'ProjectileCount' | 'MeleeEvadeChance' | 'ProjectileEvadeChance' | 'DeflectChance' | 'EnergyShieldRegenRecovery' | 'EnergyShieldRecharge' | 'EnergyShieldRechargeDelay' | 'ManaRegenRecovery' | 'LifeLeechGainRate' | 'ManaLeechGainRate'
 
 export type Stats = Partial<Record<StatKey, number>>
 
@@ -54,6 +55,8 @@ export interface BuildSummary {
   stats: Stats
   /** itens equipados nos slots de equipamento */
   equippedItems?: number
+  /** slots de equipamento que o personagem tem (nomes do PoB: "Weapon 1", "Ring 2"…) */
+  slots?: string[]
   /** grupos de gema */
   skillGroups?: number
   /** penalidade de resistência elemental da config do PoB; ausente = padrão do PoB (-60, fim de jogo) */

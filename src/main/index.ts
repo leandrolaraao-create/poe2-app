@@ -47,7 +47,7 @@ function clearKeyPressed(): void {
 /** números de rank: ficam até a tecla de limpar, ou somem sozinhos depois do tempo escolhido */
 function applyMarkerMode(): void {
   const s = settings.get()
-  overlay.setRankOrder(s.rankOrder)
+  overlay.setRankOrder(s.rankOrder, s.rankOrderBySlot)
   overlay.setMarkerTimeout(s.markersStay ? undefined : s.markerSeconds * 1000)
 }
 let settings: Settings

@@ -71,6 +71,8 @@ local STAT_KEYS = {
 	"PhysicalMaximumHitTaken", "FireMaximumHitTaken", "ColdMaximumHitTaken", "LightningMaximumHitTaken", "ChaosMaximumHitTaken",
 	-- critérios que o usuário pode pôr na ordem do ranking (09/12)
 	"EffectiveMovementSpeedMod", "LifeRegenRecovery", "StunThreshold",
+	-- todos os critérios possíveis (09/12)
+	"CritMultiplier", "TotalDotDPS", "BleedDPS", "IgniteDPS", "PoisonDPS", "AreaOfEffectRadius", "ProjectileCount", "MeleeEvadeChance", "ProjectileEvadeChance", "DeflectChance", "EnergyShieldRegenRecovery", "EnergyShieldRecharge", "EnergyShieldRechargeDelay", "ManaRegenRecovery", "LifeLeechGainRate", "ManaLeechGainRate",
 }
 
 local function pickStats(output)
@@ -256,6 +258,15 @@ function commands.summary()
 				if build.itemsTab.items[slot.selItemId] then n = n + 1 end
 			end
 			return n
+		end)(),
+		-- slots de equipamento que este personagem tem (regra do PoB: Ring 3, patuás etc. só quando existem)
+		slots = (function()
+			local out = {}
+			for _, slot in ipairs(equipmentSlots()) do
+				-- Arm/Leg: o PoB lista para todos; só entram se tiverem item
+				if not slot.slotName:match("^Arm ") and not slot.slotName:match("^Leg ") or build.itemsTab.items[slot.selItemId] then out[#out + 1] = slot.slotName end
+			end
+			return out
 		end)(),
 		skillGroups = #build.skillsTab.socketGroupList,
 		-- Penalidade de resistência da config do PoB; sem valor na config, o PoB usa -60 (fim de jogo).

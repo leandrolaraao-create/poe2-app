@@ -46,6 +46,8 @@ export interface AppSettings {
   clearAlsoList: boolean
   /** ordem dos critérios do ranking (depois de "não quebra nada"); padrão DPS, EHP */
   rankOrder: import('./rankCriteria').CriterionId[]
+  /** critérios próprios por slot (vêm antes dos gerais); slot sem lista = só os gerais */
+  rankOrderBySlot: Record<string, import('./rankCriteria').CriterionId[]>
   /** título da janela do jogo (para prender o overlay) */
   gameWindowTitle: string
   /** tecla que mostra/esconde a janela de análise no overlay ('' = desligada) */
@@ -102,7 +104,7 @@ export interface RankMarker {
 
 export interface PanelPayload {
   visible: boolean
-  groups: SlotGroup[]
+  groups: (SlotGroup & { slotLabels?: string[] })[]
   errors: PanelError[]
   markers: RankMarker[]
   rect: PanelRect
