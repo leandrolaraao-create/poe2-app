@@ -1,0 +1,57 @@
+name: Checagem do PoB novo
+
+# Uma vez por semana (segunda, 9h de Brasília) e quando quiser: roda os números de referência
+# (tests/golden.test.ts) com a versão mais nova do PoB-PoE2. Passou = a versão pode entrar em
+# engine/pob-aprovado.json (numa versão nova do app). Falhou = a lista mostra o que mudou.
+on:
+  schedule:
+    - cron: '0 12 * * 1'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'tag ou commit do PoB (vazio = última versão lançada)'
+        required: false
+
+jobs:
+  pob-novo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Versão do PoB a testar
+        id: pob
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_IN: ${{ inputs.ref }}
+        run: |
+          REF="$REF_IN"
+          if [ -z "$REF" ]; then REF=$(gh api repos/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases/latest --jq .tag_name); fi
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+          echo "PoB testado: $REF" >> "$GITHUB_STEP_SUMMARY"
+          node -e "const a=require('./engine/pob-aprovado.json').aprovadas.map(x=>x.versao);console.log('Aprovadas hoje: '+a.join(', '))" >> "$GITHUB_STEP_SUMMARY"
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: npm run engine:setup
+        env:
+          POB_REF: ${{ steps.pob.outputs.ref }}
+      - name: O luajit.exe do Windows continua servindo?
+        run: |
+          FIXO=$(grep -o '^POB_COMMIT="${POB_REF:-[0-9a-f]*' scripts/setup-engine.sh | grep -o '[0-9a-f]\{40\}')
+          git -C vendor/pob fetch -q origin "$FIXO" || true
+          if git -C vendor/pob diff --quiet "$FIXO" HEAD -- runtime/; then
+            echo "runtime/ do PoB igual ao da versão fixa: o luajit.exe do instalador continua servindo." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "⚠ runtime/ do PoB mudou (lua51.dll?): conferir scripts/build-luajit-exe.sh antes de aprovar." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Números de referência com o PoB novo
+        run: npx vitest run tests/golden.test.ts tests/conditions.test.ts tests/ctrlc-engine.test.ts 2>&1 | tee golden.log
+      - if: failure()
+        run: |
+          echo "### ❌ Números mudaram com o PoB ${{ steps.pob.outputs.ref }}" >> "$GITHUB_STEP_SUMMARY"
+          grep -E "app .* · referência|números mudaram|a ponte do app" golden.log | head -80 | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY" || true
+      - if: success()
+        run: echo "### ✅ Passou: o PoB ${{ steps.pob.outputs.ref }} dá os mesmos números. Pode entrar em engine/pob-aprovado.json." >> "$GITHUB_STEP_SUMMARY"

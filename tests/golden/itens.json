@@ -1,0 +1,47 @@
+{
+ "02-raro-elmo.txt": {
+  "veredito": "pior",
+  "linhas": [
+   "⚠ fogo sai do limite: 79%→69% · ⚠ frio sai do limite: 79%→57% · −18 vida · −572 escudo de energia"
+  ],
+  "dps": [
+   [
+    "Helmet",
+    0,
+    0
+   ]
+  ]
+ },
+ "06-raro-botas.txt": {
+  "veredito": "misto",
+  "linhas": [
+   "+25 vida · −211 escudo de energia · −630 vida efetiva · −5,7% velocidade de movimento"
+  ],
+  "dps": [
+   [
+    "Boots",
+    0,
+    0
+   ]
+  ]
+ },
+ "08-raro-anel.txt": {
+  "veredito": "misto",
+  "linhas": [
+   "Anel 1: ⚠ fogo sai do limite: 79%→64% · ⚠ frio sai do limite: 79%→51% · +52 vida · −28% frio (79%→51%)",
+   "Anel 2: ⚠ falta 6 de Força para Momento de Necessidade · ⚠ frio sai do limite: 79%→43% · +2% raio (77%→79%) (no limite) · −20 vida"
+  ],
+  "dps": [
+   [
+    "Ring 1",
+    0,
+    0
+   ],
+   [
+    "Ring 2",
+    0,
+    0
+   ]
+  ]
+ }
+}

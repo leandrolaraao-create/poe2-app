@@ -2,8 +2,10 @@
 # Baixa e compila o motor para desenvolvimento (Linux/macOS).
 # No Windows o instalador (etapa 8) leva o luajit.exe pronto.
 # Versões fixas: trocar aqui é a única forma de atualizar o motor no desenvolvimento.
+# POB_REF=<tag ou commit> troca só para a checagem semanal da versão nova do PoB (.github/workflows/pob-novo.yml).
+# Trocar o PoB fixo: só depois de os números de referência passarem (tests/golden.test.ts) e entrar em engine/pob-aprovado.json.
 set -euo pipefail
-POB_COMMIT=97b8e1d340ec2a498ac15818885033a1c6370236
+POB_COMMIT="${POB_REF:-473b801a0c64ab8d735f92077334e49134c4c8c5}" # v0.24.0
 LUAJIT_COMMIT=b82d612fe6d4d9901e63cb9fb9d7ddd201b03180
 LUAUTF8_COMMIT=a845c5b7f89995b7e1f10e34608fd2fa37ea9d87
 
