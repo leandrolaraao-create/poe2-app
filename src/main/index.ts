@@ -11,6 +11,9 @@ import { electronMemory, processMemoryMB, processPrivateMB } from './engine/diag
 import type { GameWindowState } from './overlay/attach'
 import { sealContent } from '@shared/sealFormat'
 import { nodeGainRows } from '@shared/nodeGains'
+import { conditionView } from '@shared/conditions'
+import type { ConditionBoxOn } from '@shared/engine'
+import condicoesData from '@shared/data/condicoes.json'
 import { supportView } from '@shared/supportRanking'
 import { electronAccelerator } from '@shared/hotkeys'
 import { rankGems } from './build/GemRanker'
@@ -257,12 +260,37 @@ async function changeMainSkill(group: number, active: number): Promise<BuildSumm
   return value
 }
 
+/** Grafo de condições: o texto do JSON vai ao motor (ele guarda em memória). */
+const COND_TEXT = JSON.stringify(condicoesData)
+const COND_ESTADOS = (condicoesData as unknown as { estados: Record<string, { en: string; pt?: string }> }).estados
+/** caixas que o app ligou nesta build (para mostrar e desfazer) */
+let condOn: ConditionBoxOn[] = []
+const listOf = <T>(x: T[] | Record<string, never>): T[] => (Array.isArray(x) ? x : [])
+
+/** Com a opção ligada, liga as caixas dos casos em que a build aplica o estado e o PoB calcula. Build recém-carregada: nada ligado antes. */
+async function applyConditions(fresh: boolean): Promise<BuildSummary | undefined> {
+  if (fresh) condOn = []
+  if (!engine || !settings.get().conditionsAuto) return undefined
+  const r = await engine.request('conditions_apply', { data: COND_TEXT })
+  condOn = [...condOn, ...listOf(r.ligadas)]
+  if (condOn.length) log(`condições: ${condOn.length} caixa(s) ligada(s) pelo app`)
+  return r.summary
+}
+
+async function conditionsNow() {
+  const report = await engine!.request('conditions', { data: COND_TEXT })
+  const toPt = (l: string) => evaluator?.dict.toPt(l)
+  return conditionView(report, condOn, settings.get().conditionsAuto, toPt, COND_ESTADOS)
+}
+
 /** Depois de qualquer importação: penalidade escolhida, janela de análise zerada, skills no overlay. */
 async function afterImport(r: ImportResult): Promise<ImportResult> {
   buildLoaded = true
   // A penalidade escolhida no app vale para toda build importada.
   const pen = settings.get().resistPenalty
   if (pen !== null && builds) r = { ...r, summary: await builds.setResistPenalty(pen) }
+  const cs = await applyConditions(true)
+  if (cs) r = { ...r, summary: cs }
   overlay.clearPanel()
   lastSeal = undefined
   await refreshOverlaySkills()
@@ -281,7 +309,9 @@ async function loadPobFile(file: string, keepRanking: boolean): Promise<ImportRe
   if (!keepRanking) return afterImport(r)
   buildLoaded = true
   const pen = settings.get().resistPenalty
-  const out = pen !== null ? { ...r, summary: await builds.setResistPenalty(pen) } : r
+  let out = pen !== null ? { ...r, summary: await builds.setResistPenalty(pen) } : r
+  const cs = await applyConditions(true)
+  if (cs) out = { ...out, summary: cs }
   await refreshOverlaySkills()
   await recalcRanked()
   return out
@@ -566,6 +596,7 @@ if (firstInstance) app.whenReady().then(() => {
       await worker.request('load_xml', { xml: builds.lastXml })
       const pen = settings.get().resistPenalty
       if (pen !== null) await worker.request('set_config', { name: 'resistancePenalty', value: pen })
+      if (settings.get().conditionsAuto) await worker.request('conditions_apply', { data: COND_TEXT })
       const list = await worker.request('skills', {})
       const current = list.groups.flatMap((g) => g.actives.filter((a) => a.name).map((a) => ({ name: a.name!, dps: a.CombinedDPS })))
       const t0 = Date.now()
@@ -628,6 +659,31 @@ if (firstInstance) app.whenReady().then(() => {
       // stats dos nós em português pela lista oficial do trade; sem par único fica em inglês marcado
       const pt = (l: string) => evaluator?.dict.toPt(l) ?? `${l} (en)`
       return { ok: true, value: rows.map((r) => ({ ...r, stats: r.stats.map(pt) })) }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  ipcMain.handle('build:conditions', async () => {
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try {
+      return { ok: true, value: await conditionsNow() }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  ipcMain.handle('build:setConditionsAuto', async (_e, on: unknown) => {
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    settings.set({ ...settings.get(), conditionsAuto: on === true })
+    try {
+      let summary: BuildSummary
+      if (on === true) {
+        summary = (await applyConditions(false)) ?? (await engine.request('summary', {}))
+      } else {
+        // volta cada caixa ao que veio na build
+        summary = await engine.request('summary', {})
+        for (const c of condOn) summary = await engine.request('set_config', { name: c.var, value: null })
+        condOn = []
+        log('condições: caixas ligadas pelo app desfeitas')
+      }
+      await recalcRanked()
+      mainWindow?.webContents.send('build:summary', summary)
+      return { ok: true, value: { view: await conditionsNow(), summary } }
     } catch (err) { return { ok: false, error: (err as Error).message } }
   })
   ipcMain.handle('build:importPobCode', async (_e, code: unknown): Promise<Result<ImportResult>> => {

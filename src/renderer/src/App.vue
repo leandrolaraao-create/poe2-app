@@ -13,6 +13,7 @@ import SupportRanking from './SupportRanking.vue'
 import GemRanking from './GemRanking.vue'
 import RankOrder from './RankOrder.vue'
 import SlotCriteria from './SlotCriteria.vue'
+import Conditions from './Conditions.vue'
 
 const status = ref<EngineStatus>({ state: 'parado' })
 const code = ref('')
@@ -25,13 +26,17 @@ const settings = ref<AppSettings>()
 const savedMsg = ref('')
 const itemText = ref('')
 const diag = ref<Diagnostics>()
-type Tab = 'personagem' | 'itens' | 'gemas' | 'arvore' | 'criterios' | 'config' | 'diag'
+type Tab = 'personagem' | 'itens' | 'gemas' | 'arvore' | 'condicoes' | 'criterios' | 'config' | 'diag'
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'personagem', label: 'Personagem', icon: '👤' }, { id: 'itens', label: 'Itens avaliados', icon: '🛡' },
-  { id: 'gemas', label: 'Gemas', icon: '💎' }, { id: 'arvore', label: 'Árvore', icon: '✦' }, { id: 'criterios', label: 'Critérios', icon: '⚖' },
+  { id: 'gemas', label: 'Gemas', icon: '💎' }, { id: 'arvore', label: 'Árvore', icon: '✦' }, { id: 'condicoes', label: 'Condições', icon: '🔗' }, { id: 'criterios', label: 'Critérios', icon: '⚖' },
   { id: 'config', label: 'Configurações', icon: '⚙' }, { id: 'diag', label: 'Diagnóstico', icon: '🩺' }
 ]
 const tab = ref<Tab>('personagem')
+const condRef = ref<InstanceType<typeof Conditions>>()
+const condCounts = ref<[number, number, number]>()
+// build nova ou atualizada: confere as condições de novo (o resultado aparece no painel do personagem)
+watch(() => build.value?.summary, (s) => { condCounts.value = undefined; if (s) void condRef.value?.run() })
 /** abas que precisam do personagem importado */
 const needsBuild = (t: Tab) => t === 'gemas' || t === 'arvore'
 /** nomes das habilidades da build, sem repetir (a mesma gema em dois grupos é uma linha só) */
@@ -270,6 +275,10 @@ onMounted(async () => {
       <p v-if="nodeRows && nodeRows.length > 30" class="muted">Mostrando os 30 primeiros de {{ nodeRows.length }}.</p>
     </section>
       </div>
+      <div v-show="tab === 'condicoes'" class="pane">
+        <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
+        <Conditions v-show="build" ref="condRef" @counts="(a, b, c) => (condCounts = [a, b, c])" />
+      </div>
       <div v-show="tab === 'criterios'" class="pane">
     <section v-if="settings">
       <h2>Critérios do ranking da janela de análise</h2>
@@ -381,6 +390,12 @@ onMounted(async () => {
             {{ gemPt(n) }}
           </label>
       </div>
+        <div v-if="condCounts && (condCounts[0] || condCounts[1] || condCounts[2])" class="condside">
+          <a href="#" @click.prevent="tab = 'condicoes'">🔗 Condições:
+            <span v-if="condCounts[0]" class="perda">{{ condCounts[0] }} sem render</span><span v-if="condCounts[0] && condCounts[1]"> · </span>
+            <span v-if="condCounts[1]" class="ouro">{{ condCounts[1] }} para ligar</span>
+            <div v-if="condCounts[2]" class="perda">⚠ {{ condCounts[2] }} caixa(s) do PoB ligada(s) sem fonte</div></a>
+        </div>
         <div class="lbl">Penalidade de resistência</div>
           <select :value="settings?.resistPenalty ?? 'codigo'" @change="onPenalty(($event.target as HTMLSelectElement).value)">
             <option value="codigo">a do código do PoB ({{ build.summary.resistPenalty ?? -60 }}%)</option>
@@ -416,6 +431,10 @@ h3 { font-size: 14px; margin: 14px 0 6px; }
 .frame { background: linear-gradient(180deg, rgba(32, 27, 23, 0.97) 0, var(--pedra-1) 64px); border: 1px solid var(--bronze); border-top: 2px solid var(--ouro); border-radius: var(--raio-borda); }
 .conteudo { flex: 1; min-width: 0; padding: 10px 16px 16px; }
 .side { width: 270px; flex: none; padding: 10px 12px; position: sticky; top: 12px; }
+.condside { margin: 8px 0; font-size: 13px; }
+.condside a { color: var(--pergaminho); text-decoration: none; }
+.condside .perda { color: var(--perda); }
+.condside .ouro { color: var(--ouro-claro); }
 .side .sidehead { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; padding-bottom: 4px; margin-bottom: 8px; border-bottom: 1px solid var(--bronze); }
 .side .nomep { font-size: 15px; }
 .side select { width: 100%; }

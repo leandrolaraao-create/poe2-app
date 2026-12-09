@@ -64,6 +64,8 @@ export interface AppSettings {
   trackedSkills: string[]
   /** penalidade de resistência usada nas contas: null = a que veio no código do PoB; senão 0, -10 … -60 */
   resistPenalty: number | null
+  /** liga sozinho as caixas da Configuração do PoB quando a build aplica o estado e o PoB calcula (grafo de condições) */
+  conditionsAuto: boolean
   /** posição e tamanho da janela de análise, em % da janela do jogo */
   panelRect: PanelRect
 }
@@ -213,6 +215,10 @@ export interface AppApi {
   setResistPenalty(value: number | null): Promise<Result<BuildSummary>>
   /** ganho de cada nó da árvore até maxDist pontos de distância */
   nodeGains(maxDist: number): Promise<Result<NodeGainRow[]>>
+  /** linhas da build que dependem de um estado (inativo, pode ligar, sem dado...) */
+  conditions(): Promise<Result<import('./conditions').ConditionView>>
+  /** liga/desliga as caixas que o app liga sozinho; devolve a lista nova e o resumo da build */
+  setConditionsAuto(on: boolean): Promise<Result<{ view: import('./conditions').ConditionView; summary: BuildSummary }>>
   getSettings(): Promise<AppSettings>
   setSettings(s: AppSettings): Promise<AppSettings>
   onEvaluation(cb: (r: EvaluationRecord) => void): void

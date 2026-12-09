@@ -20,6 +20,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   pobBuildFile: '',
   trackedSkills: [],
   resistPenalty: null,
+  conditionsAuto: false,
   panelRect: { x: 76, y: 12, w: 22, h: 76 }
 }
 
@@ -93,6 +94,7 @@ export function sanitize(s: AppSettings): AppSettings {
     gameWindowTitle: typeof s.gameWindowTitle === 'string' && s.gameWindowTitle.trim() ? s.gameWindowTitle.trim() : DEFAULT_SETTINGS.gameWindowTitle,
     ...keys(s),
     resistPenalty: RESIST_PENALTIES.some((p) => p.value === s.resistPenalty) ? s.resistPenalty : null,
+    conditionsAuto: s.conditionsAuto === true,
     panelRect: sanitizeRect(s.panelRect),
     pobBuildFile: typeof s.pobBuildFile === 'string' && /\.xml$/i.test(s.pobBuildFile.trim()) ? s.pobBuildFile.trim() : '',
     trackedSkills: Array.isArray(s.trackedSkills) ? [...new Set(s.trackedSkills.filter((n): n is string => typeof n === 'string' && n.trim() !== '').map((n) => n.trim()))].slice(0, 8) : []
