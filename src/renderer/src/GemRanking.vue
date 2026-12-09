@@ -2,7 +2,7 @@
 // Ranking de gemas pelo nível do personagem (fase 10 adiantada). Tudo calculado pelo PoB num motor separado.
 import { gemPt } from '@shared/gemNames'
 import { computed, ref } from 'vue'
-import type { GemRankMode, GemRankProgress, GemRankResult } from '@shared/gemRank'
+import type { GemRankMode, GemRankProgress, GemRankResult, GemRankRow } from '@shared/gemRank'
 
 const mode = ref<GemRankMode>('rapido')
 const slots = ref(3)
@@ -21,6 +21,14 @@ const pf = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1, signDispla
 const num = (v?: number) => (v === undefined ? 'sem dado' : nf.format(v))
 const vs = (a?: number, b?: number) => (a === undefined || !b ? '' : pf.format(((a - b) / b) * 100).replace('-', '−') + '%')
 const eta = (s?: number) => (s === undefined ? 'calculando o tempo…' : s < 60 ? `faltam ~${s} s` : `faltam ~${Math.round(s / 60)} min`)
+const pp = (v?: number) => (v === undefined ? 'sem dado' : pf.format(v).replace('-', '−') + '%')
+const best = (r: GemRankRow) => r.pairs?.[0]
+const total = (r: GemRankRow) => best(r)?.dps ?? r.dps
+const gain = (r: GemRankRow) => { const p = best(r); return p?.dps !== undefined && r.dps !== undefined ? p.dps - r.dps : undefined }
+/** largura da parte marrom da barra: a habilidade com o suporte sobre o total do conjunto */
+const share = (r: GemRankRow) => { const t = total(r); return t && r.dps ? Math.max(10, Math.min(100, (r.dps / t) * 100)) : 100 }
+/** cartões na ordem do dano total do conjunto (com a melhor parceira), o que a pessoa vai montar */
+const usable = computed(() => [...(result.value?.usable ?? [])].sort((a, b) => (total(b) ?? -1) - (total(a) ?? -1)))
 const pct = computed(() => (prog.value && prog.value.total ? Math.min(100, (prog.value.done / prog.value.total) * 100) : 0))
 
 async function run(): Promise<void> {
@@ -94,47 +102,53 @@ async function cancel(): Promise<void> {
         {{ result.supportsTested }} suportes testados (o tier mais alto de cada um) ·
         modo {{ result.mode === 'rapido' ? 'rápido' : `completo (combinações entre os ${result.pool} melhores)` }}, {{ result.slots }} suporte(s) · {{ result.seconds.toFixed(0) }} s
       </p>
+      <div class="explica">
+        <div class="tit">Como ler esta tela</div>
+        <ul>
+          <li><b>Dano</b> = dano por segundo calculado pelo PoB com o seu personagem (classe, ascensão, árvore, itens e configuração).</li>
+          <li><b>Suporte</b> = gema ligada na mesma habilidade. <b>Use junto</b> = outra habilidade na build ao mesmo tempo, que aumenta o dano desta.</li>
+          <li><b>Barra</b>: a parte marrom é a habilidade já com o suporte; a parte verde é o que a outra habilidade soma em cima disso.</li>
+          <li><b>Total</b> = o conjunto inteiro: dano final, quantas gemas ocupa e a mana extra.</li>
+          <li>Mostra o que dá para usar no seu nível e atributos, não as gemas que você tem.</li>
+        </ul>
+      </div>
       <h3>Pode usar agora</h3>
-      <p v-if="result.pairsTested" class="muted">
-        Pares de habilidades: abaixo de cada habilidade, as outras habilidades que você pode usar e que, na build junto, aumentam o dano por segundo
-        dela no PoB ({{ result.pairsTested }} pares testados; as 3 que mais ajudam). Quando a interação depende de uma caixa da
-        Configuração do PoB, ela é ligada e aparece escrita: é uma suposição (ex.: todo projétil atravessa a Parede de Fogo).
-        Interação que o PoB não modela não aparece (sem dado).
-      </p>
-      <p class="muted">"Hoje na build" é a mesma habilidade como está na sua build (com o nível, a qualidade e os suportes que você usa).</p>
-      <table class="rank">
-        <thead><tr><th>#</th><th>Habilidade</th><th>Suportes</th><th class="n">Dano por segundo sozinha</th><th class="n">Dano por segundo com suportes</th><th class="n">Hoje na build</th></tr></thead>
-        <tbody>
-          <template v-for="(r, i) in result.usable" :key="r.name">
-            <tr>
-              <td>{{ i + 1 }}º</td>
-              <td>{{ gemPt(r.name) }} <span class="muted">gema nv {{ r.level ?? '?' }}</span></td>
-              <td>{{ r.supports.map(gemPt).join(' + ') || 'nenhum ajuda' }}</td>
-              <td class="n">{{ num(r.baseDps) }}</td>
-              <td class="n"><b>{{ num(r.dps) }}</b></td>
-              <td class="n">
-                <template v-if="r.currentDps !== undefined">{{ num(r.currentDps) }} <span :class="(r.dps ?? 0) >= r.currentDps ? 'ganho' : 'perda'">{{ vs(r.dps, r.currentDps) }}</span></template>
-                <span v-else class="muted">não está</span>
-              </td>
-            </tr>
-            <tr v-for="b in r.breaks" :key="r.name + b"><td></td><td colspan="5" class="erro">⚠ {{ b }}</td></tr>
-            <tr v-for="p in r.pairs ?? []" :key="r.name + '+' + p.partner" class="pair">
-              <td></td>
-              <td colspan="2">
-                + <b>{{ gemPt(p.partner) }}</b> <span class="muted">gema nv {{ p.level ?? '?' }}, na build junto</span>
-                <div class="muted">
-                  {{ p.checks.length ? 'O PoB supõe sempre: ' + p.checks.join(' · ') + ' (en)' : 'Sem caixa na Configuração: o PoB aplica o efeito sempre que a habilidade está na build.' }}
-                  Custo: ocupa um espaço de gema{{ p.partnerManaCost !== undefined ? ', ' + num(p.partnerManaCost) + ' de mana por uso' : '' }}{{ p.spiritFree !== undefined ? '; espírito livre com as duas: ' + num(p.spiritFree) : '' }}.
-                </div>
-                <div v-for="b in p.breaks" :key="b" class="erro">⚠ {{ b }}</div>
-              </td>
-              <td></td>
-              <td class="n"><b>{{ num(p.dps) }}</b> <span class="ganho">{{ pf.format(p.pct ?? 0).replace('-', '−') }}%</span></td>
-              <td></td>
-            </tr>
-          </template>
-        </tbody>
-      </table>
+      <div v-for="(r, i) in usable" :key="r.name" class="card">
+        <div class="topo">
+          <div><span class="pos">{{ i + 1 }}º</span> <span class="nome">{{ gemPt(r.name) }}</span> <span class="muted">· gema nível {{ r.level ?? '?' }}</span>
+            <span v-if="r.currentDps !== undefined" class="tag">você já usa</span></div>
+          <div><span class="nome">{{ num(total(r)) }}</span> <span class="muted">de dano por segundo</span></div>
+        </div>
+        <div class="linha"><b>Monte assim:</b> <span class="chip">💎 {{ gemPt(r.name) }}</span>
+          <template v-for="sp in r.supports" :key="sp"> + <span class="chip">🔗 {{ gemPt(sp) }}</span></template>
+          <span v-if="!r.supports.length" class="muted">nenhum suporte aumenta o dano desta</span>
+          <span v-else class="muted">({{ r.supports.length === 1 ? 'suporte ligado' : 'suportes ligados' }} na mesma gema)</span></div>
+        <template v-if="best(r)">
+          <div class="linha"><b>E use junto:</b> <span class="chip">{{ gemPt(best(r)!.partner) }}</span>
+            <span class="ganho">+{{ num(gain(r)) }} de dano ({{ pp(best(r)!.pct) }})</span>
+            <span class="muted"> · {{ best(r)!.checks.length ? 'o PoB supõe sempre: ' + best(r)!.checks.join(' · ') + ' (en)' : 'efeito automático: o PoB aplica sempre que ela está na build' }}</span></div>
+          <div v-for="b in best(r)!.breaks" :key="b" class="erro">⚠ {{ b }}</div>
+        </template>
+        <div v-else-if="result.pairsTested" class="muted">Nenhuma outra habilidade do seu nível aumenta o dano desta.</div>
+        <div class="sbar">
+          <div class="b1" :style="{ width: share(r) + '%' }">{{ gemPt(r.name) }}{{ r.supports.length ? ' + ' + r.supports.map(gemPt).join(' + ') : '' }}: {{ num(r.dps) }}</div>
+          <div v-if="best(r)" class="b2" :style="{ width: 100 - share(r) + '%' }"><template v-if="share(r) <= 80">+ {{ gemPt(best(r)!.partner) }}: +{{ num(gain(r)) }} ({{ pp(best(r)!.pct) }})</template></div>
+        </div>
+        <div v-if="best(r)" class="leg">verde: {{ pp(best(r)!.pct) }} = quanto {{ gemPt(best(r)!.partner) }} soma em cima dos {{ num(r.dps) }} de {{ gemPt(r.name) }} com o suporte</div>
+        <div v-for="b in r.breaks" :key="b" class="erro">⚠ {{ b }}</div>
+        <div class="total">
+          <span class="t">Total do conjunto</span>
+          <span><b class="ganho">{{ num(total(r)) }}</b> de dano</span>
+          <span>💎 {{ best(r) ? 2 : 1 }} {{ best(r) ? 'habilidades' : 'habilidade' }} + 🔗 {{ r.supports.length }} {{ r.supports.length === 1 ? 'suporte' : 'suportes' }}</span>
+          <span v-if="best(r)?.partnerManaCost !== undefined">💧 mana extra: {{ num(best(r)!.partnerManaCost) }} por uso ({{ gemPt(best(r)!.partner) }})</span>
+          <span v-if="best(r)?.spiritFree !== undefined" :class="{ erro: best(r)!.spiritFree! < 0 }">{{ best(r)!.spiritFree! < 0 ? '⚠ espírito: faltam ' + num(-best(r)!.spiritFree!) + ' com as duas' : 'espírito livre com as duas: ' + num(best(r)!.spiritFree) }}</span>
+          <span v-if="r.currentDps !== undefined" :class="(r.dps ?? 0) >= r.currentDps ? 'ganho' : 'perda'">hoje {{ num(r.currentDps) }} → {{ num(r.dps) }} ({{ vs(r.dps, r.currentDps) }})</span>
+        </div>
+        <div v-if="(r.pairs ?? []).length > 1" class="outras">
+          Outras que também ajudam:
+          <span v-for="p in (r.pairs ?? []).slice(1)" :key="p.partner">{{ gemPt(p.partner) }} <span class="ganho">{{ pp(p.pct) }}</span>; </span>
+        </div>
+      </div>
       <h3>🔒 Melhoria futura</h3>
       <p class="muted">Habilidades que entrariam nesta lista mas que o seu personagem ainda não pode usar (dano por segundo calculado como se pudesse).</p>
       <p v-if="!result.future.length" class="muted">Nenhuma: no seu nível e atributos, as habilidades que mais dão dano já estão liberadas.</p>
@@ -163,6 +177,25 @@ async function cancel(): Promise<void> {
 .pair b { color: #e8cd8e; }
 .rank .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ganho { color: #5fd3b5; }
+.explica { border: 1px solid #5a4a30; border-left: 4px solid #c9a45c; background: #1f1b15; border-radius: 6px; padding: 8px 14px; margin: 10px 0 14px; }
+.explica .tit { color: #c9a45c; text-transform: uppercase; letter-spacing: .08em; font-size: .8em; }
+.explica b { color: #e8cd8e; }
+.explica ul { margin: 4px 0 0; padding-left: 18px; }
+.card { border: 1px solid #3a3027; border-radius: 8px; padding: 10px 14px; margin: 10px 0; background: #1c1a1d; }
+.topo { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+.pos { color: #c9a45c; font-size: 1.3em; font-weight: 700; }
+.nome { font-size: 1.3em; font-weight: 700; }
+.tag { border: 1px solid #6b5a3e; color: #e8cd8e; font-size: .75em; padding: 1px 6px; border-radius: 4px; text-transform: uppercase; letter-spacing: .06em; }
+.linha { margin-top: 6px; }
+.chip { display: inline-block; border: 1px solid #4a3b2a; background: #241f1a; border-radius: 999px; padding: 1px 10px; margin: 0 2px; }
+.sbar { display: flex; height: 24px; border-radius: 5px; overflow: hidden; margin: 8px 0 3px; font-size: .85em; font-weight: 600; background: #2c241c; }
+.sbar > div { display: flex; align-items: center; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sbar .b1 { background: #6b5a3e; color: #f1e6cf; }
+.sbar .b2 { background: #5fd3b5; color: #10201b; }
+.leg { font-size: .85em; color: #9a9184; }
+.total { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; border-top: 1px dashed #4a3b2a; margin-top: 8px; padding-top: 8px; }
+.total .t { color: #9a9184; font-size: .75em; text-transform: uppercase; letter-spacing: .08em; }
+.outras { margin-top: 6px; font-size: .9em; color: #9a9184; }
 .perda { color: #f2884b; }
 .aviso { color: #e8cd8e; }
 </style>
