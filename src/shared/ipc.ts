@@ -60,6 +60,9 @@ export interface AppSettings {
   refreshKey: HotKey | null
   /** fase 4a: "Acabei de equipar" (o último item avaliado vira o equipado no app) */
   equipKey: HotKey | null
+  /** fase 4b: objetivo da nota do item e peso do dano (0-100, só no personalizado) */
+  notaObjetivo: import('./nota').Objetivo
+  notaPesoDano: number
   /** arquivo .xml da build salvo pelo Path of Building; '' = nenhum */
   pobBuildFile: string
   /** skills que a pessoa acompanha nas análises (pelo nome): cada uma ganha a sua linha de DPS em cada item */

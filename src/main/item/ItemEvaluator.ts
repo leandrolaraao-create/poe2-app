@@ -8,6 +8,7 @@ import type { CompareResult } from '@shared/engine'
 import { ModDictionary, type TradeStatsFile } from './modDictionary'
 import { crossCheck, parseCtrlC, toPobRaw, type BaseResolver, type ParsedItem, type ParsedLine, type PropMismatch } from './ctrlc'
 import { loadBaseResolver } from './baseNames'
+import { pesosDe, type Pesos } from '@shared/nota'
 
 export interface EvaluationOutcome {
   ok: boolean
@@ -49,9 +50,12 @@ export async function resolveBaseByProps(engine: Pick<EngineProcess, 'request'>,
 }
 
 /** Ctrl+C -> PoB -> avaliação. Um pedido de cada vez (a tecla já garante isso). */
+
 export class ItemEvaluator {
   /** skills acompanhadas (grupo e ativa no PoB), além da principal */
   track: { group: number; active: number }[] = []
+  /** fase 4b: pesos da nota (objetivo escolhido nas Configurações) */
+  pesos: Pesos = pesosDe('equilibrio', 50)
 
   readonly dict: ModDictionary
   private bases?: BaseResolver
@@ -91,7 +95,7 @@ export class ItemEvaluator {
         return { ok: false, error: 'este item não vai em nenhum slot de equipamento da build', skippedLines: skipped, pobUnsupported: result.item.unsupportedLines, mismatches: [], warnings: parsed.warnings, itemName: parsed.name }
       }
       const props = Array.isArray(result.item.props) ? {} : result.item.props
-      const evaluation = evaluate(result)
+      const evaluation = evaluate(result, this.pesos)
       try {
         const others = await this.otherEffects(parsed, result)
         for (const s of evaluation.slots) s.others = others.get(s.slot) ?? []

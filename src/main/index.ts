@@ -12,6 +12,7 @@ import { electronMemory, processMemoryMB, processPrivateMB } from './engine/diag
 import type { GameWindowState } from './overlay/attach'
 import { SLOT_PT, sealContent } from '@shared/sealFormat'
 import { bestSlot } from '@shared/ranking'
+import { pesosDe } from '@shared/nota'
 import type { SlotEvaluation } from '@shared/evaluate'
 import { nodeGainRows, withConditions } from '@shared/nodeGains'
 import { conditionView } from '@shared/conditions'
@@ -140,6 +141,7 @@ async function startEngine(): Promise<void> {
   engine = new EngineProcess(enginePaths)
   builds = new BuildService(engine)
   evaluator = new ItemEvaluator(engine, dataDir())
+  evaluator.pesos = pesosDe(settings.get().notaObjetivo, settings.get().notaPesoDano)
   try {
     const t0 = Date.now()
     const ready = await engine.start()
@@ -611,6 +613,11 @@ if (firstInstance) app.whenReady().then(() => {
     // posição da janela e arquivo do PoB só mudam pelos próprios caminhos (a tela pode ter uma cópia velha)
     const cur = settings.get()
     const saved = settings.set({ ...s, panelRect: cur.panelRect, pobBuildFile: cur.pobBuildFile, trackedSkills: cur.trackedSkills })
+    // fase 4b: pesos da nota mudaram -> os itens da sessão ganham a nota nova
+    if (evaluator && (saved.notaObjetivo !== cur.notaObjetivo || saved.notaPesoDano !== cur.notaPesoDano)) {
+      evaluator.pesos = pesosDe(saved.notaObjetivo, saved.notaPesoDano)
+      void recalcRanked()
+    }
     applyMarkerMode()
     syncShortcuts?.()
     keyGate?.setCombos(combosFor(saved.copyKeys))

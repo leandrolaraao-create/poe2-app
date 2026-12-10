@@ -4,6 +4,7 @@
 
 import { formatExtra, useNote, type SkillDps, type SlotEvaluation } from './evaluate'
 import { criterionValue, DEFAULT_RANK_ORDER, type CriterionId, slotOrder } from './rankCriteria'
+import { notaConta, notaCurta } from './nota'
 
 export interface RankInput {
   /** identifica o item (texto copiado); avaliar de novo o mesmo item substitui a entrada antiga */
@@ -40,6 +41,9 @@ export interface RankedItem {
   others: string[]
   /** o que falta para usar, curto ("Nv 34 (faltam 3) · +31 Int") */
   useNote?: string
+  /** fase 4b: "nota +12%" e a conta */
+  nota?: string
+  notaConta?: string
 }
 
 export interface SlotGroup {
@@ -112,7 +116,7 @@ export function rankBySlot(items: RankInput[], order: CriterionId[] = DEFAULT_RA
           return {
             rank, key: item.key, name: item.name, at: item.at, verdict: ev.verdict, breaks: ev.breaks.length, seal: ev.seal,
             dpsBefore: ev.dps.before, dpsAfter: ev.dps.after, unchanged: ev.seal.length === 1 && ev.seal[0] === UNCHANGED,
-            sub, useNote: useNote(ev.usability) || undefined, extras: (ev.extras ?? []).map(formatExtra), changes: ev.changes ?? ev.seal, skills: ev.skills ?? [], others: ev.others ?? []
+            sub, useNote: useNote(ev.usability) || undefined, nota: ev.nota ? notaCurta(ev.nota) : undefined, notaConta: ev.nota ? notaConta(ev.nota) : undefined, extras: (ev.extras ?? []).map(formatExtra), changes: ev.changes ?? ev.seal, skills: ev.skills ?? [], others: ev.others ?? []
           }
         })
     }))

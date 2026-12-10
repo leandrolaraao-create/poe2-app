@@ -1,4 +1,5 @@
 import { useNote, type ItemEvaluation, type Verdict } from './evaluate'
+import { notaCurta } from './nota'
 
 export const SLOT_PT: Record<string, string> = {
   'Weapon 1': 'Arma 1', 'Weapon 2': 'Arma 2', Helmet: 'Elmo', 'Body Armour': 'Peitoral', Gloves: 'Luvas', Boots: 'Botas',
@@ -15,7 +16,8 @@ export interface SealContent {
 /** Uma linha por slot comparado (anéis e armas de uma mão têm dois). */
 export function sealContent(ev: ItemEvaluation, skippedLines: number): SealContent {
   const multi = ev.slots.length > 1
-  const lines = ev.slots.map((s) => (multi ? `${SLOT_PT[s.slot] ?? s.slot}: ` : '') + s.seal.join(' · '))
+  // fase 4b: a nota vai no título (um slot) ou na frente da linha de cada slot
+  const lines = ev.slots.map((s) => (multi ? `${SLOT_PT[s.slot] ?? s.slot}${s.nota ? ` (${notaCurta(s.nota)})` : ''}: ` : '') + s.seal.join(' · '))
   const first = ev.slots[0]
   const u = first?.usability
   if (u?.canUse === false) lines.push('Ainda não pode usar: ' + useNote(u))
@@ -24,5 +26,5 @@ export function sealContent(ev: ItemEvaluation, skippedLines: number): SealConte
   const vs = ev.slots.map((s) => s.verdict)
   let verdict: Verdict = vs[0] ?? 'sem-dado'
   if (multi) verdict = vs.every((v) => v === vs[0]) ? vs[0]! : 'misto'
-  return { verdict, title: multi ? undefined : `vs ${SLOT_PT[first!.slot] ?? first!.slot}`, lines }
+  return { verdict, title: multi ? undefined : `vs ${SLOT_PT[first!.slot] ?? first!.slot}${first!.nota ? ` · ${notaCurta(first!.nota)}` : ''}`, lines }
 }

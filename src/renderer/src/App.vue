@@ -16,6 +16,7 @@ import SlotCriteria from './SlotCriteria.vue'
 import Conditions from './Conditions.vue'
 import DanoDefesa from './DanoDefesa.vue'
 import { alvoNome, ALVO_LABEL } from '@shared/danoDefesa'
+import { OBJETIVOS } from '@shared/nota'
 import { ENEMY_TYPES, type EnemyType } from '@shared/engine'
 import ExplainDialog, { type ExplainRequest } from './ExplainDialog.vue'
 import type { ExplainStat } from '@shared/engine'
@@ -319,6 +320,18 @@ onMounted(async () => {
     <section v-if="settings">
       <h2>Critérios do ranking da janela de análise</h2>
       <p class="muted">Quem quebra algo da build fica sempre abaixo. Depois, cada slot usa primeiro os critérios próprios dele (se tiver) e em seguida os gerais, na ordem. O app só passa ao próximo critério quando empata no anterior.</p>
+      <h3>Nota do item</h3>
+      <p class="muted">
+        Nota = peso do dano × variação % do dano por segundo + peso da defesa × variação % dos golpes do alvo aguentados (os dois números são do PoB,
+        contra o alvo escolhido). Resistência abaixo do limite e arma já entram nesses números, sem peso a mais. Aparece no selo, na janela de análise
+        e no card de cada item, com a conta. Para o ranking usar a nota, deixe "Nota do item" no topo dos critérios.
+      </p>
+      <label>Objetivo:
+        <select v-model="settings.notaObjetivo">
+          <option v-for="o in OBJETIVOS" :key="o.id" :value="o.id">{{ o.label }}</option>
+        </select></label>
+      <label v-if="settings.notaObjetivo === 'personalizado'" class="peso">Peso do dano: <input v-model.number="settings.notaPesoDano" type="range" min="0" max="100" step="5" />
+        <strong>{{ settings.notaPesoDano }}% dano · {{ 100 - settings.notaPesoDano }}% defesa</strong></label>
       <h3>1. Critérios gerais</h3>
       <RankOrder v-model="settings.rankOrder" />
       <h3>2. Critérios por slot</h3>

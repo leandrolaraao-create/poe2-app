@@ -5,6 +5,8 @@ import type { SlotEvaluation } from './evaluate'
 import type { StatKey } from './engine'
 
 export type CriterionId =
+  // fase 4b
+  | 'nota'
   | 'dps' | 'ehp' | 'movimento' | 'vida' | 'es' | 'resist' | 'regen' | 'golpe'
   | 'armadura' | 'evasao' | 'bloqueio' | 'atordoamento' | 'mana' | 'spirit'
   // 09/12 (pedido do Leandro: todos os critérios possíveis)
@@ -36,6 +38,7 @@ export interface Criterion {
 }
 
 export const CRITERIA: Criterion[] = [
+  { id: 'nota', label: 'Nota do item', help: 'peso do dano × variação % do dano por segundo + peso da defesa × variação % dos golpes do alvo aguentados (objetivo nas Configurações)', group: 'Ataque' },
   { id: 'dps', label: 'Dano por segundo da habilidade principal', help: 'CombinedDPS da habilidade principal no PoB', group: 'Ataque' },
   { id: 'dano-total', label: 'Dano por segundo de acerto', help: 'TotalDPS do PoB (acertos da habilidade principal)', group: 'Ataque', stat: 'TotalDPS' },
   { id: 'dano-tempo', label: 'Dano ao longo do tempo', help: 'TotalDot do PoB (dano contínuo da habilidade principal)', group: 'Ataque', stat: 'TotalDot' },
@@ -95,7 +98,8 @@ export const CRITERIA: Criterion[] = [
 export const CRITERION_GROUPS: CriterionGroup[] = ['Ataque', 'Defesa', 'Resistências', 'Maior golpe aguentado', 'Recuperação', 'Recursos', 'Atributos', 'Movimento']
 
 /** padrão aprovado pelo Leandro em 09/12: (quebra) > DPS > EHP */
-export const DEFAULT_RANK_ORDER: CriterionId[] = ['dps', 'ehp']
+// fase 4b: a nota passa a ser o 1º critério padrão (o plano troca o critério provisório pela nota); quem já salvou a ordem fica com a dele
+export const DEFAULT_RANK_ORDER: CriterionId[] = ['nota', 'dps', 'ehp']
 
 
 export const isCriterion = (v: unknown): v is CriterionId => CRITERIA.some((c) => c.id === v)
@@ -131,6 +135,7 @@ const RES_EL: Partial<Record<CriterionId, string>> = { 'res-fogo': 'Fire', 'res-
 /** variação do critério nesta troca, já com o sinal de "maior é melhor"; undefined = sem dado */
 export function criterionValue(e: SlotEvaluation, id: CriterionId): number | undefined {
   if (id === 'dps') return e.dps.diff
+  if (id === 'nota') return e.nota?.valor
   if (id === 'resist') {
     const ds = e.resists.map((r) => r.diff).filter((d): d is number => typeof d === 'number')
     return ds.length ? ds.reduce((a, b) => a + b, 0) : undefined

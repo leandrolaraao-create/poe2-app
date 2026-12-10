@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { notaConta, notaCurta } from '@shared/nota'
 import { gameNum } from '@shared/numFormat'
 import { gemPt } from '@shared/gemNames'
 import type { EvaluationRecord } from '@shared/ipc'
@@ -45,6 +46,7 @@ const PROP_PT: Record<string, string> = {
     <template v-if="record.evaluation">
       <div v-for="s in record.evaluation.slots" :key="s.slot" class="slot" :class="s.verdict">
         <h4>contra {{ SLOT_PT[s.slot] ?? s.slot }}<span v-if="s.current?.name" class="muted"> ({{ s.current.name }})</span></h4>
+        <div v-if="s.nota" class="nota"><strong>{{ notaCurta(s.nota) }}</strong> <span class="muted">{{ notaConta(s.nota) }}</span></div>
         <p v-for="b in s.breaks" :key="b.kind" class="erro">{{ describeBreak(b) }}</p>
         <table>
           <tr><th>Dano por segundo ({{ gemPt(record.evaluation.mainSkill) ?? 'habilidade principal' }})</th><td :class="{ why: record.pobRaw }" @click="why('CombinedDPS', s.slot)">{{ fmt(s.dps) }}</td></tr>
@@ -102,4 +104,6 @@ const PROP_PT: Record<string, string> = {
 .aviso { color: #e0b84c; }
 .small { font-size: 0.8rem; margin: 0.2rem 0; }
 .slot th { text-align: left; font-weight: 400; color: #9a9aa5; padding-right: 1rem; }
+.nota { margin: 2px 0 6px; font-size: 13px; }
+.nota strong { color: var(--ouro-claro); }
 </style>
