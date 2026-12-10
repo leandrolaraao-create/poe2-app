@@ -5,8 +5,10 @@ import { faixas, juntarSlots, semEfeito, sortRows, type ModRankProgress, type Mo
 import { notaDe, pctTxt, type Pesos } from '@shared/nota'
 import { SLOT_PT } from '@shared/sealFormat'
 import { slotIcon } from './icons'
+import type { SkillRef } from '@shared/ascRank'
+import { gemPt } from '@shared/gemNames'
 
-const props = defineProps<{ objetivo: string; pesos: Pesos; alvo: string; level?: number }>()
+const props = defineProps<{ objetivo: string; pesos: Pesos; alvo: string; level?: number; skills?: SkillRef[] }>()
 
 /** 0 = pelo nível do personagem */
 const level = ref(0)
@@ -18,6 +20,10 @@ const prog = ref<ModRankProgress>()
 /** 'todos' = melhores de todos os slots */
 const view = ref('todos')
 const showNone = ref(false)
+/** fase 10: skills X e Y da última conta; by = de qual delas vem o dano da nota */
+const usadas = ref<SkillRef[]>([])
+const by = ref(0)
+const skillPt = (s?: SkillRef) => (s ? gemPt(s.name) ?? s.name : '')
 window.app.onModsProgress((p) => { prog.value = p })
 
 const pct = computed(() => (prog.value && prog.value.total ? Math.min(100, (prog.value.done / prog.value.total) * 100) : 0))
@@ -28,7 +34,8 @@ const cls = (v?: number) => (v === undefined ? 'muted' : v > 0.05 ? 'ganho' : v 
 const TOP = 25
 
 /** a nota segue o objetivo de agora (aba Critérios), sem calcular de novo: dano e golpes já vieram do PoB */
-const renota = (r: ModRow): ModRow => ({ ...r, nota: notaDe({ key: 'CombinedDPS', pct: r.dps }, { key: 'TotalNumberOfHits', pct: r.golpes }, props.pesos) })
+const danoDe = (r: ModRow) => (r.dpsSkills?.length ? r.dpsSkills[by.value] : r.dps)
+const renota = (r: ModRow): ModRow => { const d = danoDe(r); return { ...r, dps: d, nota: notaDe({ key: 'CombinedDPS', pct: d }, { key: 'TotalNumberOfHits', pct: r.golpes }, props.pesos) } }
 const bySlot = computed(() => new Map((result.value?.slots ?? []).map((s) => [s.slot, sortRows(s.rows.map(renota))])))
 const allRows = computed(() => [...bySlot.value.values()].flat())
 const rows = computed<(ModRow & { onde?: string[] })[]>(() => {
@@ -47,10 +54,19 @@ async function run(): Promise<void> {
   cancelling.value = false
   error.value = ''
   prog.value = undefined
-  const r = await window.app.rankMods(level.value || undefined)
-  busy.value = false
-  if (r.ok) result.value = r.value
-  else error.value = r.error
+  // cópia simples: objeto reativo do Vue não passa para o app (contextBridge)
+  const plain = (props.skills ?? []).map((s) => ({ group: s.group, active: s.active, name: s.name }))
+  usadas.value = plain
+  by.value = 0
+  try {
+    const r = await window.app.rankMods(level.value || undefined, plain.length ? plain : undefined)
+    if (r.ok) result.value = r.value
+    else error.value = r.error
+  } catch (e) {
+    error.value = (e as Error).message
+  } finally {
+    busy.value = false
+  }
 }
 async function cancel(): Promise<void> {
   cancelling.value = true
@@ -98,6 +114,11 @@ async function cancel(): Promise<void> {
         Mods até o nível {{ result.level }} · {{ allRows.length }} mods testados em {{ result.slots.length }} partes do equipamento ·
         {{ result.seconds.toFixed(0) }} s · pesos da nota: dano {{ Math.round(props.pesos.dano * 100) }}%, defesa {{ Math.round(props.pesos.defesa * 100) }}%
       </p>
+      <nav v-if="usadas.length" class="slots">
+        <span class="muted">Dano da nota:</span>
+        <button v-for="(s, i) in usadas" :key="s.group + '.' + s.active" class="chip" :class="{ on: by === i }" @click="by = i">{{ i === 0 ? 'X' : 'Y' }}: {{ skillPt(s) }}</button>
+        <span class="muted">(escolha na aba Otimizador)</span>
+      </nav>
       <nav class="slots">
         <button class="chip" :class="{ on: view === 'todos' }" @click="view = 'todos'">★ Melhores de todos</button>
         <button v-for="s in result.slots" :key="s.slot" class="chip" :class="{ on: view === s.slot }" @click="view = s.slot">
@@ -108,7 +129,7 @@ async function cancel(): Promise<void> {
       <p v-else-if="slotInfo" class="muted">Base: <b>{{ slotInfo.baseName ?? 'sem dado' }}</b>{{ slotInfo.item && slotInfo.item !== slotInfo.baseName ? ` (${slotInfo.item})` : '' }}</p>
 
       <table class="rank">
-        <thead><tr><th></th><th>Mod (tier mais alto no nível)</th><th class="n">Nota</th><th></th><th class="n">Dano/s</th><th class="n">Golpes</th><th>Também muda</th></tr></thead>
+        <thead><tr><th></th><th>Mod (tier mais alto no nível)</th><th class="n">Nota</th><th></th><th class="n">Dano/s{{ usadas.length ? (by === 0 ? ' X' : ' Y') : '' }}</th><th class="n">Golpes</th><th>Também muda</th></tr></thead>
         <tbody>
           <tr v-for="(r, i) in rows" :key="r.slot + r.id">
             <td class="pos">{{ i + 1 }}º</td>
@@ -132,7 +153,8 @@ async function cancel(): Promise<void> {
       </table>
       <p v-if="!rows.length" class="muted">Nenhum mod desta parte muda os números do PoB.</p>
       <div v-if="none.length" class="none">
-        <a href="#" @click.prevent="showNone = !showNone">{{ showNone ? '▾' : '▸' }} Sem efeito no cálculo do PoB ({{ none.length }})</a>
+        <a href="#" @click.prevent="showNone = !showNone">{{ showNone ? '▾' : '▸' }} Calculados, mas sem mudança em nenhum número do PoB ({{ none.length }})</a>
+        <p v-if="showNone" class="muted mini">O PoB calculou cada um e nada mudou na sua build: por exemplo, dano adicional a ataques numa build de magia, ou algo que o PoB não usa na conta. Não quer dizer inútil.</p>
         <ul v-if="showNone"><li v-for="r in none" :key="r.id">{{ (r.testPt ?? r.test).join(' · ') }} <span class="muted">· mod nível {{ r.level }}</span></li></ul>
       </div>
     </template>

@@ -12,6 +12,8 @@ import EvaluationCard from './EvaluationCard.vue'
 import SupportRanking from './SupportRanking.vue'
 import GemRanking from './GemRanking.vue'
 import ModRanking from './ModRanking.vue'
+import Otimizador from './Otimizador.vue'
+import { skillsPadrao, type SkillRef } from '@shared/ascRank'
 import RankOrder from './RankOrder.vue'
 import SlotCriteria from './SlotCriteria.vue'
 import Conditions from './Conditions.vue'
@@ -34,13 +36,24 @@ const settings = ref<AppSettings>()
 const savedMsg = ref('')
 const itemText = ref('')
 const diag = ref<Diagnostics>()
-type Tab = 'personagem' | 'danodefesa' | 'itens' | 'gemas' | 'atributos' | 'arvore' | 'condicoes' | 'criterios' | 'config' | 'diag'
+type Tab = 'personagem' | 'danodefesa' | 'itens' | 'gemas' | 'atributos' | 'otimizador' | 'arvore' | 'condicoes' | 'criterios' | 'config' | 'diag'
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'personagem', label: 'Personagem', icon: '👤' }, { id: 'danodefesa', label: 'Dano e defesa', icon: '⚔' }, { id: 'itens', label: 'Itens avaliados', icon: '🛡' },
-  { id: 'gemas', label: 'Gemas', icon: '💎' }, { id: 'atributos', label: 'Atributos', icon: '📊' }, { id: 'arvore', label: 'Árvore', icon: '✦' }, { id: 'condicoes', label: 'Condições', icon: '🔗' }, { id: 'criterios', label: 'Critérios', icon: '⚖' },
+  { id: 'gemas', label: 'Gemas', icon: '💎' }, { id: 'atributos', label: 'Atributos', icon: '📊' }, { id: 'otimizador', label: 'Otimizador', icon: '🧭' }, { id: 'arvore', label: 'Árvore', icon: '✦' }, { id: 'condicoes', label: 'Condições', icon: '🔗' }, { id: 'criterios', label: 'Critérios', icon: '⚖' },
   { id: 'config', label: 'Configurações', icon: '⚙' }, { id: 'diag', label: 'Diagnóstico', icon: '🩺' }
 ]
 const tab = ref<Tab>('personagem')
+/** fase 10: habilidades da build (uma por nome) e as escolhidas como X e Y */
+const skillOptions = computed<SkillRef[]>(() => {
+  const seen = new Set<string>()
+  return (skills.value?.groups ?? []).filter((g) => g.enabled !== false).flatMap((g) => g.actives.filter((a) => a.name).map((a) => ({ group: g.index, active: a.index, name: a.name! })))
+    .filter((s) => (seen.has(s.name) ? false : (seen.add(s.name), true)))
+})
+const otimSkills = ref<SkillRef[]>([])
+watch(skills, (sk) => {
+  const ok = otimSkills.value.length && otimSkills.value.every((s) => skillOptions.value.some((o) => o.group === s.group && o.active === s.active && o.name === s.name))
+  if (!ok && sk) otimSkills.value = skillsPadrao(sk.groups, sk.mainGroup, build.value?.summary.mainSkill?.name)
+})
 const pesosAgora = computed(() => pesosDe(settings.value?.notaObjetivo ?? 'equilibrio', settings.value?.notaPesoDano ?? 50))
 /** objetivo da nota, em texto (fase 9 mostra junto do ranking) */
 const objetivoTxt = computed(() => {
@@ -57,7 +70,7 @@ const condCounts = ref<[number, number, number]>()
 // build nova ou atualizada: confere as condições de novo (o resultado aparece no painel do personagem)
 watch(() => build.value?.summary, (s) => { condCounts.value = undefined; if (s) void condRef.value?.run() })
 /** abas que precisam do personagem importado */
-const needsBuild = (t: Tab) => t === 'gemas' || t === 'arvore' || t === 'atributos'
+const needsBuild = (t: Tab) => t === 'gemas' || t === 'arvore' || t === 'atributos' || t === 'otimizador'
 /** nomes das habilidades da build, sem repetir (a mesma gema em dois grupos é uma linha só) */
 const trackNames = computed(() => [...new Set((skills.value?.groups ?? []).flatMap((g) => g.actives.map((a) => a.name).filter((n): n is string => !!n)))])
 /** slots do personagem (do PoB); sem personagem, os de sempre */
@@ -282,7 +295,11 @@ onMounted(async () => {
       </div>
       <div v-show="tab === 'atributos'" class="pane">
         <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
-        <ModRanking v-if="build" :objetivo="objetivoTxt" :pesos="pesosAgora" :alvo="alvoNome(build.summary.alvo?.tipo)" :level="build.summary.level" />
+        <ModRanking v-if="build" :objetivo="objetivoTxt" :pesos="pesosAgora" :alvo="alvoNome(build.summary.alvo?.tipo)" :level="build.summary.level" :skills="otimSkills" />
+      </div>
+      <div v-show="tab === 'otimizador'" class="pane">
+        <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
+        <Otimizador v-if="build" v-model="otimSkills" :options="skillOptions" :objetivo="objetivoTxt" :pesos="pesosAgora" :alvo="alvoNome(build.summary.alvo?.tipo)" @tab="(t) => (tab = t as Tab)" />
       </div>
       <div v-show="tab === 'arvore'" class="pane">
         <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>

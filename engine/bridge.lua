@@ -1185,6 +1185,28 @@ function commands.conditions_apply(p)
 end
 
 -- =============================================================================================
+-- Dano por segundo de cada skill pedida (grupo, ativa), cada uma calculada como principal; false = sem dado.
+local function dpsPorSkill(tracks, override)
+	local out = {}
+	for i, t in ipairs(tracks) do
+		out[i] = withSkill(t, function()
+			local o = {}
+			for k, v in pairs(override or {}) do o[k] = v end
+			o.mainSocketGroup = t.group
+			return dpsOf(runCalc(o))
+		end) or false
+	end
+	return out
+end
+local function validTracks(p)
+	local tracks = {}
+	for _, t in ipairs(p.tracks or {}) do
+		local g = build.skillsTab.socketGroupList[t.group]
+		if g and g.enabled ~= false then tracks[#tracks + 1] = { group = t.group, active = t.active } end
+	end
+	return tracks
+end
+
 -- Fase 9: ranking de atributos pelo tier do mod. Os mods vêm dos dados do jogo que o PoB traz (Data/ModItem.lua):
 -- só prefixos e sufixos que nascem na base do item equipado em cada slot (peso de nascimento > 0 para as tags da base,
 -- a mesma regra do jogo: vale a 1ª tag da lista que a base tem). De cada grupo, o mod de maior nível que cabe no nível
@@ -1259,7 +1281,8 @@ function commands.mod_gains(p)
 	local item = build.itemsTab.items[slot.selItemId]
 	assert(item, "slot vazio: " .. tostring(p.slot))
 	local res = { slot = p.slot, mods = {} }
-	if p.base then res.before = pickStats(runCalc().player.output) end
+	local tracks = validTracks(p)
+	if p.base then res.before = pickStats(runCalc().player.output); res.beforeDps = dpsPorSkill(tracks) end
 	for _, m in ipairs(p.mods or {}) do
 		local ok, r = pcall(function()
 			local it = itemComLinhas(item, m.lines)
@@ -1268,10 +1291,89 @@ function commands.mod_gains(p)
 				for _, l in ipairs(m.lines) do if ml.line == l and ml.extra then naoEntendeu[#naoEntendeu + 1] = l end end
 			end
 			local after = pickStats(runCalc({ repSlotName = p.slot, repItem = it }).player.output)
-			return { id = m.id, after = after, unsupported = naoEntendeu }
+			return { id = m.id, after = after, dps = dpsPorSkill(tracks, { repSlotName = p.slot, repItem = it }), unsupported = naoEntendeu }
 		end)
 		res.mods[#res.mods + 1] = ok and r or { id = m.id, error = tostring(r) }
 	end
+	return res
+end
+
+-- Fase 10: nós da ascensão atual. Para cada nó ainda não pego: o ganho com o caminho dele (pontos = nós do caminho);
+-- para cada nó pego: o que se perde tirando ele e o que depende dele (pontos devolvidos). Tudo pelo PoB (addNodes /
+-- removeNodes, a mesma conta da dica da árvore do PoB). O dano sai para cada skill pedida (X, Y), cada uma como principal.
+function commands.ascend_gains(p)
+	requireBuild()
+	local spec = build.spec
+	local name = spec.curAscendClassName
+	local tracks = validTracks(p)
+	local base = runCalc()
+	local _, ascUsed = spec:CountAllocNodes()
+	-- 8 = o limite que o PoB usa no aviso "You have too many ascendancy points allocated" (Build.lua)
+	local res = { ascendancy = name, before = pickStats(base.player.output), beforeDps = dpsPorSkill(tracks), add = {}, remove = {}, swaps = {}, pointsUsed = ascUsed, pointsMax = 8 }
+	if not name or name == "None" or not spec.curAscendClass or not spec.curAscendClass.startNodeId then
+		res.ascendancy = nil
+		return res
+	end
+	local livres = math.max(0, 8 - (ascUsed or 0))
+	local adds, rems = {}, {}
+	for id, node in pairs(spec.nodes) do
+		if node.ascendancyName == name and node.type ~= "AscendClassStart" then
+			local info = { id = id, name = node.dn or node.name, type = node.type, stats = node.sd }
+			if node.alloc then
+				local rem, n, nTree = {}, 0, 0
+				for _, d in ipairs(node.depends or {}) do
+					if d.alloc and d.type ~= "AscendClassStart" then
+						rem[d] = true
+						-- ponto conta como no PoB (CountAllocNodes): nó grátis e opção de escolha múltipla não gastam ponto;
+						-- nó da árvore normal que só se liga por este (ex.: The Unseen Path) devolve ponto da árvore, não da ascensão
+						if d.isFreeAllocate == nil and not d.isMultipleChoiceOption then
+							if d.ascendancyName == name then n = n + 1 elseif not d.ascendancyName then nTree = nTree + 1 end
+						end
+					end
+				end
+				info.refund = n
+				info.refundTree = nTree
+				local dep = {}
+				for d in pairs(rem) do if d ~= node then dep[#dep + 1] = d.dn or d.name end end
+				table.sort(dep)
+				info.dependents = dep
+				info.after = pickStats(runCalc({ removeNodes = rem }).player.output)
+				info.dps = dpsPorSkill(tracks, { removeNodes = rem })
+				res.remove[#res.remove + 1] = info
+				rems[#rems + 1] = { info = info, set = rem }
+			elseif node.path and node.pathDist and node.pathDist >= 1 then
+				local add, path = {}, {}
+				for _, n in ipairs(node.path) do add[n] = true; if n ~= node then path[#path + 1] = n.dn or n.name end end
+				info.cost = node.pathDist
+				info.fits = node.pathDist <= livres
+				info.path = path
+				info.after = pickStats(runCalc({ addNodes = add }).player.output)
+				info.dps = dpsPorSkill(tracks, { addNodes = add })
+				res.add[#res.add + 1] = info
+				adds[#adds + 1] = { info = info, set = add, node = node }
+			end
+		end
+	end
+	-- Trocas: tirar um nó pego (com o que depende dele) e pegar outro, quando os pontos cabem e o caminho do novo
+	-- continua ligado a um nó que fica (senão o caminho mudaria e o custo seria outro: fica de fora).
+	for _, r in ipairs(rems) do
+		for _, a in ipairs(adds) do
+			if a.info.cost <= r.info.refund + livres then
+				local liga = false
+				local ponta = a.node.path[#a.node.path]
+				for _, viz in ipairs(ponta and ponta.linked or {}) do
+					if viz.alloc and not r.set[viz] and viz.ascendancyName == name then liga = true end
+				end
+				if liga then
+					local ov = { addNodes = a.set, removeNodes = r.set }
+					res.swaps[#res.swaps + 1] = { remove = r.info.id, add = a.info.id, after = pickStats(runCalc(ov).player.output), dps = dpsPorSkill(tracks, ov) }
+				end
+			end
+		end
+	end
+	table.sort(res.add, function(a, b) return a.id < b.id end)
+	table.sort(res.remove, function(a, b) return a.id < b.id end)
+	table.sort(res.swaps, function(a, b) return a.remove < b.remove or (a.remove == b.remove and a.add < b.add) end)
 	return res
 end
 

@@ -10,6 +10,8 @@ export interface ModRankOptions {
   /** teto do nível do mod; ausente = nível do personagem */
   level?: number
   pesos: Pesos
+  /** fase 10: skills X e Y (grupo e ativa do PoB); o dano de cada uma sai em dpsSkills */
+  tracks?: { group: number; active: number }[]
   /** mods por pedido ao motor (barra de progresso e cancelar entre eles) */
   chunk?: number
   onProgress?(p: ModRankProgress): void
@@ -36,10 +38,10 @@ export async function rankMods(req: Req, opt: ModRankOptions): Promise<ModRankRe
       const part = s.mods.slice(i, i + chunk)
       const per = done > 0 ? (Date.now() - tCalc) / done : undefined
       opt.onProgress?.({ phase: `testando os mods de ${s.slot}`, done, total, etaSec: per !== undefined ? Math.round((per * (total - done)) / 1000) : undefined })
-      const g = await req('mod_gains', { slot: s.slot, base: true, mods: part.map((m) => ({ id: m.id, lines: m.test })) })
+      const g = await req('mod_gains', { slot: s.slot, base: true, mods: part.map((m) => ({ id: m.id, lines: m.test })), ...(opt.tracks?.length ? { tracks: opt.tracks } : {}) })
       const before = g.before ?? {}
       if (!base) base = { dps: before.CombinedDPS, golpes: before.TotalNumberOfHits }
-      rows.push(...modRows(s.slot, part, { ...g, mods: arr(g.mods) }, before, opt.pesos))
+      rows.push(...modRows(s.slot, part, { ...g, mods: arr(g.mods) }, before, opt.pesos, arr(g.beforeDps)))
       done += part.length
     }
     out.push({ slot: s.slot, item: s.item, baseName: s.baseName, rows: sortRows(rows) })

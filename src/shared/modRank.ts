@@ -24,7 +24,9 @@ export interface ModCatalog { level: number; characterLevel?: number; slots: Mod
 export interface ModGainsResult {
   slot: string
   before?: Stats
-  mods: { id: string; after?: Stats; unsupported?: string[]; error?: string }[]
+  /** fase 10: dano por segundo de cada skill escolhida (X, Y); false = sem dado */
+  beforeDps?: (number | false)[]
+  mods: { id: string; after?: Stats; dps?: (number | false)[]; unsupported?: string[]; error?: string }[]
 }
 
 export interface ModRankProgress { phase: string; done: number; total: number; etaSec?: number }
@@ -35,7 +37,10 @@ export const MOD_EXTRAS: { key: keyof Stats & string; label: string; pts?: boole
   { key: 'Spirit', label: 'espírito' }, { key: 'Armour', label: 'armadura' }, { key: 'Evasion', label: 'evasão' },
   { key: 'FireResist', label: 'res. fogo', pts: true }, { key: 'ColdResist', label: 'res. frio', pts: true },
   { key: 'LightningResist', label: 'res. raio', pts: true }, { key: 'ChaosResist', label: 'res. caos', pts: true },
-  { key: 'EffectiveMovementSpeedMod', label: 'velocidade de movimento' }
+  { key: 'EffectiveMovementSpeedMod', label: 'velocidade de movimento' },
+  // resistência já no limite: o PoB guarda o que passa dele (serve para penalidade e maldição, não muda os golpes)
+  { key: 'FireResistOverCap', label: 'res. fogo acima do limite', pts: true }, { key: 'ColdResistOverCap', label: 'res. frio acima do limite', pts: true },
+  { key: 'LightningResistOverCap', label: 'res. raio acima do limite', pts: true }, { key: 'ChaosResistOverCap', label: 'res. caos acima do limite', pts: true }
 ]
 
 export interface ModRow {
@@ -48,6 +53,8 @@ export interface ModRow {
   test: string[]
   /** variação % do dano por segundo e dos golpes aguentados; ausente = sem dado */
   dps?: number
+  /** fase 10: variação % do dano de cada skill escolhida (X, Y) */
+  dpsSkills?: (number | undefined)[]
   golpes?: number
   nota: Nota
   /** a linha testada em português (trade oficial); sem par = texto em inglês com "(en)" */
@@ -86,7 +93,7 @@ function extraTxt(e: (typeof MOD_EXTRAS)[number], d: number): string {
 }
 
 /** linhas de um slot: ganho de cada mod (PoB) e a nota pelo objetivo */
-export function modRows(slot: string, mods: ModCatalogMod[], g: ModGainsResult, before: Stats, pesos: Pesos): ModRow[] {
+export function modRows(slot: string, mods: ModCatalogMod[], g: ModGainsResult, before: Stats, pesos: Pesos, beforeDps: (number | false)[] = []): ModRow[] {
   const byId = new Map(g.mods.map((m) => [m.id, m]))
   return mods.map((m) => {
     const r = byId.get(m.id)
@@ -96,16 +103,22 @@ export function modRows(slot: string, mods: ModCatalogMod[], g: ModGainsResult, 
     const semDado = !a || unsupported.length > 0
     const dps = semDado ? undefined : pctDe(before.CombinedDPS, a.CombinedDPS)
     const golpes = semDado ? undefined : pctDe(before.TotalNumberOfHits, a.TotalNumberOfHits)
+    const ds = Array.isArray(r?.dps) ? r.dps : []
+    const dpsSkills = beforeDps.length ? beforeDps.map((b, i) => (semDado || typeof b !== 'number' || typeof ds[i] !== 'number' ? undefined : pctDe(b, ds[i] as number))) : undefined
     const extras: string[] = []
     if (a && !semDado) {
       for (const e of MOD_EXTRAS) {
         const d = fin(a[e.key]) && fin(before[e.key]) ? a[e.key]! - before[e.key]! : 0
         if (Math.abs(d) > 1e-6) extras.push(extraTxt(e, d))
       }
+      // outros números do PoB que mudaram (ex.: regeneração de vida): contados, para não cair em "sem mudança"
+      const vistos = new Set<string>([...MOD_EXTRAS.map((e) => e.key), 'CombinedDPS', 'TotalNumberOfHits'])
+      const outros = Object.keys({ ...before, ...a }).filter((k) => !vistos.has(k) && (before as Record<string, number>)[k] !== (a as Record<string, number>)[k]).length
+      if (outros && dps === undefined || outros && Math.abs(dps ?? 0) < SEM_EFEITO && Math.abs(golpes ?? 0) < SEM_EFEITO && !extras.length) extras.push(`muda ${outros} outro(s) número(s) do PoB`)
     }
     return {
       slot, id: m.id, group: m.group, type: m.type, level: m.level, lines: m.lines, test: m.test,
-      dps, golpes, nota: notaDe({ key: 'CombinedDPS', pct: dps }, { key: 'TotalNumberOfHits', pct: golpes }, pesos),
+      dps, dpsSkills, golpes, nota: notaDe({ key: 'CombinedDPS', pct: dps }, { key: 'TotalNumberOfHits', pct: golpes }, pesos),
       extras, unsupported, error: r?.error
     }
   })

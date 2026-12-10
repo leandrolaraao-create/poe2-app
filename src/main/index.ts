@@ -654,9 +654,12 @@ if (firstInstance) app.whenReady().then(() => {
     }
   })
   ipcMain.handle('gems:cancel', () => { if (gemRun) gemRun.cancel = true })
+  /** skills X e Y vindas da tela: só grupo e ativa numéricos, no máximo 2 */
+  const tracksOf = (v: unknown): { group: number; active: number }[] =>
+    (Array.isArray(v) ? v : []).filter((t): t is { group: number; active: number } => !!t && typeof t.group === 'number' && typeof t.active === 'number').slice(0, 2).map((t) => ({ group: t.group, active: t.active }))
   // Fase 9: ranking de atributos pelo tier do mod, também num motor separado.
   let modRun: { cancel: boolean } | undefined
-  ipcMain.handle('mods:run', async (_e, lvl: unknown) => {
+  ipcMain.handle('mods:run', async (_e, lvl: unknown, trk: unknown) => {
     if (!builds || !buildLoaded || !builds.lastXml || !enginePaths) return { ok: false, error: 'importe a build primeiro' }
     if (modRun) return { ok: false, error: 'já está calculando' }
     const level = typeof lvl === 'number' && lvl >= 1 && lvl <= 100 ? Math.floor(lvl) : undefined
@@ -672,7 +675,7 @@ if (firstInstance) app.whenReady().then(() => {
       if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
       if (st.conditionsAuto) await worker.request('conditions_apply', { data: COND_TEXT })
       const t0 = Date.now()
-      const r = await rankMods((c, p) => worker.request(c, p), { level, pesos: pesosDe(st.notaObjetivo, st.notaPesoDano), onProgress: send, cancelled: () => run.cancel })
+      const r = await rankMods((c, p) => worker.request(c, p), { level, tracks: tracksOf(trk), pesos: pesosDe(st.notaObjetivo, st.notaPesoDano), onProgress: send, cancelled: () => run.cancel })
       const toPt = (l: string) => evaluator?.dict.toPt(l) ?? `${l} (en)`
       for (const s of r.slots) for (const row of s.rows) row.testPt = row.test.map(toPt)
       log(`ranking de atributos (nível ${r.level}) em ${Date.now() - t0} ms${r.cancelled ? ' (cancelado)' : ''}`)
@@ -685,6 +688,34 @@ if (firstInstance) app.whenReady().then(() => {
     }
   })
   ipcMain.handle('mods:cancel', () => { if (modRun) modRun.cancel = true })
+  // Fase 10: nós da ascensão atual para as skills X e Y, num motor separado (o Ctrl+C não espera).
+  let ascBusy = false
+  ipcMain.handle('asc:run', async (_e, trk: unknown) => {
+    if (!builds || !buildLoaded || !builds.lastXml || !enginePaths) return { ok: false, error: 'importe a build primeiro' }
+    if (ascBusy) return { ok: false, error: 'já está calculando' }
+    ascBusy = true
+    const worker = new EngineProcess(enginePaths)
+    try {
+      await worker.start()
+      await worker.request('load_xml', { xml: builds.lastXml })
+      const st = settings.get()
+      if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
+      if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
+      if (st.conditionsAuto) await worker.request('conditions_apply', { data: COND_TEXT })
+      const t0 = Date.now()
+      const r = await worker.request('ascend_gains', { tracks: tracksOf(trk) })
+      // efeitos dos nós em português (trade oficial); sem par = texto em inglês com "(en)"
+      const toPt = (l: string) => evaluator?.dict.toPt(l) ?? `${l} (en)`
+      for (const n of [...(Array.isArray(r.add) ? r.add : []), ...(Array.isArray(r.remove) ? r.remove : [])]) n.stats = (Array.isArray(n.stats) ? n.stats : []).map(toPt)
+      log(`ascensão (${r.ascendancy ?? 'sem ascensão'}) em ${Date.now() - t0} ms`)
+      return { ok: true, value: r }
+    } catch (err) {
+      return { ok: false, error: (err as Error).message }
+    } finally {
+      ascBusy = false
+      worker.stop()
+    }
+  })
   ipcMain.handle('build:skills', async () => {
     if (!builds || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     try { return { ok: true, value: await builds.skills() } } catch (err) { return { ok: false, error: (err as Error).message } }

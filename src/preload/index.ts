@@ -14,7 +14,8 @@ const api: AppApi = {
   onGemsProgress: (cb) => {
     ipcRenderer.on('gems:progress', (_e, p) => cb(p))
   },
-  rankMods: (level) => ipcRenderer.invoke('mods:run', level),
+  rankMods: (level, tracks) => ipcRenderer.invoke('mods:run', level, tracks ? JSON.parse(JSON.stringify(tracks)) : undefined),
+  ascendGains: (tracks) => ipcRenderer.invoke('asc:run', JSON.parse(JSON.stringify(tracks))),
   cancelMods: () => ipcRenderer.invoke('mods:cancel'),
   onModsProgress: (cb) => {
     ipcRenderer.on('mods:progress', (_e, p) => cb(p))
