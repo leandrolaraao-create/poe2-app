@@ -54,4 +54,5 @@ jobs:
           echo "### ❌ Números mudaram com o PoB ${{ steps.pob.outputs.ref }}" >> "$GITHUB_STEP_SUMMARY"
           grep -E "app .* · referência|números mudaram|a ponte do app" golden.log | head -80 | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY" || true
       - if: success()
-        run: echo "### ✅ Passou: o PoB ${{ steps.pob.outputs.ref }} dá os mesmos números. Pode entrar em engine/pob-aprovado.json." >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "### ✅ Passou: o PoB ${{ steps.pob.outputs.ref }} dá os mesmos números. Pode entrar em engine/pob-aprovado.json." >> "$GITHUB_STEP_SUMMARY"
