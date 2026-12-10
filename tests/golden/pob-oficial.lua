@@ -1,6 +1,6 @@
 -- Números de referência calculados pelo PoB sozinho, pelo mesmo caminho da tela do PoB
 -- (loadBuildFromXML + build.calcsTab.mainOutput), sem a ponte do app no meio.
--- Uso (cwd = pasta src/ do PoB): luajit pob-oficial.lua <arquivo.xml> [None|Boss|Pinnacle|Uber|""] [Physical|Fire|Cold|Lightning|Chaos|""] [slot linhas]
+-- Uso (cwd = pasta src/ do PoB): luajit pob-oficial.lua <arquivo.xml> [None|Boss|Pinnacle|Uber|""] [Physical|Fire|Cold|Lightning|Chaos|""] [slot linhas | no:+id | no:-id]
 -- Saída: uma linha JSON no stdout com { version, output = { campo = número } }.
 local out = io.stdout
 print = function(...) io.stderr:write(table.concat({ ... }, "\t"), "\n") end
@@ -52,6 +52,16 @@ end
 -- ItemsTab:AddItemTooltip) e do gerador de busca do trade: calcsTab:GetMiscCalculator() com repSlotName/repItem.
 -- Equipar de verdade cria um item novo e solta as skills que o item antigo concedia (o grupo é ligado ao id do item).
 local modOutput
+-- Fase 10: "no:+<id>" pega o nó (com o caminho) e "no:-<id>" tira o nó (com o que depende dele), como o clique na árvore
+local noOp, noId = (modSlot or ""):match("^no:([%+%-])(%d+)$")
+if noOp then
+	local spec = build.spec
+	local node = assert(spec.nodes[tonumber(noId)], "nó desconhecido")
+	if noOp == "+" then spec:AllocNode(node) else spec:DeallocNode(node) end
+	build.buildFlag = true
+	runCallback("OnFrame")
+	modSlot = nil
+end
 if modSlot then
 	local slot = assert(build.itemsTab.slots[modSlot], "slot desconhecido")
 	local item = assert(build.itemsTab.items[slot.selItemId], "slot vazio")

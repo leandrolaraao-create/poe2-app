@@ -24,7 +24,9 @@ export interface ModCatalog { level: number; characterLevel?: number; slots: Mod
 export interface ModGainsResult {
   slot: string
   before?: Stats
-  mods: { id: string; after?: Stats; unsupported?: string[]; error?: string }[]
+  /** fase 10: dano por segundo de cada skill escolhida (X, Y); false = sem dado */
+  beforeDps?: (number | false)[]
+  mods: { id: string; after?: Stats; dps?: (number | false)[]; unsupported?: string[]; error?: string }[]
 }
 
 export interface ModRankProgress { phase: string; done: number; total: number; etaSec?: number }
@@ -48,6 +50,8 @@ export interface ModRow {
   test: string[]
   /** variação % do dano por segundo e dos golpes aguentados; ausente = sem dado */
   dps?: number
+  /** fase 10: variação % do dano de cada skill escolhida (X, Y) */
+  dpsSkills?: (number | undefined)[]
   golpes?: number
   nota: Nota
   /** a linha testada em português (trade oficial); sem par = texto em inglês com "(en)" */
@@ -86,7 +90,7 @@ function extraTxt(e: (typeof MOD_EXTRAS)[number], d: number): string {
 }
 
 /** linhas de um slot: ganho de cada mod (PoB) e a nota pelo objetivo */
-export function modRows(slot: string, mods: ModCatalogMod[], g: ModGainsResult, before: Stats, pesos: Pesos): ModRow[] {
+export function modRows(slot: string, mods: ModCatalogMod[], g: ModGainsResult, before: Stats, pesos: Pesos, beforeDps: (number | false)[] = []): ModRow[] {
   const byId = new Map(g.mods.map((m) => [m.id, m]))
   return mods.map((m) => {
     const r = byId.get(m.id)
@@ -96,6 +100,8 @@ export function modRows(slot: string, mods: ModCatalogMod[], g: ModGainsResult, 
     const semDado = !a || unsupported.length > 0
     const dps = semDado ? undefined : pctDe(before.CombinedDPS, a.CombinedDPS)
     const golpes = semDado ? undefined : pctDe(before.TotalNumberOfHits, a.TotalNumberOfHits)
+    const ds = Array.isArray(r?.dps) ? r.dps : []
+    const dpsSkills = beforeDps.length ? beforeDps.map((b, i) => (semDado || typeof b !== 'number' || typeof ds[i] !== 'number' ? undefined : pctDe(b, ds[i] as number))) : undefined
     const extras: string[] = []
     if (a && !semDado) {
       for (const e of MOD_EXTRAS) {
@@ -105,7 +111,7 @@ export function modRows(slot: string, mods: ModCatalogMod[], g: ModGainsResult, 
     }
     return {
       slot, id: m.id, group: m.group, type: m.type, level: m.level, lines: m.lines, test: m.test,
-      dps, golpes, nota: notaDe({ key: 'CombinedDPS', pct: dps }, { key: 'TotalNumberOfHits', pct: golpes }, pesos),
+      dps, dpsSkills, golpes, nota: notaDe({ key: 'CombinedDPS', pct: dps }, { key: 'TotalNumberOfHits', pct: golpes }, pesos),
       extras, unsupported, error: r?.error
     }
   })
