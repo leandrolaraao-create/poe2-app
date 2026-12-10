@@ -21,6 +21,7 @@ import type { GemRankMode } from '@shared/gemRank'
 import { EngineProcess } from './engine/EngineProcess'
 import { resolveEnginePaths } from './engine/paths'
 import { EngineUpdater } from './engine/EngineUpdater'
+import pobAprovado from '../../engine/pob-aprovado.json'
 import { existsSync, readFileSync, unlinkSync } from 'node:fs'
 import { BuildService } from './build/BuildService'
 import { ItemEvaluator } from './item/ItemEvaluator'
@@ -123,8 +124,11 @@ async function startEngine(): Promise<void> {
       userDir: app.getPath('userData'),
       bundled: paths,
       selfTestXml: readFileSync(selfTest, 'utf8'),
-      userAgent: `poe2-app/${app.getVersion()}`
+      userAgent: `poe2-app/${app.getVersion()}`,
+      approved: pobAprovado.aprovadas.map((a) => a.versao)
     })
+    const ign = updater.ignoredVersion()
+    if (ign) log(`motor do PoB ${ign} baixado antes não está aprovado nos testes do app: usando o do instalador`)
   }
   enginePaths = updater ? updater.currentPaths() : paths
   engine = new EngineProcess(enginePaths)
@@ -141,6 +145,7 @@ async function startEngine(): Promise<void> {
         engineStatus.update =
           r.status === 'atualizado' ? `motor do PoB atualizado para ${r.to}; vale na próxima vez que o app abrir`
           : r.status === 'ja-na-ultima' ? 'motor do PoB na versão mais nova'
+          : r.status === 'nao-aprovada' ? `o PoB ${r.to} saiu, mas ainda não passou nos testes do app; o app segue no ${r.from} (testado)`
           : `não deu para procurar versão nova do PoB: ${r.error}`
       })
     }

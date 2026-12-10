@@ -64,4 +64,23 @@ describe.skipIf(!hasTestEngine() || !existsSync(resolve(root, 'vendor/pob/.git')
     expect(u.active()).toBeUndefined()
     expect(u.currentPaths()).toEqual(testEnginePaths())
   })
+
+  it('versão nova que não passou nos testes do app: não baixa e avisa', async () => {
+    const userDir = mkdtempSync(join(tmpdir(), 'poe2user-'))
+    let downloads = 0
+    const f = (async (url: string) => { if (!url.includes('releases')) downloads++; return new Response(JSON.stringify({ tag_name: 'v9.0.0', tarball_url: 'x' })) }) as unknown as typeof fetch
+    const u = new EngineUpdater({ userDir, bundled: testEnginePaths(), selfTestXml: xml, fetchFn: f, approved: ['0.24.0'] })
+    expect(await u.checkAndUpdate()).toMatchObject({ status: 'nao-aprovada', to: '9.0.0' })
+    expect(downloads).toBe(0)
+  })
+
+  it('versão baixada antes da trava e não aprovada: fica de lado, usa a do instalador', async () => {
+    const userDir = mkdtempSync(join(tmpdir(), 'poe2user-'))
+    const livre = new EngineUpdater({ userDir, bundled: testEnginePaths(), selfTestXml: xml, fetchFn: fakeFetch('v9.0.0', fakeTarball('9.0.0')) })
+    expect((await livre.checkAndUpdate()).status).toBe('atualizado')
+    const travado = new EngineUpdater({ userDir, bundled: testEnginePaths(), selfTestXml: xml, approved: ['0.24.0'] })
+    expect(travado.active()).toBeUndefined()
+    expect(travado.ignoredVersion()).toBe('9.0.0')
+    expect(travado.currentPaths()).toEqual(testEnginePaths())
+  }, 120000)
 })

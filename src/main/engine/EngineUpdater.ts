@@ -1,4 +1,5 @@
 // Atualização automática do motor (plano: "quando o PoB lança uma versão nova, o app baixa sozinho o motor").
+// Etapa de base (09/12): só versão aprovada nos números de referência (engine/pob-aprovado.json) é baixada ou usada.
 // Só os arquivos Lua do PoB são trocados (src/, runtime/lua/, manifest.xml). O luajit.exe e as DLLs continuam os do
 // instalador. Uma versão nova só vira a ativa depois de passar no autoteste; se falhar, fica a anterior.
 
@@ -20,7 +21,7 @@ export interface ActiveEngine {
 }
 
 export interface UpdateResult {
-  status: 'atualizado' | 'ja-na-ultima' | 'falhou'
+  status: 'atualizado' | 'ja-na-ultima' | 'falhou' | 'nao-aprovada'
   from?: string
   to?: string
   error?: string
@@ -52,6 +53,8 @@ export interface UpdaterDeps {
   selfTestXml: string
   fetchFn?: typeof fetch
   userAgent?: string
+  /** versões do PoB aprovadas nos números de referência; ausente = qualquer uma (só em teste) */
+  approved?: string[]
 }
 
 export class EngineUpdater {
@@ -69,10 +72,26 @@ export class EngineUpdater {
     if (!existsSync(f)) return undefined
     try {
       const a = JSON.parse(readFileSync(f, 'utf8')) as ActiveEngine
+      // versão baixada antes da trava, ainda não aprovada: fica de lado (usa a do instalador)
+      if (!this.isApproved(a.version)) return undefined
       return existsSync(join(a.dir, 'src', 'HeadlessWrapper.lua')) ? a : undefined
     } catch {
       return undefined
     }
+  }
+
+  isApproved(version: string): boolean {
+    return !this.deps.approved || this.deps.approved.some((v) => compareVersions(v, version) === 0)
+  }
+
+  /** Versão baixada antes, que o app deixou de lado por não estar aprovada. */
+  ignoredVersion(): string | undefined {
+    const f = join(this.root, 'active.json')
+    if (!existsSync(f)) return undefined
+    try {
+      const v = (JSON.parse(readFileSync(f, 'utf8')) as ActiveEngine).version
+      return this.isApproved(v) ? undefined : v
+    } catch { return undefined }
   }
 
   /** Caminhos do motor a usar agora: o atualizado (se houver) ou o do instalador. */
@@ -94,6 +113,7 @@ export class EngineUpdater {
       const rel = (await res.json()) as { tag_name?: string; tarball_url?: string }
       if (!rel.tag_name || !rel.tarball_url) return { status: 'falhou', from, error: 'resposta do GitHub sem versão' }
       if (from && compareVersions(rel.tag_name, from) <= 0) return { status: 'ja-na-ultima', from, to: rel.tag_name }
+      if (!this.isApproved(rel.tag_name)) return { status: 'nao-aprovada', from, to: rel.tag_name.replace(/^v/, '') }
       return await this.installFromTarball(rel.tarball_url, rel.tag_name, from)
     } catch (err) {
       return { status: 'falhou', from, error: (err as Error).message }
@@ -118,6 +138,7 @@ export class EngineUpdater {
       }
       const version = readManifestVersion(tmp)
       if (!version) throw new Error('o pacote baixado não tem manifest.xml')
+      if (!this.isApproved(version)) throw new Error(`a versão ${version} do PoB não está aprovada nos testes do app`)
       if (from && compareVersions(version, from) <= 0) throw new Error(`o pacote é a versão ${version}, não é mais nova que ${from}`)
       await this.selfTest({ ...this.deps.bundled, pobSrc: join(tmp, 'src') })
       const dir = join(this.root, `pob-${version}`)

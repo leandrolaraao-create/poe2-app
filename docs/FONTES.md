@@ -13,11 +13,11 @@ Depois de um patch do jogo, siga o **checklist** no fim do arquivo.
 |---|---|
 | O que é | O motor Lua do PoB-PoE2 (MIT). Traz os dados do jogo exportados pela equipe do PoB (gemas, árvore, bases, mods, Configuração) e faz todas as contas (dano, vida, defesas, mana, ranking). |
 | De onde | https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2 |
-| Versão no instalador | commit `97b8e1d` (02/12/2026), fixado em `scripts/setup-engine.sh` (`POB_COMMIT`) |
-| Versão no seu PC | O app baixa sozinho a última *release* do PoB (`src/main/engine/EngineUpdater.ts`). A versão nova só fica ativa se passar no autoteste. A versão em uso aparece no rodapé do painel do personagem ("PoB 0.24.0"). |
+| Versão no instalador | **0.24.0** (commit `473b801`), fixado em `scripts/setup-engine.sh` (`POB_COMMIT`). Até 09/12/2026 era o commit `97b8e1d` (0.23.1+); a troca não mudou nenhum número de referência. |
+| Versão no seu PC | Só versão **aprovada nos números de referência** (lista em `engine/pob-aprovado.json`). O app baixa a release nova do PoB só se ela estiver na lista e passar no autoteste. Versão baixada antes e não aprovada fica de lado (o app usa a do instalador e avisa no registro). A versão em uso aparece no rodapé do painel do personagem. |
 | Onde | `vendor/pob/` (fora do git, criado por `npm run engine:setup`) |
 | Quem usa | Tudo que é número: avaliação de itens, ranking da janela de análise, ranking de gemas e pares, ganho por nó da árvore, simulação de mana, critérios |
-| Atualizar | **No PC:** é automático quando o PoB lança uma release. **No instalador:** troque `POB_COMMIT` em `scripts/setup-engine.sh` pelo commit novo, rode `npm run engine:setup` e `npm test`, depois gere os nomes da árvore (item 4). |
+| Atualizar | Toda segunda a CI roda a **checagem do PoB novo** (`.github/workflows/pob-novo.yml`): os números de referência (item 10) com a release mais nova. Passou: a versão entra em `engine/pob-aprovado.json` e `POB_COMMIT`, com `npm run engine:setup`, `npm test` e os nomes da árvore (item 4), numa versão nova do app. Falhou: o resumo da execução lista cada número que mudou, para decidir antes de aprovar. |
 
 Componentes do motor, todos fixados por commit:
 
@@ -110,10 +110,21 @@ Se a árvore do PoB mudar de versão (pasta nova em `TreeData/`, como `0_6`), tr
 | O que é | Para cada estado do jogo (congelado, inflamado, cargas, cegueira, infusões...): que linhas de gemas, árvore e itens o aplicam e quais dependem dele. Diz se o PoB calcula a linha (e qual caixa da Configuração liga), ou se ignora. |
 | De onde | Tudo do PoB (item 1): stats das gemas, árvore, mods de item, caixas da Configuração e o ModParser. O que é aplicar ou consumir é lido por regra de frase e conferido à mão (revisão de 09/12/2026). Nomes pt dos estados vêm do trade oficial (item 2). |
 | Confirmação | Só entram linhas confirmadas: **pob** = ligar e desligar a condição muda o número no PoB (teste automático em builds de teste); **sem dado** = o PoB marca o stat como não suportado e a linha foi lida à mão. Linhas sem confirmação ficam fora. |
-| Versão | PoB `97b8e1d`, catálogo e testes de 09/12/2026 |
+| Versão | PoB `97b8e1d`, catálogo e testes de 09/12/2026 (testes de condições passam também no 0.24.0) |
 | Onde | `src/shared/data/condicoes.json` (gerado por `scripts/condicoes-app.py`). O catálogo completo, a revisão e os scripts de teste ficam na pasta do projeto `catalogo-interacoes/` (fora do git). |
 | Quem usa | `engine/bridge.lua`: comandos `conditions` (linha inativa na sua build, caixa ligada sem fonte, "sem dado") e `conditions_apply` (liga a caixa quando a build tem a fonte). |
 | Atualizar | Na pasta `catalogo-interacoes/`: `bash atualizar.sh <repo>`, rode de novo `verificar.lua` e `verificar-gemas.lua` (teste no PoB) e reveja as linhas novas em `revisao-manual.json`. Depois `python3 -I scripts/condicoes-app.py <catalogo-interacoes/dados> <commit do PoB>` e `npm test`. |
+
+## 10. Números de referência (etapa de base)
+
+| | |
+|---|---|
+| O que é | Os números que o próprio PoB calcula, sozinho e sem a ponte do app, para 5 builds fixas, mais o selo de 3 amostras de Ctrl+C. O teste confere duas coisas: que o app dá os mesmos números que o PoB e que nada mudou sem querer. |
+| De onde | PoB (item 1), pelo mesmo caminho da tela do PoB (`tests/golden/pob-oficial.lua`). Builds: as do item 6, mais a de nível 2 e a corpo a corpo do catálogo. |
+| Versão | Gravados com o PoB 0.24.0 em 09/12/2026 (a versão fica anotada em cada arquivo) |
+| Onde | `tests/golden/builds/*.xml` (builds), `tests/golden/*.json` (números), `tests/golden/itens.json` (selos), `tests/golden.test.ts` (teste) |
+| Quem usa | A CI em toda PR e em todo push na main (Linux e Windows), e a checagem semanal do PoB novo |
+| Atualizar | Só de propósito, depois de entender por que o número mudou (patch aprovado): `GOLDEN_UPDATE=1 npx vitest run tests/golden.test.ts` e commit dos arquivos. |
 
 ## O que o app NÃO usa (decidido)
 
@@ -121,10 +132,10 @@ POESESSID, poe.ninja, poe.re (AGPL), poe2db, Client.txt, leitura da tela e leitu
 
 ## Checklist depois de um patch do jogo
 
-1. Espere o PoB lançar a release do patch. O app no seu PC atualiza sozinho.
+1. Espere o PoB lançar a release do patch e a checagem semanal (ou rode na mão em Actions › Checagem do PoB novo). O app no seu PC só passa para ela depois de aprovada (item 10).
 2. Baixe de novo os 4 arquivos do trade (itens 2 e 3) e salve por cima dos antigos em `data/trade2/`.
 3. Troque `POB_COMMIT` em `scripts/setup-engine.sh` pelo commit da release e rode `npm run engine:setup`.
 4. Rode os dois scripts de nomes (item 4).
 4b. Regere o grafo de condições (item 9) e reveja as linhas novas.
-5. Rode `npm test`.
+5. Rode `npm test`. Se os números de referência mudarem, entenda o porquê e regrave (item 10). Adicione a versão em `engine/pob-aprovado.json`.
 6. Anote a data e a versão nas tabelas acima e gere uma versão nova do app.

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+	<Build level="90" mainSocketGroup="1" ascendClassName="None" className="Warrior" targetVersion="0_1" viewMode="IMPORT" characterLevelAutoMode="false">
+	</Build>
+	<Tree activeSpec="1">
+		<Spec treeVersion="0_5" classId="1" ascendClassId="0" nodes="">
+		</Spec>
+	</Tree>
+	<Skills activeSkillSet="1">
+		<SkillSet id="1">
+			<Skill mainActiveSkill="1" label="" enabled="true">
+				<Gem skillId="BoneshatterPlayer" level="20" quality="0" enabled="true" nameSpec="Boneshatter"/>
+			</Skill>
+		</SkillSet>
+	</Skills>
+	<Items activeItemSet="1">
+		<Item id="1">
+Rarity: RARE
+Teste Corpo a Corpo
+Plated Mace
+Item Level: 80
+Implicits: 0
+100% increased Physical Damage
+Adds 30 to 50 Physical Damage
+30% increased Damage with Hits against Ignited Enemies
+100% increased Melee Damage against Frozen Enemies
+		</Item>
+		<ItemSet id="1">
+			<Slot name="Weapon 1" itemId="1"/>
+		</ItemSet>
+	</Items>
+	<Config>
+		<Input boolean="true" name="conditionEnemyShocked"/>
+	</Config>
+</PathOfBuilding2>
