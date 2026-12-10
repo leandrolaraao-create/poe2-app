@@ -14,6 +14,9 @@ import GemRanking from './GemRanking.vue'
 import RankOrder from './RankOrder.vue'
 import SlotCriteria from './SlotCriteria.vue'
 import Conditions from './Conditions.vue'
+import ExplainDialog, { type ExplainRequest } from './ExplainDialog.vue'
+import type { ExplainStat } from '@shared/engine'
+import { provide } from 'vue'
 
 const status = ref<EngineStatus>({ state: 'parado' })
 const code = ref('')
@@ -33,6 +36,9 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'config', label: 'Configurações', icon: '⚙' }, { id: 'diag', label: 'Diagnóstico', icon: '🩺' }
 ]
 const tab = ref<Tab>('personagem')
+const explainReq = ref<ExplainRequest>()
+function ask(stat: ExplainStat, item?: { raw: string; slot: string }, contexto?: string): void { explainReq.value = { stat, item, contexto } }
+provide('ask', ask)
 const condRef = ref<InstanceType<typeof Conditions>>()
 const condCounts = ref<[number, number, number]>()
 // build nova ou atualizada: confere as condições de novo (o resultado aparece no painel do personagem)
@@ -372,14 +378,14 @@ onMounted(async () => {
         <div class="cz nomep">{{ build.summary.className }} {{ build.summary.ascendancy }} · nível {{ build.summary.level ?? 'sem dado' }}</div>
         <div class="muted mini">{{ formatSource(build.source) }}</div>
         <div class="kvs">
-          <div class="kv"><span class="k">Dano/s</span><span class="v">{{ formatStat(build.summary.stats, 'CombinedDPS') }}</span></div>
-          <div class="kv"><span class="k">Vida</span><span class="v">{{ formatStat(build.summary.stats, 'Life') }}</span></div>
-          <div class="kv"><span class="k">Escudo</span><span class="v">{{ formatStat(build.summary.stats, 'EnergyShield') }}</span></div>
-          <div class="kv"><span class="k">Mana</span><span class="v">{{ formatStat(build.summary.stats, 'Mana') }}</span><span class="muted mini">livre {{ formatStat(build.summary.stats, 'ManaUnreserved') }}</span></div>
-          <div class="kv" title="ManaRegenRecovery do PoB: o PoB não separa regeneração dentro e fora de combate"><span class="k">Regen. mana</span><span class="v">{{ formatStat(build.summary.stats, 'ManaRegenRecovery') }}/s</span></div>
-          <div class="kv"><span class="k">Resist.</span><span class="v"><span class="fogo">{{ formatStat(build.summary.stats, 'FireResist') }}</span> / <span class="frio">{{ formatStat(build.summary.stats, 'ColdResist') }}</span> / <span class="raio">{{ formatStat(build.summary.stats, 'LightningResist') }}</span> / <span class="caos">{{ formatStat(build.summary.stats, 'ChaosResist') }}</span></span></div>
+          <div class="kv"><span class="k">Dano/s</span><span class="v why" title="por que esse número?" @click="ask('CombinedDPS')">{{ formatStat(build.summary.stats, 'CombinedDPS') }}</span></div>
+          <div class="kv"><span class="k">Vida</span><span class="v why" title="por que esse número?" @click="ask('Life')">{{ formatStat(build.summary.stats, 'Life') }}</span></div>
+          <div class="kv"><span class="k">Escudo</span><span class="v why" title="por que esse número?" @click="ask('EnergyShield')">{{ formatStat(build.summary.stats, 'EnergyShield') }}</span></div>
+          <div class="kv"><span class="k">Mana</span><span class="v why" title="por que esse número?" @click="ask('Mana')">{{ formatStat(build.summary.stats, 'Mana') }}</span><span class="muted mini">livre {{ formatStat(build.summary.stats, 'ManaUnreserved') }}</span></div>
+          <div class="kv" title="ManaRegenRecovery do PoB: o PoB não separa regeneração dentro e fora de combate"><span class="k">Regen. mana</span><span class="v why" title="por que esse número?" @click="ask('ManaRegenRecovery')">{{ formatStat(build.summary.stats, 'ManaRegenRecovery') }}/s</span></div>
+          <div class="kv"><span class="k">Resist.</span><span class="v"><span class="fogo why" title="por que esse número?" @click="ask('FireResist')">{{ formatStat(build.summary.stats, 'FireResist') }}</span> / <span class="frio why" title="por que esse número?" @click="ask('ColdResist')">{{ formatStat(build.summary.stats, 'ColdResist') }}</span> / <span class="raio why" title="por que esse número?" @click="ask('LightningResist')">{{ formatStat(build.summary.stats, 'LightningResist') }}</span> / <span class="caos why" title="por que esse número?" @click="ask('ChaosResist')">{{ formatStat(build.summary.stats, 'ChaosResist') }}</span></span></div>
         </div>
-        <div class="muted mini">Confira com o painel de personagem do jogo.</div>
+        <div class="muted mini">Confira com o painel de personagem do jogo. Clique num número para ver a conta.</div>
       <div class="lbl">Habilidade principal</div>
       <label class="sel">
         <select :value="mainSel" @change="chooseSkill">
@@ -424,6 +430,7 @@ onMounted(async () => {
     </aside>
     </div>
   </main>
+  <ExplainDialog :req="explainReq" @close="explainReq = undefined" />
 </template>
 
 <style>
@@ -448,6 +455,8 @@ h3 { font-size: 14px; margin: 14px 0 6px; }
 .ncond.pode-ligar { color: var(--ouro-claro); }
 .ncond.ativo { color: var(--ganho); }
 tr.parado td { opacity: 0.6; }
+.why { cursor: pointer; border-bottom: 1px dotted var(--cinza); }
+.why:hover { color: var(--ouro-claro); }
 .condside { margin: 8px 0; font-size: 13px; }
 .condside a { color: var(--pergaminho); text-decoration: none; }
 .condside .perda { color: var(--perda); }

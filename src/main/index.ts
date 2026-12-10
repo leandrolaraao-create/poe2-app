@@ -12,6 +12,8 @@ import type { GameWindowState } from './overlay/attach'
 import { sealContent } from '@shared/sealFormat'
 import { nodeGainRows, withConditions } from '@shared/nodeGains'
 import { conditionView } from '@shared/conditions'
+import { EXPLAIN_LABEL, explainView } from '@shared/explain'
+import type { ExplainStat } from '@shared/engine'
 import type { ConditionBoxOn, ConditionGain } from '@shared/engine'
 import { COND_ESTADOS, COND_TEXT } from './build/condData'
 import { supportView } from '@shared/supportRanking'
@@ -191,7 +193,8 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
   const record: EvaluationRecord = {
     at: new Date().toISOString(), ms: lastEvaluationMs, itemName: out.itemName, ok: out.ok, error: out.error, evaluation: out.evaluation,
     skippedLines: out.skippedLines.map((l) => l.pt), pobUnsupported: out.pobUnsupported, mismatches: out.mismatches,
-    conditions: out.conditions
+    conditions: out.conditions,
+    pobRaw: out.pobRaw
   }
   mainWindow?.webContents.send('evaluation', record)
   log(out.ok ? `item avaliado em ${lastEvaluationMs} ms` : `item não avaliado: ${out.error ?? 'sem motivo'}`)
@@ -679,6 +682,15 @@ if (firstInstance) app.whenReady().then(() => {
       // stats dos nós em português pela lista oficial do trade; sem par único fica em inglês marcado
       const pt = (l: string) => evaluator?.dict.toPt(l) ?? `${l} (en)`
       return { ok: true, value: rows.map((r) => ({ ...r, stats: r.stats.map(pt) })) }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  ipcMain.handle('build:explain', async (_e, stat: unknown, item: unknown) => {
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    if (typeof stat !== 'string' || !(stat in EXPLAIN_LABEL)) return { ok: false, error: 'número sem explicação' }
+    const it = item && typeof item === 'object' ? (item as { raw?: unknown; slot?: unknown }) : undefined
+    const params = it && typeof it.raw === 'string' && typeof it.slot === 'string' ? { stat: stat as ExplainStat, raw: it.raw, slot: it.slot } : { stat: stat as ExplainStat }
+    try {
+      return { ok: true, value: explainView(await engine.request('explain', params)) }
     } catch (err) { return { ok: false, error: (err as Error).message } }
   })
   ipcMain.handle('build:conditions', async () => {

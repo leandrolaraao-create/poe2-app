@@ -146,6 +146,8 @@ export interface EngineCommands {
   conditions_keys: { params: { dataPath?: string; data?: string; nodes?: number[]; raw?: string }; result: { nodes: { id: number; linhas: ConditionLine[] }[] | Record<string, never>; item: ConditionLine[] | Record<string, never> } }
   /** dano por segundo com cada caixa "pode-ligar" ligada sozinha (o PoB supõe 100% do tempo) */
   conditions_gain: { params: { dataPath?: string; data?: string }; result: ConditionsReport & { ganhos: ConditionGain[] | Record<string, never> } }
+  /** "Por que esse número?": a conta do PoB e a origem de cada parte; raw + slot = com o item trocado */
+  explain: { params: { stat: ExplainStat; raw?: string; slot?: string }; result: Explanation }
   node_gains: { params: { maxDist: number }; result: NodeGains }
   base_info: { params: { names: string[] }; result: BaseInfo[] | Record<string, never> }
 }
@@ -318,4 +320,20 @@ export interface ComboResult {
   /** pares de skills: caixas da Configuração do PoB ligadas para a parceira (rótulo do PoB, em inglês) */
   checks?: string[]
   error?: string
+}
+
+export type ExplainStat = 'CombinedDPS' | 'Life' | 'EnergyShield' | 'Mana' | 'Spirit' | 'ManaRegenRecovery' | 'FireResist' | 'ColdResist' | 'LightningResist' | 'ChaosResist'
+/** Resposta do explain: tudo vem do PoB (breakdown da aba Calcs e a origem que o PoB guarda em cada mod). */
+export interface Explanation {
+  stat: ExplainStat
+  value?: number
+  pobVersion?: string
+  skill?: MainSkill
+  /** linhas da conta como o PoB escreve (inglês, sem cores) */
+  conta: string[] | Record<string, never>
+  /** só no dano por segundo: as partes que o PoB soma ou multiplica */
+  partes: { nome: string; valor: number; op: '=' | '+' | 'x' }[] | Record<string, never>
+  fontes: { tipo: 'BASE' | 'INC' | 'MORE'; mod: string; valor: number; origem: string; no?: number; nome?: string }[] | Record<string, never>
+  config: { var: string; rotulo: string; valor: string }[] | Record<string, never>
+  naoEntendidas: { slot: string; item: string; linha: string }[] | Record<string, never>
 }
