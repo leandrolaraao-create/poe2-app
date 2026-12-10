@@ -217,6 +217,10 @@ export interface AppApi {
   rankGems(mode: import('./gemRank').GemRankMode, slots: number, supportLevel?: number, pairs?: boolean): Promise<Result<import('./gemRank').GemRankResult>>
   cancelGems(): Promise<void>
   onGemsProgress(cb: (p: import('./gemRank').GemRankProgress) => void): void
+  /** fase 9: ranking de atributos pelo tier do mod (motor separado); level = teto do nível do mod */
+  rankMods(level?: number): Promise<Result<import('./modRank').ModRankResult>>
+  cancelMods(): Promise<void>
+  onModsProgress(cb: (p: import('./modRank').ModRankProgress) => void): void
   setMainSkill(group: number, active: number): Promise<Result<BuildSummary>>
   /** marca/desmarca uma skill para acompanhar nas análises; devolve a lista nova */
   trackSkill(name: string, on: boolean): Promise<string[]>

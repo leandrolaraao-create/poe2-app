@@ -14,6 +14,11 @@ const api: AppApi = {
   onGemsProgress: (cb) => {
     ipcRenderer.on('gems:progress', (_e, p) => cb(p))
   },
+  rankMods: (level) => ipcRenderer.invoke('mods:run', level),
+  cancelMods: () => ipcRenderer.invoke('mods:cancel'),
+  onModsProgress: (cb) => {
+    ipcRenderer.on('mods:progress', (_e, p) => cb(p))
+  },
   setMainSkill: (group, active) => ipcRenderer.invoke('build:setMainSkill', group, active),
   trackSkill: (name, on) => ipcRenderer.invoke('build:trackSkill', name, on),
   setResistPenalty: (value) => ipcRenderer.invoke('build:setResistPenalty', value),
