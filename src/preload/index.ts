@@ -41,6 +41,12 @@ const api: AppApi = {
   onArvoreAutoProgress: (cb) => {
     ipcRenderer.on('arvoreAuto:progress', (_e, p) => cb(p))
   },
+  autoItens: (params) => ipcRenderer.invoke('autoItens:run', JSON.parse(JSON.stringify(params))),
+  cancelAutoItens: () => ipcRenderer.invoke('autoItens:cancel'),
+  onAutoItensProgress: (cb) => {
+    ipcRenderer.on('autoItens:progress', (_e, p) => cb(p))
+  },
+  aplicarAutoItens: (p) => ipcRenderer.invoke('autoItens:aplicar', JSON.parse(JSON.stringify(p))),
   refCarregar: (code) => ipcRenderer.invoke('ref:carregar', code),
   refEtapa: (sel) => ipcRenderer.invoke('ref:etapa', JSON.parse(JSON.stringify(sel))),
   refMinha: () => ipcRenderer.invoke('ref:minha'),

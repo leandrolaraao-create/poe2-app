@@ -1939,6 +1939,375 @@ function commands.tree_swap_step(p)
 	return { done = true, reason = "as trocas previstas não melhoraram no cálculo real" }
 end
 
+-- =============================================================================================
+-- Fase 15d: suportes e mods de item automáticos para a habilidade X, com as metas e a nota da árvore automática.
+-- Tudo pelo PoB. Duas regras a mais que na árvore: (1) os requisitos de atributo das gemas e itens entram como meta
+-- (metas.req), porque trocar mods tira atributo; (2) candidato que piora as metas não entra, nem pela nota.
+local function calcComX(tracks, ov)
+	local o = {}
+	for k, v in pairs(ov or {}) do o[k] = v end
+	local X = tracks[1]
+	if X then
+		o.mainSocketGroup = X.group
+		return withSkill(X, function() return runCalc(o) end)
+	end
+	return runCalc(o)
+end
+-- falta dos requisitos de atributo (o PoB soma gemas, itens e nós em output.Req<Atributo>)
+local function faltaReq(out)
+	local f = 0
+	for _, a in ipairs({ "Str", "Dex", "Int" }) do
+		local req, v = out["Req" .. a], out[a]
+		if type(req) == "number" and type(v) == "number" and req > 0 and v < req then f = f + (req - v) / req end
+	end
+	return f
+end
+-- Depois de mudar a build: um cálculo no modo principal do PoB (como na tela do PoB). Alguns números só se atualizam
+-- nesse modo, por exemplo o requisito de atributo das gemas de suporte (5 por gema de cada cor).
+local function recalcPrincipal()
+	build.buildFlag = true
+	runCallback("OnFrame")
+end
+local function falta15d(out, metas)
+	return faltaMetas(out, metas) + (metas.req and faltaReq(out) or 0)
+end
+local function resultado15d(out, metas, bFalta, bX, bHits, pesos)
+	local f = falta15d(out, metas)
+	return { falta = f, ganhoMeta = bFalta - f, piora = f > bFalta + 1e-9, nota = notaOf(pctOf(bX, out.CombinedDPS), pctOf(bHits, out.TotalNumberOfHits), pesos) }
+end
+local function escolher(cands, bFalta, avaliar, maxEval)
+	-- guloso preguiçoso: a nota guardada de um candidato (de um passo anterior) é só a ordem de quem refazer; só vence
+	-- quem foi refeito neste passo. Primeiro pela meta (quem mais diminui a falta), depois pela nota.
+	local evals = 0
+	local function pick(scoreOf)
+		while true do
+			local best, bestSc
+			for _, c in ipairs(cands) do
+				local sc = c.r and scoreOf(c.r)
+				if sc and (not best or sc > bestSc or (sc == bestSc and c.key < best.key)) then best, bestSc = c, sc end
+			end
+			if not best then return nil end
+			if best.fresh then return best end
+			if evals >= maxEval then
+				-- limite de cálculos do passo: o melhor entre os refeitos
+				local fb, fsc
+				for _, c in ipairs(cands) do
+					local sc = c.fresh and c.r and scoreOf(c.r)
+					if sc and (not fb or sc > fsc or (sc == fsc and c.key < fb.key)) then fb, fsc = c, sc end
+				end
+				return fb
+			end
+			avaliar(best)
+			evals = evals + 1
+		end
+	end
+	-- r.ganhoMeta = quanto a falta diminui contra a build do passo em que foi calculado; r.piora = aumentou a falta
+	if bFalta > 0 then
+		local c = pick(function(r) return not r.piora and r.ganhoMeta > 1e-9 and r.ganhoMeta + 1e-6 * (r.nota or 0) or nil end)
+		if c then return c, "meta", evals end
+	end
+	local c = pick(function(r) return not r.piora and r.nota and r.nota > 1e-9 and r.nota or nil end)
+	return c, c and "nota" or nil, evals
+end
+local function gemFamilies(gd)
+	local t = {}
+	local ge = gd and gd.grantedEffect
+	for _, f in ipairs(ge and ge.gemFamily or {}) do t[#t + 1] = f end
+	return t
+end
+
+-- Suportes: tira os suportes do grupo da habilidade X (a não ser que `keep`) para montar do zero.
+function commands.support_auto_prepare(p)
+	requireBuild()
+	local tracks = validTracks(p)
+	local X = tracks[1]
+	assert(X, "escolha a habilidade X")
+	local g = build.skillsTab.socketGroupList[X.group]
+	if g.source then return { fromItem = true, removed = {}, supports = 0 } end
+	local removed = {}
+	if not p.keep then
+		local list = {}
+		for _, gem in ipairs(g.gemList or {}) do
+			if isSupport(gem) then removed[#removed + 1] = { id = gem.gemId, name = gemName(gem) } else list[#list + 1] = gem end
+		end
+		g.gemList = list
+		build.skillsTab:ProcessSocketGroup(g)
+		recalcPrincipal()
+	end
+	local n = 0
+	for _, gem in ipairs(g.gemList or {}) do if isSupport(gem) then n = n + 1 end end
+	return { removed = removed, supports = n }
+end
+
+-- Um suporte por passo no grupo da X: o que mais ajuda nas metas e, com as metas batidas, o de maior nota.
+-- Candidatos: gemas de suporte comuns (tier 1+, linhagem fora) até o tier `supportLevel`, que o PoB deixa apoiar a X,
+-- sem repetir família (o PoB só usa uma de cada família), com atributos que a build tem; não podem desligar a X nem
+-- deixar spirit negativo ou a mana livre abaixo do custo.
+function commands.support_auto_step(p)
+	requireBuild()
+	local tracks = validTracks(p)
+	local X = tracks[1]
+	assert(X, "escolha a habilidade X")
+	local metas, pesos = p.metas or {}, p.pesos or {}
+	local groups = build.skillsTab.socketGroupList
+	local g = groups[X.group]
+	local slots = math.floor(tonumber(p.slots) or 0)
+	local tem, fams, usados = 0, {}, {}
+	for _, gem in ipairs(g.gemList or {}) do
+		if isSupport(gem) then
+			tem = tem + 1
+			usados[gem.gemId or ""] = true
+			for _, f in ipairs(gemFamilies(gem.gemData)) do fams[f] = true end
+		end
+	end
+	if tem >= slots then return { done = true, reason = "sem espaço de suporte" } end
+	local charLevel = build.characterLevel or 1
+	local supLevel = tonumber(p.supportLevel) or math.min(5, maxSkillGemLevel(charLevel))
+	local base = calcComX(tracks)
+	local bOut = base.player.output
+	local ms = base.player.mainSkill
+	if not ms then return { done = true, reason = "o PoB não achou a habilidade X" } end
+	local bX, bHits, bFalta = bOut.CombinedDPS, bOut.TotalNumberOfHits, falta15d(bOut, metas)
+	local attrs = { Str = bOut.Str, Dex = bOut.Dex, Int = bOut.Int }
+	local manaOk = not (type(bOut.ManaCost) == "number" and type(bOut.ManaUnreserved) == "number" and bOut.ManaCost > bOut.ManaUnreserved)
+	local spiritOk = not (type(bOut.SpiritUnreserved) == "number" and bOut.SpiritUnreserved < 0)
+	local cands = {}
+	for id, gd in pairs(data.gems) do
+		local ge = gd.grantedEffect
+		if ge and ge.support and not ge.hidden and gd.name and gd.tags and gd.tags.support and (gd.Tier or 0) >= 1 and not usados[id] then
+			local rep = false
+			for _, f in ipairs(gemFamilies(gd)) do if fams[f] then rep = true end end
+			if not rep then
+				local info = gemInfo(id, gd, charLevel, attrs, supLevel)
+				if info.usable and calcLib.canGrantedEffectSupportActiveSkill(ge, ms) then
+					cands[#cands + 1] = { key = id, gd = gd, level = info.level }
+				end
+			end
+		end
+	end
+	local function gemOf(c)
+		return { nameSpec = c.gd.name, gemId = c.key, skillId = c.gd.grantedEffectId, level = c.level, quality = 0, enabled = true, enableGlobal1 = true, enableGlobal2 = true, count = 1 }
+	end
+	local function avaliar(c)
+		g.gemList[#g.gemList + 1] = gemOf(c)
+		local ok, env = pcall(function() build.skillsTab:ProcessSocketGroup(g); return calcComX(tracks) end)
+		table.remove(g.gemList)
+		build.skillsTab:ProcessSocketGroup(g)
+		c.fresh = true
+		if not ok then c.r = nil; return end
+		local out = env.player.output
+		local info = mainSkillInfo(env) or {}
+		local quebra = info.disableReason
+			or (manaOk and type(out.ManaCost) == "number" and type(out.ManaUnreserved) == "number" and out.ManaCost > out.ManaUnreserved and "mana")
+			or (spiritOk and type(out.SpiritUnreserved) == "number" and out.SpiritUnreserved < 0 and "spirit")
+		if quebra then c.r = nil; return end
+		c.r = resultado15d(out, metas, bFalta, bX, bHits, pesos)
+	end
+	-- suportes mudam pouco entre si de um passo para o outro? não dá para saber: todos são refeitos a cada passo
+	for _, c in ipairs(cands) do avaliar(c) end
+	local pick, modo = escolher(cands, bFalta, avaliar, 0)
+	if not pick then
+		return { done = true, reason = bFalta > 0 and "nenhum suporte ajuda na meta nem melhora a nota" or "nenhum suporte melhora a nota", candidates = #cands, metaFalta = bFalta > 0 }
+	end
+	g.gemList[#g.gemList + 1] = gemOf(pick)
+	build.skillsTab:ProcessSocketGroup(g)
+	recalcPrincipal()
+	local after = calcComX(tracks).player.output
+	return { done = false, id = pick.key, name = pick.gd.name, level = pick.level, modo = modo, nota = pick.r.nota, candidates = #cands,
+		metaFalta = falta15d(after, metas) > 0, after = pickStats(runCalc().player.output), dps = dpsPorSkill(tracks) }
+end
+
+-- Itens: o "molde" é um item raro na MESMA base do item equipado, com as implícitas, a qualidade e as runas dele e
+-- sem nenhum mod explícito; os mods entram pelo editor de craft do próprio PoB (Prefix/Suffix com o id do mod e a
+-- faixa). Únicos, corrompidos, frascos, patuás (charms) e joias ficam como estão.
+local function semMolde(item)
+	if not item or not item.base then return "parte vazia" end
+	if item.rarity == "UNIQUE" or item.rarity == "RELIC" then return "único" end
+	if item.corrupted then return "corrompido" end
+	if item.type == "Flask" or item.type == "Charm" or item.type == "Jewel" then return "frasco, patuá ou joia" end
+	return nil
+end
+local function moldar(item)
+	item.rarity = "RARE"
+	item.crafted = true
+	item.title = "Molde do app"
+	item.prefixes, item.suffixes = {}, {}
+	wipeTable(item.explicitModLines)
+	item:BuildAndParseRaw()
+end
+local function linhasDoMod(mod, range)
+	local t = {}
+	for i = 1, #mod do t[#t + 1] = itemLib.applyRange(mod[i], range) end
+	return t
+end
+local function moldeInfo(slotName, item)
+	local mods = {}
+	for _, list in ipairs({ "prefixes", "suffixes" }) do
+		for _, a in ipairs(item[list] or {}) do
+			local m = a.modId and item.affixes[a.modId]
+			if m then mods[#mods + 1] = { list = list, modId = a.modId, range = a.range, affix = m.affix, level = m.level, lines = linhasDoMod(m, a.range or 0.5) } end
+		end
+	end
+	return { slot = slotName, baseName = item.baseName, raw = item:BuildRaw(), mods = mods }
+end
+local itemAuto
+
+function commands.item_auto_prepare(p)
+	requireBuild()
+	local want = {}
+	for _, s in ipairs(p.slots or {}) do want[s] = true end
+	local feitos, pulados = {}, {}
+	for _, slot in ipairs(equipmentSlots()) do
+		local name = slot.slotName
+		if want[name] then
+			local item = build.itemsTab.items[slot.selItemId]
+			local why = semMolde(item)
+			if why then pulados[#pulados + 1] = { slot = name, reason = why, item = item and item.name or nil }
+			else
+				moldar(item)
+				feitos[#feitos + 1] = name
+			end
+		end
+	end
+	recalcPrincipal()
+	itemAuto = { slots = feitos, stale = {} }
+	return { slots = feitos, skipped = pulados, after = pickStats(runCalc().player.output), dps = dpsPorSkill(validTracks(p)) }
+end
+
+-- Os mods que ainda cabem no molde: de cada grupo que nasce na base e não está no item, o de maior nível até o teto.
+local function modsQueCabem(item, teto)
+	local livre, usados = {}, {}
+	for _, list in ipairs({ "prefixes", "suffixes" }) do
+		for i, a in ipairs(item[list] or {}) do
+			local m = a.modId and item.affixes[a.modId]
+			if m then usados[m.group or a.modId] = true elseif not livre[list] then livre[list] = i end
+		end
+	end
+	local best = {}
+	for id, mod in pairs(item.affixes) do
+		local list = (mod.type == "Prefix" and "prefixes") or (mod.type == "Suffix" and "suffixes") or nil
+		if list and livre[list] and mod.group and not usados[mod.group] and (mod.level or 0) <= teto and item:GetModSpawnWeight(mod) > 0 then
+			local cur = best[mod.group]
+			if not cur or mod.level > cur.mod.level or (mod.level == cur.mod.level and id < cur.id) then best[mod.group] = { id = id, mod = mod, list = list, idx = livre[list] } end
+		end
+	end
+	return best
+end
+
+-- Um mod por passo, no item onde ele mais ajuda: primeiro as metas, depois a nota. Guloso preguiçoso: depois de um
+-- passo só a parte que mudou é refeita inteira; nas outras, os candidatos são refeitos na ordem da nota guardada
+-- até o melhor ser um refeito (até `maxEval` cálculos por passo).
+function commands.item_auto_step(p)
+	requireBuild()
+	assert(itemAuto, "prepare os moldes primeiro")
+	local tracks = validTracks(p)
+	local metas, pesos = p.metas or {}, p.pesos or {}
+	local teto = math.floor(tonumber(p.level) or build.characterLevel or 1)
+	local range = math.min(1, math.max(0, tonumber(p.range) or 0.5))
+	local maxEval = math.floor(tonumber(p.maxEval) or 40)
+	local base = calcComX(tracks)
+	local bOut = base.player.output
+	local bX, bHits, bFalta = bOut.CombinedDPS, bOut.TotalNumberOfHits, falta15d(bOut, metas)
+	local cands = {}
+	local function avaliar(c)
+		local slot = build.itemsTab.slots[c.slot]
+		local item = build.itemsTab.items[slot.selItemId]
+		local ok, r = pcall(function()
+			local t = new("Item"):Item(item:BuildRaw())
+			t[c.list][c.idx] = { modId = c.modId, range = range }
+			t:Craft()
+			local out = calcComX(tracks, { repSlotName = c.slot, repItem = t }).player.output
+			return resultado15d(out, metas, bFalta, bX, bHits, pesos)
+		end)
+		c.fresh = true
+		c.r = ok and r or nil
+		itemAuto.stale[c.key] = c.r
+	end
+	for _, name in ipairs(itemAuto.slots) do
+		local slot = build.itemsTab.slots[name]
+		local item = build.itemsTab.items[slot.selItemId]
+		for group, b in pairs(modsQueCabem(item, teto)) do
+			local key = name .. "|" .. group
+			local c = { key = key, slot = name, list = b.list, idx = b.idx, modId = b.id, mod = b.mod }
+			c.r = itemAuto.stale[key]
+			cands[#cands + 1] = c
+			if itemAuto.dirty == nil or itemAuto.dirty == name or c.r == nil then avaliar(c) end
+		end
+	end
+	if #cands == 0 then return { done = true, reason = "os moldes estão cheios (3 prefixos e 3 sufixos)" } end
+	local pick, modo, evals = escolher(cands, bFalta, avaliar, maxEval)
+	if not pick then
+		return { done = true, reason = bFalta > 0 and "nenhum mod ajuda na meta nem melhora a nota" or "nenhum mod melhora a nota", candidates = #cands, metaFalta = bFalta > 0 }
+	end
+	local slot = build.itemsTab.slots[pick.slot]
+	local item = build.itemsTab.items[slot.selItemId]
+	item[pick.list][pick.idx] = { modId = pick.modId, range = range }
+	item:Craft()
+	recalcPrincipal()
+	itemAuto.dirty = pick.slot
+	local after = calcComX(tracks).player.output
+	return { done = false, slot = pick.slot, modId = pick.modId, list = pick.list, affix = pick.mod.affix, level = pick.mod.level, lines = linhasDoMod(pick.mod, range),
+		modo = modo, nota = pick.r.nota, candidates = #cands, evals = evals, metaFalta = falta15d(after, metas) > 0,
+		after = pickStats(runCalc().player.output), dps = dpsPorSkill(tracks) }
+end
+
+-- Os moldes como estão (texto do item no formato do PoB e os mods)
+function commands.item_molds(p)
+	requireBuild()
+	local out = {}
+	for _, name in ipairs(p.slots or (itemAuto and itemAuto.slots) or {}) do
+		local slot = build.itemsTab.slots[name]
+		local item = slot and build.itemsTab.items[slot.selItemId]
+		if item and item.crafted then out[#out + 1] = moldeInfo(name, item) end
+	end
+	return { molds = out }
+end
+
+-- Aplica um molde numa parte (o mesmo caminho do motor separado: moldar e os mods pelo craft do PoB)
+function commands.item_mold_apply(p)
+	requireBuild()
+	for _, m in ipairs(p.molds or {}) do
+		local slot = build.itemsTab.slots[m.slot]
+		assert(slot, "slot desconhecido: " .. tostring(m.slot))
+		local item = build.itemsTab.items[slot.selItemId]
+		local why = semMolde(item)
+		assert(not why, m.slot .. ": " .. tostring(why))
+		moldar(item)
+		for _, a in ipairs(m.mods or {}) do
+			assert(a.list == "prefixes" or a.list == "suffixes", "lista inválida")
+			assert(item.affixes[a.modId], "mod desconhecido: " .. tostring(a.modId))
+			local idx
+			for i, x in ipairs(item[a.list]) do if not item.affixes[x.modId] then idx = i; break end end
+			assert(idx, m.slot .. ": sem espaço para " .. tostring(a.modId))
+			item[a.list][idx] = { modId = a.modId, range = tonumber(a.range) or 0.5 }
+		end
+		item:Craft()
+	end
+	build.itemsTab:PopulateSlots()
+	build.itemsTab:AddUndoState()
+	return refresh()
+end
+
+-- Suportes de um grupo de uma vez (aplicar o resultado): mantém as gemas que não são suporte e troca os suportes.
+function commands.support_set(p)
+	requireBuild()
+	local g = build.skillsTab.socketGroupList[p.group]
+	assert(g and not g.source, "grupo inexistente ou de item")
+	local charLevel = build.characterLevel or 1
+	local list = {}
+	for _, gem in ipairs(g.gemList or {}) do if not isSupport(gem) then list[#list + 1] = gem end end
+	for _, s in ipairs(p.supports or {}) do
+		local gd = data.gems[s.id]
+		assert(gd and gd.grantedEffect and gd.grantedEffect.support, "suporte desconhecido: " .. tostring(s.id))
+		local lvl = tonumber(s.level) or gemUseLevel(gd, charLevel) or gemMinLevel(gd)
+		list[#list + 1] = { nameSpec = gd.name, gemId = s.id, skillId = gd.grantedEffectId, level = lvl, quality = 0, enabled = true, enableGlobal1 = true, enableGlobal2 = true, count = 1 }
+	end
+	g.gemList = list
+	build.skillsTab:ProcessSocketGroup(g)
+	build.skillsTab:AddUndoState()
+	return refresh()
+end
+
 -- Fase 15c: build de referência. As etapas são as do próprio PoB (árvores, conjuntos de itens, de gemas e de
 -- configuração, com o título que o autor deu, ex.: "Lvl 1-30"). O app escolhe uma de cada e lê os números.
 function commands.ref_sets()
