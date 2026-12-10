@@ -145,3 +145,36 @@ describe.skipIf(!hasTestEngine())('fase 15 solver (motor)', () => {
     }, 900000)
   }
 })
+
+// Foco da nota (pedido do Leandro 10/12): a parte "dano" da nota usa a saída escolhida do PoB.
+describe.skipIf(!hasTestEngine())('foco da nota (motor)', () => {
+  const a = new EngineProcess(testEnginePaths(), 600000)
+  beforeAll(async () => { await a.start() }, 120000)
+  afterAll(async () => { await a.stop() })
+
+  it('foco desconhecido dá erro; foco em queimadura: a nota do nó = variação da queimadura no PoB sozinho', async () => {
+    const xml = readFileSync(join(dir, 'builds', 'orbe-trovejante.xml'), 'utf8')
+    await a.request('load_xml', { xml })
+    await expect(a.request('set_focus', { key: 'Scorch' })).rejects.toThrow(/foco desconhecido/)
+    await a.request('set_focus', { key: 'Ignite' })
+    const gg = await a.request('gem_groups', {})
+    const tracks = [{ group: gg.mainGroup!, active: 1 }]
+    const o0 = pobOficial((await a.request('export_xml', {})).xml)
+    expect(o0.IgniteDPS).toBeGreaterThan(0)
+    // peso só do dano: nota = variação % da queimadura. 38300 = "30% increased Flammability Magnitude"
+    const model = await a.request('tree_model', { tracks, pesos: { dano: 1, defesa: 0 }, maxDist: 2, fixosPegos: true })
+    const e = model.nodes.find((x) => x.id === 38300)!
+    await a.request('tree_alloc', { id: 38300 })
+    const o1 = pobOficial((await a.request('export_xml', {})).xml)
+    expect(o1.IgniteDPS!).toBeGreaterThan(o0.IgniteDPS!)
+    expect(e.com!.nota!).toBeCloseTo((o1.IgniteDPS! - o0.IgniteDPS!) / o0.IgniteDPS! * 100, 6)
+    // a medida do solver guarda o foco
+    const m = await a.request('tree_measure', { tracks, pesos: { dano: 1, defesa: 0 }, metas: {} })
+    expect(m.Foco).toBe(o1.IgniteDPS)
+    // menor é melhor (tempo até a maldição pegar): sem maldição como X = sem dado, a nota fica só com a defesa
+    await a.request('set_focus', { key: 'CurseDelay' })
+    const m2 = await a.request('tree_measure', { tracks, pesos: { dano: 1, defesa: 0 }, metas: {} })
+    expect(m2.Foco).toBeUndefined()
+    await a.request('set_focus', { key: 'CombinedDPS' })
+  }, 300000)
+})

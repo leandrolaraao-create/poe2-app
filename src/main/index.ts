@@ -644,6 +644,7 @@ if (firstInstance) app.whenReady().then(() => {
       await worker.request('load_xml', { xml: builds.lastXml })
       const pen = settings.get().resistPenalty
       if (pen !== null) await worker.request('set_config', { name: 'resistancePenalty', value: pen })
+      await worker.request('set_focus', { key: settings.get().notaFoco })
       const alvo = settings.get().enemyType
       if (alvo !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: alvo })
       if (settings.get().conditionsAuto) await worker.request('conditions_apply', { data: COND_TEXT })
@@ -679,6 +680,7 @@ if (firstInstance) app.whenReady().then(() => {
       await worker.request('load_xml', { xml: builds.lastXml })
       const st = settings.get()
       if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
+      await worker.request('set_focus', { key: st.notaFoco })
       if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
       if (st.conditionsAuto) await worker.request('conditions_apply', { data: COND_TEXT })
       const t0 = Date.now()
@@ -719,6 +721,7 @@ if (firstInstance) app.whenReady().then(() => {
       await worker.request('load_xml', { xml: builds.lastXml })
       const st = settings.get()
       if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
+      await worker.request('set_focus', { key: st.notaFoco })
       if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
       if (st.conditionsAuto) await worker.request('conditions_apply', { data: COND_TEXT })
       const t0 = Date.now()
@@ -769,6 +772,7 @@ if (firstInstance) app.whenReady().then(() => {
       const carregar = async () => {
         await worker.request('load_xml', { xml: builds!.lastXml! })
         if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
+        await worker.request('set_focus', { key: st.notaFoco })
         if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
         if (st.conditionsAuto) await worker.request('conditions_apply', { data: COND_TEXT })
       }
@@ -783,7 +787,7 @@ if (firstInstance) app.whenReady().then(() => {
       if (comparar && !run.cancel) {
         send({ fase: 'a árvore automática (guloso) com os mesmos pontos, para comparar', rodada: 0, rodadas: 0 })
         await carregar()
-        const ref = { CombinedDPS: r.antes.CombinedDPS, TotalNumberOfHits: r.antes.TotalNumberOfHits }
+        const ref = r.antes
         const g = await runTreeAuto((c, p) => worker.request(c, p), {
           budget: livres, maxDist: 3, tracks, pesos, metas: metasOk, ascBudget: 0, maxSwaps: modo === 'zero' ? 10 : 0, lock
         }, undefined, () => run.cancel)
@@ -830,6 +834,7 @@ if (firstInstance) app.whenReady().then(() => {
       await worker.request('load_xml', { xml: builds.lastXml })
       const st = settings.get()
       if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
+      await worker.request('set_focus', { key: st.notaFoco })
       if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
       if (st.conditionsAuto) await worker.request('conditions_apply', { data: COND_TEXT })
       const t0 = Date.now()
@@ -865,6 +870,7 @@ if (firstInstance) app.whenReady().then(() => {
     try {
       await w.start()
       await w.request('load_xml', { xml: refXml, name: 'referência' })
+      await w.request('set_focus', { key: settings.get().notaFoco })
       return { ok: true, value: await fn(w) }
     } catch (err) { return { ok: false, error: (err as Error).message } } finally { refBusy = false; w.stop() }
   }
@@ -950,6 +956,7 @@ if (firstInstance) app.whenReady().then(() => {
       await worker.request('load_xml', { xml: builds.lastXml })
       const st = settings.get()
       if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
+      await worker.request('set_focus', { key: st.notaFoco })
       if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
       if (st.conditionsAuto) await worker.request('conditions_apply', { data: COND_TEXT })
       const t0 = Date.now()

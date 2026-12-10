@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { focoNome } from '@shared/foco'
 // Fase 12a/12b: montagem manual (escopo do Leandro, 10/12/2026: em duas partes; 12b = árvore por busca e lista).
 // Cada mudança vai para o motor do PoB e passa a valer no app inteiro, até a próxima importação.
 import { computed, onMounted, ref, watch } from 'vue'
@@ -17,7 +18,7 @@ import type { ImportResult, Result } from '@shared/ipc'
 import { gemPt } from '@shared/gemNames'
 import { SLOT_PT } from '@shared/sealFormat'
 
-const props = defineProps<{ hasBuild: boolean; level?: number; source?: string; skills: SkillRef[]; pesos: Pesos }>()
+const props = defineProps<{ hasBuild: boolean; level?: number; source?: string; skills: SkillRef[]; pesos: Pesos; foco?: string }>()
 const emit = defineEmits<{ (e: 'build', r: ImportResult): void }>()
 
 const busy = ref(false)
@@ -193,6 +194,7 @@ const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JS
       Monte uma build do zero ou mude a build atual: gemas, itens e nível. Cada mudança é calculada pelo PoB e passa a
       valer no <b>app inteiro</b> (selo, rankings, otimizador) até você importar de novo ou voltar à build importada.
     </p>
+    <p class="muted">Foco do dano nas funções automáticas: <b>{{ focoNome(props.foco) }}</b> (muda na aba Critérios).</p>
     <p v-if="error" class="erro">{{ error }}</p>
     <p v-if="ok" class="ganho">✓ {{ ok }}</p>
 
@@ -285,8 +287,8 @@ const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JS
             </tr>
           </template>
         </table>
-        <ArvoreAuto v-if="tree" :tree="tree" :skills="props.skills" :metas-ref="metasRef" :lock="travas.nos.map((n) => n.id)" @build="applied" />
-        <ArvoreSolver v-if="tree" :tree="tree" :skills="props.skills" :metas-ref="metasRef" :lock="travas.nos.map((n) => n.id)" @build="applied" />
+        <ArvoreAuto v-if="tree" :foco="props.foco" :tree="tree" :skills="props.skills" :metas-ref="metasRef" :lock="travas.nos.map((n) => n.id)" @build="applied" />
+        <ArvoreSolver v-if="tree" :foco="props.foco" :tree="tree" :skills="props.skills" :metas-ref="metasRef" :lock="travas.nos.map((n) => n.id)" @build="applied" />
         <details v-if="tree" class="pegos">
           <summary>Nós pegos ({{ pegos.length }})</summary>
           <div class="gems">
@@ -307,7 +309,7 @@ const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JS
         </details>
       </div>
 
-      <SuportesItensAuto :skills="props.skills" :items="items" :groups="groups" :level="props.level" :metas-ref="metasRef" :travas="travas" @build="applied" />
+      <SuportesItensAuto :foco="props.foco" :skills="props.skills" :items="items" :groups="groups" :level="props.level" :metas-ref="metasRef" :travas="travas" @build="applied" />
 
       <div class="card">
         <h3>Gemas</h3>

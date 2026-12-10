@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { linhaFoco } from '@shared/foco'
 // Fase 15d (pedido do Leandro, 10/12/2026): o app escolhe os suportes da habilidade X e os mods de item, com as
 // mesmas metas e a mesma nota da árvore automática. Os mods vêm dos dados do jogo que o PoB traz, pelo tier que cabe
 // no nível (sem preço: a fase 6 está em stand by). Roda num motor separado; só entra na build com "Aplicar".
@@ -15,7 +16,7 @@ import { gemPt } from '@shared/gemNames'
 import { SLOT_PT } from '@shared/sealFormat'
 import type { Travas } from './PecasChave.vue'
 
-const props = defineProps<{ skills: SkillRef[]; items: EquippedSlot[]; groups?: GemGroups; level?: number; metasRef?: { metas: TreeMetas; n: number }; travas?: Travas }>()
+const props = defineProps<{ foco?: string; skills: SkillRef[]; items: EquippedSlot[]; groups?: GemGroups; level?: number; metasRef?: { metas: TreeMetas; n: number }; travas?: Travas }>()
 const emit = defineEmits<{ (e: 'build', r: ImportResult): void }>()
 
 const X = computed(() => props.skills[0])
@@ -119,6 +120,8 @@ const linhas = computed(() => {
   })
   const g = pctDe(r.before.TotalNumberOfHits, f.after.TotalNumberOfHits)
   out.push({ label: 'Golpes do alvo aguentados', antes: gameNum(r.before.TotalNumberOfHits), depois: gameNum(f.after.TotalNumberOfHits), muda: g === undefined ? undefined : pctTxt(g), bom: (g ?? 0) > 0 })
+  const lf = linhaFoco(props.foco, r.before.Foco, f.after.Foco, gameNum, pctTxt)
+  if (lf) out.push(lf)
   for (const [k, l] of [['Life', 'Vida'], ['Mana', 'Mana'], ['EnergyShield', 'Escudo de energia']] as const) out.push({ label: l, antes: gameNum(r.before[k]), depois: gameNum(f.after[k]) })
   for (const x of RES) out.push({ label: `Resistência a ${x.pt}`, antes: `${gameNum(r.before[`${x.k}Resist`])}%`, depois: `${gameNum(f.after[`${x.k}Resist`])}%` })
   for (const [k, l] of [['Str', 'Força'], ['Dex', 'Destreza'], ['Int', 'Inteligência']] as const) {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { linhaFoco } from '@shared/foco'
 // Fase 15a/15b (escopo do Leandro, 10/12/2026: parte dos pontos livres; metas de resistência, vida, mana, escudo e
 // dano; 15b: trocar nós fracos e a ascensão com os pontos que a pessoa diz ter, porque os dados do PoB não trazem o
 // nível de cada provação). Roda num motor separado; os passos só entram na build quando a pessoa aperta "Aplicar".
@@ -13,7 +14,7 @@ import { pctTxt } from '@shared/nota'
 import { gameNum } from '@shared/numFormat'
 import { gemPt } from '@shared/gemNames'
 
-const props = defineProps<{ tree: TreeState; skills: SkillRef[]; metasRef?: { metas: TreeMetas; n: number }; lock?: number[] }>()
+const props = defineProps<{ foco?: string; tree: TreeState; skills: SkillRef[]; metasRef?: { metas: TreeMetas; n: number }; lock?: number[] }>()
 const emit = defineEmits<{ (e: 'build', r: ImportResult): void }>()
 
 const livres = computed(() => Math.max(0, props.tree.points.levelMax - props.tree.points.used))
@@ -95,6 +96,8 @@ const linhas = computed(() => {
   })
   const g = pctDe(r.before.TotalNumberOfHits, f.after.TotalNumberOfHits)
   out.push({ label: 'Golpes do alvo aguentados', antes: gameNum(r.before.TotalNumberOfHits), depois: gameNum(f.after.TotalNumberOfHits), muda: g === undefined ? undefined : pctTxt(g), bom: (g ?? 0) > 0 })
+  const lf = linhaFoco(props.foco, r.before.Foco, f.after.Foco, gameNum, pctTxt)
+  if (lf) out.push(lf)
   for (const [k, l] of [['Life', 'Vida'], ['Mana', 'Mana'], ['EnergyShield', 'Escudo de energia']] as const) out.push({ label: l, antes: gameNum(r.before[k]), depois: gameNum(f.after[k]) })
   for (const x of RES) out.push({ label: `Resistência a ${x.pt}`, antes: `${gameNum(r.before[`${x.k}Resist`])}%`, depois: `${gameNum(f.after[`${x.k}Resist`])}%` })
   return out

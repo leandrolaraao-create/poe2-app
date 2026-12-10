@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { focoMenor, focoNome } from '@shared/foco'
 // Fase 15 (solver; escolha do Leandro 10/12/2026: "bancada e app na mesma versão"). A árvore inteira de uma vez pelo
 // HiGHS, com o PoB medindo cada nó; a árvore escolhida é medida de verdade e o modelo é refeito em volta dela. Ao lado,
 // a árvore automática (guloso) com os mesmos pontos, para comparar. Nada entra na build sem "Aplicar".
@@ -13,7 +14,7 @@ import { pctTxt } from '@shared/nota'
 import { gameNum } from '@shared/numFormat'
 import { gemPt } from '@shared/gemNames'
 
-const props = defineProps<{ tree: TreeState; skills: SkillRef[]; metasRef?: { metas: TreeMetas; n: number }; lock?: number[] }>()
+const props = defineProps<{ foco?: string; tree: TreeState; skills: SkillRef[]; metasRef?: { metas: TreeMetas; n: number }; lock?: number[] }>()
 const emit = defineEmits<{ (e: 'build', r: ImportResult): void }>()
 
 const livres = computed(() => Math.max(0, props.tree.points.levelMax - props.tree.points.used))
@@ -78,7 +79,8 @@ function col(a: Medida, d: Medida | undefined, k: string, pct: boolean, suf = ''
   if (typeof x !== 'number') return { v: 'sem dado' }
   if (!pct) return { v: `${gameNum(x)}${suf}` }
   const p = pctDe(a[k], x)
-  return { v: gameNum(x), muda: p === undefined ? undefined : pctTxt(p), bom: (p ?? 0) > 0 }
+  const menor = k === 'Foco' && focoMenor(props.foco)
+  return { v: gameNum(x), muda: p === undefined ? undefined : pctTxt(p), bom: menor ? (p ?? 0) < 0 : (p ?? 0) > 0 }
 }
 const linhas = computed(() => {
   const r = result.value
@@ -91,6 +93,7 @@ const linhas = computed(() => {
   }
   add(`Dano por segundo de ${skillNome(props.skills[0]) || 'X'}`, 'CombinedDPS', true)
   add('Golpes do alvo aguentados', 'TotalNumberOfHits', true)
+  if (props.foco && props.foco !== 'CombinedDPS') add(`Foco: ${focoNome(props.foco)}`, 'Foco', true)
   add('Vida', 'Life', false)
   add('Mana', 'Mana', false)
   add('Escudo de energia', 'EnergyShield', false)

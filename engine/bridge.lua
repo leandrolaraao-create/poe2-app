@@ -82,6 +82,7 @@ local STAT_KEYS = {
 	"PhysicalEnemyDamage", "FireEnemyDamage", "ColdEnemyDamage", "LightningEnemyDamage", "ChaosEnemyDamage", "EnemyCritChance",
 }
 
+local focoDe -- foco da nota (definido mais abaixo, com a lista FOCOS)
 local function pickStats(output)
 	local t = {}
 	for _, k in ipairs(STAT_KEYS) do
@@ -95,6 +96,7 @@ local function pickStats(output)
 		if v and (not minHit or v < minHit) then minHit = v end
 	end
 	t.MinMaximumHitTaken = minHit
+	t.Foco = focoDe and focoDe(output) or nil
 	return t
 end
 
@@ -329,6 +331,44 @@ end
 -- ("Enemy Skill X Damage" = 0), recalcula e lê os mesmos números; depois volta tudo como estava.
 local TIPOS_DANO = { "Physical", "Fire", "Cold", "Lightning", "Chaos" }
 local function finito(v) if type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge then return v end end
+-- Foco da nota (pedido do Leandro 10/12/2026): a parte "dano" da nota das funções automáticas (árvore automática,
+-- trocas, solver, suportes e itens automáticos, peças-chave) usa esta saída do PoB em vez do total combinado.
+-- Só saídas que o PoB calcula à parte; a 1ª que existir na lista vale. menor = quanto menor, melhor.
+local FOCOS = {
+	CombinedDPS = { "CombinedDPS" }, TotalDPS = { "TotalDPS" },
+	PhysicalHitAverage = { "PhysicalHitAverage" }, LightningHitAverage = { "LightningHitAverage" }, ColdHitAverage = { "ColdHitAverage" },
+	FireHitAverage = { "FireHitAverage" }, ChaosHitAverage = { "ChaosHitAverage" },
+	TotalDot = { "TotalDot" }, PhysicalDot = { "PhysicalDot" }, LightningDot = { "LightningDot" }, ColdDot = { "ColdDot" }, FireDot = { "FireDot" }, ChaosDot = { "ChaosDot" },
+	Bleed = { "TotalBleedDPS", "BleedDPS" }, Poison = { "TotalPoisonDPS", "PoisonDPS" }, Ignite = { "TotalIgniteDPS", "IgniteDPS" },
+	ImpaleDPS = { "ImpaleDPS" }, CausticGroundDPS = { "CausticGroundDPS" }, BurningGroundDPS = { "BurningGroundDPS" },
+	CorruptingBloodDPS = { "CorruptingBloodDPS" }, DecayDPS = { "DecayDPS" }, MirageDPS = { "MirageDPS" }, TotalDotDPS = { "TotalDotDPS" },
+	CullingDPS = { "CullingDPS" }, FullDPS = { "FullDPS" },
+	CurseEffectMod = { "CurseEffectMod" }, EnemyCurseLimit = { "EnemyCurseLimit" }, CurseDelay = { "CurseDelay", menor = true },
+	ShockChance = { "ShockChance" }, ShockEffectMod = { "ShockEffectMod" }, ChillEffectMod = { "ChillEffectMod" },
+	FreezeBuildupAvg = { "FreezeBuildupAvg" }, ElectrocuteBuildupAvg = { "ElectrocuteBuildupAvg" }, HeavyStunBuildupAvg = { "HeavyStunBuildupAvg" },
+	PinBuildupAvg = { "PinBuildupAvg" }, ArmourBreakPerHit = { "ArmourBreakPerHit" },
+}
+local foco = "CombinedDPS"
+focoDe = function(out)
+	for _, k in ipairs(FOCOS[foco]) do
+		local v = finito(out[k])
+		if v then return v end
+	end
+end
+-- variação % do foco (com sinal trocado quando menor é melhor); base 0 ou sem dado = nil. b = o foco da base, como
+-- número guardado antes dos cálculos dos candidatos (a tabela de saída da base não deve ser lida depois deles)
+local function pctFoco(b, out)
+	local a = focoDe(out)
+	if type(b) ~= "number" or type(a) ~= "number" or b <= 0 then return nil end
+	local p = (a - b) / b * 100
+	return FOCOS[foco].menor and -p or p
+end
+function commands.set_focus(p)
+	local k = p and p.key or "CombinedDPS"
+	assert(FOCOS[k], "foco desconhecido: " .. tostring(k))
+	foco = k
+	return { key = foco }
+end
 function commands.golpes()
 	requireBuild()
 	local input = build.configTab.input
@@ -1703,6 +1743,7 @@ function commands.tree_auto_step(p)
 	local base = calc()
 	local bOut = base.player.output
 	local bX = bOut.CombinedDPS
+	local bF, bHitsA = focoDe(bOut), bOut.TotalNumberOfHits
 	local bFalta = faltaMetas(bOut, metas)
 	local granted = base.grantedPassives or {}
 	-- 1ª passada: cada caminho com os nós de atributo na escolha atual do PoB (spec.attributeIndex, como o PoB pega);
@@ -1720,7 +1761,7 @@ function commands.tree_auto_step(p)
 		local k = table.concat(key, ",") .. "|" .. tostring(idx)
 		if cache[k] then return cache[k] end
 		local out = calc({ addNodes = add }).player.output
-		local nota = notaOf(pctOf(bX, out.CombinedDPS), pctOf(bOut.TotalNumberOfHits, out.TotalNumberOfHits), pesos)
+		local nota = notaOf(pctFoco(bF, out), pctOf(bHitsA, out.TotalNumberOfHits), pesos)
 		local c = { id = id, attr = idx or nil, cost = node.pathDist, nota = nota, falta = faltaMetas(out, metas) }
 		cache[k] = c
 		nCand = nCand + 1
@@ -1844,8 +1885,9 @@ function commands.tree_swap_step(p)
 	end
 	local bOut = calc().player.output
 	local bFalta = faltaMetas(bOut, metas)
+	local bF, bHitsS = focoDe(bOut), bOut.TotalNumberOfHits
 	local function medir(out)
-		return { nota = notaOf(pctOf(bOut.CombinedDPS, out.CombinedDPS), pctOf(bOut.TotalNumberOfHits, out.TotalNumberOfHits), pesos), falta = faltaMetas(out, metas) }
+		return { nota = notaOf(pctFoco(bF, out), pctOf(bHitsS, out.TotalNumberOfHits), pesos), falta = faltaMetas(out, metas) }
 	end
 	-- melhora: com meta faltando, diminuir a falta (sem piorar a nota além de 0); sem meta, nota acima de 0,05%
 	local function melhor(m)
@@ -1979,9 +2021,9 @@ end
 local function falta15d(out, metas)
 	return faltaMetas(out, metas) + (metas.req and faltaReq(out) or 0)
 end
-local function resultado15d(out, metas, bFalta, bX, bHits, pesos)
+local function resultado15d(out, metas, bFalta, bF, bHits, pesos)
 	local f = falta15d(out, metas)
-	return { falta = f, ganhoMeta = bFalta - f, piora = f > bFalta + 1e-9, nota = notaOf(pctOf(bX, out.CombinedDPS), pctOf(bHits, out.TotalNumberOfHits), pesos) }
+	return { falta = f, ganhoMeta = bFalta - f, piora = f > bFalta + 1e-9, nota = notaOf(pctFoco(bF, out), pctOf(bHits, out.TotalNumberOfHits), pesos) }
 end
 local function escolher(cands, bFalta, avaliar, maxEval)
 	-- guloso preguiçoso: a nota guardada de um candidato (de um passo anterior) é só a ordem de quem refazer; só vence
@@ -2079,6 +2121,7 @@ function commands.support_auto_step(p)
 	local ms = base.player.mainSkill
 	if not ms then return { done = true, reason = "o PoB não achou a habilidade X" } end
 	local bX, bHits, bFalta = bOut.CombinedDPS, bOut.TotalNumberOfHits, falta15d(bOut, metas)
+	local bF = focoDe(bOut)
 	local attrs = { Str = bOut.Str, Dex = bOut.Dex, Int = bOut.Int }
 	local manaOk = not (type(bOut.ManaCost) == "number" and type(bOut.ManaUnreserved) == "number" and bOut.ManaCost > bOut.ManaUnreserved)
 	local spiritOk = not (type(bOut.SpiritUnreserved) == "number" and bOut.SpiritUnreserved < 0)
@@ -2112,7 +2155,7 @@ function commands.support_auto_step(p)
 			or (manaOk and type(out.ManaCost) == "number" and type(out.ManaUnreserved) == "number" and out.ManaCost > out.ManaUnreserved and "mana")
 			or (spiritOk and type(out.SpiritUnreserved) == "number" and out.SpiritUnreserved < 0 and "spirit")
 		if quebra then c.r = nil; return end
-		c.r = resultado15d(out, metas, bFalta, bX, bHits, pesos)
+		c.r = resultado15d(out, metas, bFalta, bF, bHits, pesos)
 	end
 	-- suportes mudam pouco entre si de um passo para o outro? não dá para saber: todos são refeitos a cada passo
 	for _, c in ipairs(cands) do avaliar(c) end
@@ -2219,6 +2262,7 @@ function commands.item_auto_step(p)
 	local base = calcComX(tracks)
 	local bOut = base.player.output
 	local bX, bHits, bFalta = bOut.CombinedDPS, bOut.TotalNumberOfHits, falta15d(bOut, metas)
+	local bF = focoDe(bOut)
 	local cands = {}
 	local function avaliar(c)
 		local slot = build.itemsTab.slots[c.slot]
@@ -2228,7 +2272,7 @@ function commands.item_auto_step(p)
 			t[c.list][c.idx] = { modId = c.modId, range = range }
 			t:Craft()
 			local out = calcComX(tracks, { repSlotName = c.slot, repItem = t }).player.output
-			return resultado15d(out, metas, bFalta, bX, bHits, pesos)
+			return resultado15d(out, metas, bFalta, bF, bHits, pesos)
 		end)
 		c.fresh = true
 		c.r = ok and r or nil
@@ -2361,7 +2405,7 @@ local function semPecas(ids, X, fn)
 end
 local function medidaPeca(tracks, ov)
 	local out = calcComX(tracks, ov).player.output
-	return { dps = finito(out.CombinedDPS), golpes = finito(out.TotalNumberOfHits), Life = finito(out.Life), EnergyShield = finito(out.EnergyShield), Mana = finito(out.Mana),
+	return { dps = finito(out.CombinedDPS), foco = focoDe(out), golpes = finito(out.TotalNumberOfHits), Life = finito(out.Life), EnergyShield = finito(out.EnergyShield), Mana = finito(out.Mana),
 		FireResist = finito(out.FireResist), ColdResist = finito(out.ColdResist), LightningResist = finito(out.LightningResist), ChaosResist = finito(out.ChaosResist) }
 end
 local function pecasDaBuild(X)
@@ -2454,7 +2498,12 @@ function commands.pecas_chave(p)
 		local ok, m = pcall(semPecas, { pc.id }, X, function(ov) return medidaPeca(tracks, ov) end)
 		if ok then
 			pc.sem = m
-			pc.nota = notaOf(pctOf(base.dps, m.dps), pctOf(base.golpes, m.golpes), pesos)
+			local pf
+			if type(base.foco) == "number" and type(m.foco) == "number" and base.foco > 0 then
+				pf = (m.foco - base.foco) / base.foco * 100
+				if FOCOS[foco].menor then pf = -pf end
+			end
+			pc.nota = notaOf(pf, pctOf(base.golpes, m.golpes), pesos)
 		else pc.erro = tostring(m) end
 	end
 	-- candidatos a par: grafo + as 8 peças que mais pesam (pela nota), duas a duas
@@ -2494,8 +2543,11 @@ local MED_KEYS = { "CombinedDPS", "TotalNumberOfHits", "Life", "Mana", "EnergySh
 	"FireResistTotal", "ColdResistTotal", "LightningResistTotal", "ChaosResistTotal",
 	"MissingFireResist", "MissingColdResist", "MissingLightningResist", "MissingChaosResist", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt" }
 local function medArvore(out, ref, pesos)
-	local t = { nota = notaOf(pctOf(ref.CombinedDPS, out.CombinedDPS), pctOf(ref.TotalNumberOfHits, out.TotalNumberOfHits), pesos) }
+	local t = { nota = notaOf(pctFoco(ref.Foco, out), pctOf(ref.TotalNumberOfHits, out.TotalNumberOfHits), pesos) }
 	for _, k in ipairs(MED_KEYS) do t[k] = finito(out[k]) end
+	-- o foco (as chaves dele): para a referência das próximas medidas
+	for _, k in ipairs(FOCOS[foco]) do t[k] = finito(out[k]) end
+	t.Foco = focoDe(out)
 	return t
 end
 -- nós pegos ligados ao início da classe, como o PoB anda (CanPathThroughAllocMode): nó normal só por nós normais; nó de
@@ -2540,7 +2592,8 @@ function commands.tree_model(p)
 	for _, id in ipairs(p.fixos or {}) do fixos[tonumber(id) or -1] = true end
 	if p.fixosPegos then for id in pairs(spec.allocNodes) do fixos[id] = true end end
 	local out0 = calcComX(tracks).player.output
-	local function med(out) return medArvore(out, out0, pesos) end
+	local ref0 = { Foco = focoDe(out0), TotalNumberOfHits = out0.TotalNumberOfHits }
+	local function med(out) return medArvore(out, ref0, pesos) end
 	local nodes = {}
 	local granted = runCalc().grantedPassives or {}
 	local ligado = ligadosAoInicio(spec)
@@ -2649,7 +2702,7 @@ function commands.tree_measure(p)
 	local tracks = validTracks(p)
 	local out = calcComX(tracks).player.output
 	local metas = p.metas or {}
-	local m = medArvore(out, p.ref or out, p.pesos or {})
+	local m = medArvore(out, p.ref or { Foco = focoDe(out), TotalNumberOfHits = out.TotalNumberOfHits }, p.pesos or {})
 	m.falta = faltaMetas(out, metas) + (metas.req and faltaReq(out) or 0)
 	m.used = treePoints().used
 	return m

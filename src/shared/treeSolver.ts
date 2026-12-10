@@ -380,7 +380,7 @@ export async function runTreeSolver(req: SolverReq, solve: Solve, p: SolverParam
   const base = { tracks: p.tracks, pesos: p.pesos }
   onProgress?.({ fase: 'medindo a árvore de agora', rodada: 0, rodadas })
   const antes = await req('tree_measure', { ...base, metas: p.metas })
-  const ref: Med = { CombinedDPS: antes.CombinedDPS, TotalNumberOfHits: antes.TotalNumberOfHits }
+  const ref: Med = { ...antes }
   const medir = () => req('tree_measure', { ...base, metas: p.metas, ref })
   const a0 = await medir()
   // árvore de partida (a 1ª medida do modelo diz quais nós estão pegos)

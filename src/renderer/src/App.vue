@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { FOCOS } from '@shared/foco'
 import { gemPt } from '@shared/gemNames'
 import { computed, onMounted, ref, watch } from 'vue'
 import './theme/tokens.css'
@@ -303,7 +304,7 @@ onMounted(async () => {
         <Otimizador v-if="build" v-model="otimSkills" :options="skillOptions" :objetivo="objetivoTxt" :pesos="pesosAgora" :alvo="alvoNome(build.summary.alvo?.tipo)" @tab="(t) => (tab = t as Tab)" />
       </div>
       <div v-show="tab === 'montar'" class="pane">
-        <Montar :skills="otimSkills" :pesos="pesosAgora" :has-build="!!build" :level="build?.summary.level" :source="build ? formatSource(build.source) : undefined" @build="(r) => applyImport({ ok: true, value: r })" />
+        <Montar :skills="otimSkills" :pesos="pesosAgora" :foco="settings?.notaFoco" :has-build="!!build" :level="build?.summary.level" :source="build ? formatSource(build.source) : undefined" @build="(r) => applyImport({ ok: true, value: r })" />
       </div>
       <div v-show="tab === 'arvore'" class="pane">
         <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
@@ -366,6 +367,18 @@ onMounted(async () => {
         </select></label>
       <label v-if="settings.notaObjetivo === 'personalizado'" class="peso">Peso do dano: <input v-model.number="settings.notaPesoDano" type="range" min="0" max="100" step="5" />
         <strong>{{ settings.notaPesoDano }}% dano · {{ 100 - settings.notaPesoDano }}% defesa</strong></label>
+      <h3>Foco do dano nas funções automáticas</h3>
+      <p class="muted">
+        A árvore automática, as trocas, o solver, os suportes e itens automáticos e as peças-chave usam na parte "dano" da nota
+        o número escolhido aqui, calculado pelo PoB para a habilidade X. Se a build não tem esse número (ex.: veneno numa
+        build sem veneno), a parte do dano fica "sem dado" e só a defesa conta. A janela de análise de itens continua com o total combinado.
+        Calcinar, Fragilizar e Exaurir não aparecem: o PoB zera esses três e nada no PoE2 aplica.
+      </p>
+      <label>Foco:
+        <select v-model="settings.notaFoco">
+          <optgroup label="Dano por segundo"><option v-for="f in FOCOS.filter((x) => x.grupo === 'dano')" :key="f.id" :value="f.id">{{ f.nome }}{{ f.nota ? ` (${f.nota})` : '' }}</option></optgroup>
+          <optgroup label="Efeitos (não são dano)"><option v-for="f in FOCOS.filter((x) => x.grupo === 'efeito')" :key="f.id" :value="f.id">{{ f.nome }}{{ f.nota ? ` (${f.nota})` : '' }}</option></optgroup>
+        </select></label>
       <h3>1. Critérios gerais</h3>
       <RankOrder v-model="settings.rankOrder" />
       <h3>2. Critérios por slot</h3>

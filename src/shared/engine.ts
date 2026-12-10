@@ -195,6 +195,7 @@ export interface EngineCommands {
   item_mold_apply: { params: { molds: { slot: string; mods: { list: 'prefixes' | 'suffixes'; modId: string; range?: number }[] }[] }; result: BuildSummary }
   support_set: { params: { group: number; supports: { id: string; level?: number }[] }; result: BuildSummary }
   /** fase 15e: peças-chave (teste de remoção de cada peça e de pares candidatos) */
+  set_focus: { params: { key: string }; result: { key: string } }
   tree_model: { params: { tracks?: { group: number; active: number }[]; pesos: { dano: number; defesa: number }; maxDist?: number; fixos?: number[]; fixosPegos?: boolean }; result: import('./treeSolver').TreeModel }
   tree_set: { params: { nodes: { id: number; attr?: number }[]; soltosOk?: number[] }; result: BuildSummary }
   tree_measure: { params: { tracks?: { group: number; active: number }[]; pesos: { dano: number; defesa: number }; metas: import('./treeSolver').SolverOpts['metas']; ref?: Record<string, number | undefined> }; result: import('./treeSolver').Medida }
