@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { RESIST_PENALTIES, type AppSettings, type PanelRect } from '@shared/ipc'
+import { ENEMY_TYPES } from '@shared/engine'
 import { hotKeyProblem, isHotKey, type HotKey } from '@shared/hotkeys'
 import { DEFAULT_RANK_ORDER, sanitizeOrder, sanitizeSlotOrders } from '@shared/rankCriteria'
 
@@ -20,6 +21,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   pobBuildFile: '',
   trackedSkills: [],
   resistPenalty: null,
+  enemyType: null,
   conditionsAuto: false,
   panelRect: { x: 76, y: 12, w: 22, h: 76 }
 }
@@ -94,6 +96,7 @@ export function sanitize(s: AppSettings): AppSettings {
     gameWindowTitle: typeof s.gameWindowTitle === 'string' && s.gameWindowTitle.trim() ? s.gameWindowTitle.trim() : DEFAULT_SETTINGS.gameWindowTitle,
     ...keys(s),
     resistPenalty: RESIST_PENALTIES.some((p) => p.value === s.resistPenalty) ? s.resistPenalty : null,
+    enemyType: ENEMY_TYPES.includes(s.enemyType as never) ? s.enemyType : null,
     conditionsAuto: s.conditionsAuto === true,
     panelRect: sanitizeRect(s.panelRect),
     pobBuildFile: typeof s.pobBuildFile === 'string' && /\.xml$/i.test(s.pobBuildFile.trim()) ? s.pobBuildFile.trim() : '',

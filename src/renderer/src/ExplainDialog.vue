@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // "Por que esse número?" (fase 2): a conta do PoB e de onde vem cada parte. Nada calculado aqui.
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { gameNum } from '@shared/numFormat'
 import type { ExplainStat } from '@shared/engine'
 import type { ExplainView } from '@shared/explain'
@@ -10,6 +10,8 @@ const props = defineProps<{ req?: ExplainRequest }>()
 const emit = defineEmits<{ close: [] }>()
 const view = ref<ExplainView>()
 const error = ref('')
+/** coluna do mod só quando a conta junta mais de um tipo de mod (ex.: dano, velocidade e crítico) */
+const variosMods = computed(() => new Set(view.value?.grupos.flatMap((g) => g.linhas.map((l) => l.mod)) ?? []).size > 1)
 const busy = ref(false)
 const pf = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2, signDisplay: 'always' })
 const sig = (v: number, pct: boolean) => pf.format(v).replace('-', '−') + (pct ? '%' : '')
@@ -61,13 +63,13 @@ watch(() => props.req, async (r) => {
           <table>
             <tr v-for="(l, i) in g.linhas" :key="i">
               <td class="n">{{ sig(l.valor, g.tipo !== 'BASE') }}</td>
-              <td v-if="view.stat === 'CombinedDPS'" class="mod">{{ l.mod }}</td>
+              <td v-if="variosMods" class="mod">{{ l.mod }}</td>
               <td>{{ l.de }}</td>
             </tr>
           </table>
         </div>
-        <p v-if="view.stat === 'CombinedDPS'" class="muted">
-          Só os mods de dano, velocidade e crítico que valem para a habilidade principal. Cada tipo entra num ponto diferente da conta,
+        <p v-if="variosMods && view.skill" class="muted">
+          Só os mods que valem para a habilidade principal. Cada tipo de mod entra num ponto diferente da conta,
           então o app não soma as linhas.
         </p>
 

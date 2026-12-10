@@ -14,6 +14,9 @@ import GemRanking from './GemRanking.vue'
 import RankOrder from './RankOrder.vue'
 import SlotCriteria from './SlotCriteria.vue'
 import Conditions from './Conditions.vue'
+import DanoDefesa from './DanoDefesa.vue'
+import { alvoNome, ALVO_LABEL } from '@shared/danoDefesa'
+import { ENEMY_TYPES, type EnemyType } from '@shared/engine'
 import ExplainDialog, { type ExplainRequest } from './ExplainDialog.vue'
 import type { ExplainStat } from '@shared/engine'
 import { provide } from 'vue'
@@ -29,9 +32,9 @@ const settings = ref<AppSettings>()
 const savedMsg = ref('')
 const itemText = ref('')
 const diag = ref<Diagnostics>()
-type Tab = 'personagem' | 'itens' | 'gemas' | 'arvore' | 'condicoes' | 'criterios' | 'config' | 'diag'
+type Tab = 'personagem' | 'danodefesa' | 'itens' | 'gemas' | 'arvore' | 'condicoes' | 'criterios' | 'config' | 'diag'
 const TABS: { id: Tab; label: string; icon: string }[] = [
-  { id: 'personagem', label: 'Personagem', icon: '👤' }, { id: 'itens', label: 'Itens avaliados', icon: '🛡' },
+  { id: 'personagem', label: 'Personagem', icon: '👤' }, { id: 'danodefesa', label: 'Dano e defesa', icon: '⚔' }, { id: 'itens', label: 'Itens avaliados', icon: '🛡' },
   { id: 'gemas', label: 'Gemas', icon: '💎' }, { id: 'arvore', label: 'Árvore', icon: '✦' }, { id: 'condicoes', label: 'Condições', icon: '🔗' }, { id: 'criterios', label: 'Critérios', icon: '⚖' },
   { id: 'config', label: 'Configurações', icon: '⚙' }, { id: 'diag', label: 'Diagnóstico', icon: '🩺' }
 ]
@@ -149,6 +152,17 @@ async function onPenalty(v: string): Promise<void> {
   if (r.ok && build.value) build.value = { ...build.value, summary: r.value }
   else if (!r.ok) error.value = r.error
   if (settings.value) settings.value = { ...settings.value, resistPenalty: value }
+}
+
+// fase 3: alvo das contas para o app inteiro
+const alvoBusy = ref(false)
+async function onAlvo(value: EnemyType | null): Promise<void> {
+  alvoBusy.value = true
+  const r = await window.app.setEnemyType(value)
+  alvoBusy.value = false
+  if (r.ok && build.value) build.value = { ...build.value, summary: r.value }
+  else if (!r.ok) error.value = r.error
+  if (settings.value) settings.value = { ...settings.value, enemyType: value }
 }
 
 const clearedMsg = ref('')
@@ -293,6 +307,10 @@ onMounted(async () => {
       <label v-if="nParados"><input v-model="showParados" type="checkbox" /> mostrar também {{ nParados }} nó(s) com todo o efeito parado (nada na sua build aplica o estado; ficam no fim)</label>
     </section>
       </div>
+      <div v-show="tab === 'danodefesa'" class="pane">
+        <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
+        <DanoDefesa v-else :summary="build.summary" :escolhido="settings?.enemyType ?? null" :busy="alvoBusy" :pob-version="status.pobVersion" @alvo="onAlvo" />
+      </div>
       <div v-show="tab === 'condicoes'" class="pane">
         <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
         <Conditions v-show="build" ref="condRef" @counts="(a, b, c) => (condCounts = [a, b, c])" />
@@ -414,6 +432,12 @@ onMounted(async () => {
             <span v-if="condCounts[1]" class="ouro">{{ condCounts[1] }} para ligar</span>
             <div v-if="condCounts[2]" class="perda">⚠ {{ condCounts[2] }} caixa(s) do PoB ligada(s) sem fonte</div></a>
         </div>
+        <div class="lbl">Alvo das contas</div>
+          <select :value="settings?.enemyType ?? 'codigo'" :disabled="alvoBusy" @change="onAlvo((($event.target as HTMLSelectElement).value === 'codigo' ? null : ($event.target as HTMLSelectElement).value) as EnemyType | null)">
+            <option value="codigo">o do código do PoB ({{ alvoNome(build.summary.alvo?.tipo) }})</option>
+            <option v-for="t in ENEMY_TYPES" :key="t" :value="t">{{ ALVO_LABEL[t].pt }}</option>
+          </select>
+          <div class="muted mini">vale para todos os números do app; detalhes na aba <a href="#" @click.prevent="tab = 'danodefesa'">Dano e defesa</a></div>
         <div class="lbl">Penalidade de resistência</div>
           <select :value="settings?.resistPenalty ?? 'codigo'" @change="onPenalty(($event.target as HTMLSelectElement).value)">
             <option value="codigo">a do código do PoB ({{ build.summary.resistPenalty ?? -60 }}%)</option>

@@ -17,6 +17,7 @@ const api: AppApi = {
   setMainSkill: (group, active) => ipcRenderer.invoke('build:setMainSkill', group, active),
   trackSkill: (name, on) => ipcRenderer.invoke('build:trackSkill', name, on),
   setResistPenalty: (value) => ipcRenderer.invoke('build:setResistPenalty', value),
+  setEnemyType: (value) => ipcRenderer.invoke('build:setEnemyType', value),
   nodeGains: (maxDist) => ipcRenderer.invoke('build:nodeGains', maxDist),
   conditions: () => ipcRenderer.invoke('build:conditions'),
   explain: (stat, item) => ipcRenderer.invoke('build:explain', stat, item),

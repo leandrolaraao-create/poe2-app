@@ -17,13 +17,15 @@ const builds = readdirSync(join(dir, 'builds')).filter((f) => f.endsWith('.xml')
 const UPDATE = process.env['GOLDEN_UPDATE'] === '1'
 const ITENS = ['02-raro-elmo.txt', '06-raro-botas.txt', '08-raro-anel.txt']
 
-interface Golden { pobVersion?: string; stats: Record<string, number> }
+interface Golden { pobVersion?: string; stats: Record<string, number>; alvos?: Record<string, Record<string, number>> }
+/** fase 3: os outros alvos do PoB (Pinnacle é o padrão, já coberto em stats) */
+const ALVOS = ['None', 'Boss', 'Uber'] as const
 
-/** PoB sozinho, sem a ponte do app */
-function pobOficial(xmlFile: string): { version?: string; output: Record<string, number> } {
+/** PoB sozinho, sem a ponte do app; alvo = a caixa "Is the enemy a Boss?" escolhida como na tela do PoB */
+function pobOficial(xmlFile: string, alvo?: string): { version?: string; output: Record<string, number> } {
   const p = testEnginePaths()
   const env = { ...process.env, LUA_CPATH: `${p.luaCPath};;` }
-  const out = execFileSync(p.luajit, [join(dir, 'pob-oficial.lua'), xmlFile], { cwd: p.pobSrc, env, maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'ignore'] })
+  const out = execFileSync(p.luajit, [join(dir, 'pob-oficial.lua'), xmlFile, ...(alvo ? [alvo] : [])], { cwd: p.pobSrc, env, maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'ignore'] })
   return JSON.parse(out.toString('utf8').trim().split('\n').pop()!)
 }
 
@@ -50,16 +52,35 @@ describe.skipIf(!hasTestEngine())('números de referência (app = PoB)', () => {
       const of = pobOficial(file)
       expect(diffs(app, of.output, keys), 'a ponte do app deu número diferente do PoB sozinho').toEqual([])
 
+      // fase 3: cada alvo do PoB, escolhido pela ponte, = o PoB sozinho com a mesma caixa
+      const alvos: Record<string, Record<string, number>> = {}
+      for (const a of ALVOS) {
+        const sa = await engine.request('set_config', { name: 'enemyIsBoss', value: a })
+        expect(sa.alvo?.tipo).toBe(a)
+        const appA = sa.stats as Record<string, number>
+        const keysA = Object.keys(appA).filter((k) => k !== 'MinMaximumHitTaken').sort()
+        expect(diffs(appA, pobOficial(file, a).output, keysA), `alvo ${a}: a ponte do app deu número diferente do PoB sozinho`).toEqual([])
+        alvos[a] = Object.fromEntries(keysA.map((k) => [k, appA[k]!]))
+      }
+      // voltar ao alvo do código dá os mesmos números de antes
+      const back = await engine.request('set_config', { name: 'enemyIsBoss', value: null })
+      expect(diffs(back.stats as Record<string, number>, app, keys), 'voltar ao alvo do código mudou os números').toEqual([])
+
       const gfile = join(dir, b.replace(/\.xml$/, '.json'))
       if (UPDATE || !existsSync(gfile)) {
-        const g: Golden = { pobVersion: of.version, stats: Object.fromEntries(keys.map((k) => [k, app[k]!])) }
+        const g: Golden = { pobVersion: of.version, stats: Object.fromEntries(keys.map((k) => [k, app[k]!])), alvos }
         writeFileSync(gfile, JSON.stringify(g, null, 1) + '\n')
         return
       }
       const g = JSON.parse(readFileSync(gfile, 'utf8')) as Golden
       const all = [...new Set([...keys, ...Object.keys(g.stats)])].sort()
       expect(diffs(app, g.stats, all), `números mudaram (guardados com o PoB ${g.pobVersion}, agora PoB ${of.version})`).toEqual([])
-    }, 120000)
+      for (const a of ALVOS) {
+        const ga = g.alvos?.[a] ?? {}
+        const allA = [...new Set([...Object.keys(alvos[a]!), ...Object.keys(ga)])].sort()
+        expect(diffs(alvos[a]!, ga, allA), `alvo ${a}: números mudaram`).toEqual([])
+      }
+    }, 300000)
   }
 
   it('selo do Ctrl+C de 3 itens contra o mercenário nível 96 = guardado', async () => {

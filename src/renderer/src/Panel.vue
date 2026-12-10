@@ -175,6 +175,7 @@ function stop(): void {
         <div class="title">Análises da sessão</div>
         <div v-if="mainSkill" class="subtitle">Dano por segundo de <b>{{ gemPt(mainSkill) }}</b></div>
         <div v-if="panel.order?.length" class="subtitle">ordem: não quebra › {{ panel.order.join(' › ') }}</div>
+        <div v-if="panel.alvo" class="subtitle">alvo: {{ panel.alvo }}</div>
       </div>
     </div>
     <template v-if="panel.editing">

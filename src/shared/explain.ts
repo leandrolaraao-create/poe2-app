@@ -4,12 +4,14 @@ import type { ExplainStat, Explanation } from './engine'
 import { gemPt } from './gemNames'
 import { nodePt } from './nodeNames'
 import { SLOT_PT } from './sealFormat'
+import { DD_EXPLAIN_LABEL } from './danoDefesa'
 
-export const EXPLAIN_LABEL: Record<ExplainStat, string> = {
+export const EXPLAIN_LABEL = {
+  ...DD_EXPLAIN_LABEL,
   CombinedDPS: 'Dano por segundo', Life: 'Vida', EnergyShield: 'Escudo de energia', Mana: 'Mana', Spirit: 'Espírito',
   ManaRegenRecovery: 'Regeneração de mana por segundo', FireResist: 'Resistência a fogo', ColdResist: 'Resistência a frio',
   LightningResist: 'Resistência a raio', ChaosResist: 'Resistência a caos'
-}
+} as Record<ExplainStat, string>
 
 /** nomes dos mods do PoB (escolha do app, glossário) */
 const MOD_PT: Record<string, string> = {
@@ -17,7 +19,15 @@ const MOD_PT: Record<string, string> = {
   ChaosDamage: 'dano de caos', ElementalDamage: 'dano elemental', Speed: 'velocidade (ataque ou conjuração)', CritChance: 'chance de crítico',
   CritMultiplier: 'bônus de dano crítico', Life: 'vida', EnergyShield: 'escudo de energia', Mana: 'mana', Spirit: 'espírito',
   ManaRegen: 'regeneração de mana', ManaRecoveryRate: 'recuperação de mana', FireResist: 'resistência a fogo', ColdResist: 'resistência a frio',
-  LightningResist: 'resistência a raio', ChaosResist: 'resistência a caos', ElementalResist: 'resistências elementais'
+  LightningResist: 'resistência a raio', ChaosResist: 'resistência a caos', ElementalResist: 'resistências elementais',
+  // fase 3
+  Accuracy: 'precisão', Armour: 'armadura', Evasion: 'evasão', ArmourAndEvasion: 'armadura e evasão', Defences: 'defesas',
+  BlockChance: 'chance de bloqueio', SpellBlockChance: 'chance de bloquear feitiço', DeflectionRating: 'índice de desvio',
+  EvasionGainAsDeflection: 'evasão ganha como desvio', ArmourGainAsDeflection: 'armadura ganha como desvio',
+  LifeRegen: 'regeneração de vida', LifeRegenPercent: 'regeneração de vida (% da vida)', LifeRecoveryRate: 'recuperação de vida',
+  EnergyShieldRegen: 'regeneração de escudo', EnergyShieldRegenPercent: 'regeneração de escudo (% do escudo)',
+  EnergyShieldRecoveryRate: 'recuperação de escudo', EnergyShieldRecharge: 'recarga do escudo', StunThreshold: 'limite de atordoamento',
+  MovementSpeed: 'velocidade de movimento'
 }
 
 /** rótulos entre parênteses da conta do PoB (aba Calcs) */
@@ -25,7 +35,12 @@ const CONTA_PT: Record<string, string> = {
   base: 'base', 'increased/reduced': 'aumentado/reduzido', 'more/less': 'mais/menos', 'average hit': 'acerto médio',
   'cast rate': 'usos por segundo', 'attack rate': 'ataques por segundo', 'converted from': 'convertido para outro', 'converted to': 'convertido deste',
   total: 'total', 'per second': 'por segundo', 'total mana regen': 'regeneração total de mana', degen: 'perda por segundo', recovery: 'recuperação',
-  'overflow recovery': 'recuperação excedente', 'hits per second': 'acertos por segundo', 'hit rate': 'acertos por segundo'
+  'overflow recovery': 'recuperação excedente', 'hits per second': 'acertos por segundo', 'hit rate': 'acertos por segundo',
+  // fase 3 (aba Dano e defesa)
+  'average damage': 'dano médio', 'damage from non-crits': 'dano dos acertos não críticos', 'damage from crits': 'dano dos acertos críticos',
+  'crit chance': 'chance de crítico', 'base from Life': 'base pela vida', 'base from Tree': 'base pela árvore',
+  'movement speed modifier': 'modificador de velocidade de movimento', 'effective movement speed modifier': 'modificador efetivo de velocidade de movimento',
+  'total average number of hits you can take': 'média de golpes que você aguenta', 'total incoming damage': 'dano total recebido'
 }
 const CONTA_PREFIX_PT: Record<string, string> = { Min: 'Mínimo', Max: 'Máximo (limite)', Total: 'Total' }
 
@@ -34,6 +49,10 @@ const nf = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 })
 const ptNum = (t: string) => t.replace(/-?\d+(?:\.\d+)?/g, (m) => nf.format(Number(m)).replace('-', '−'))
 
 export function contaLinePt(line: string): string {
+  // texto do PoB fora do rótulo entre parênteses (ex.: "Enemy level: 82 (…)"): fica como veio, marcado (en)
+  const lab = /\(([^)]+)\)\s*$/.exec(line)
+  const resto = (lab ? line.slice(0, lab.index) : line).replace(/^(Min|Max|Total):/, '')
+  if (/[A-Za-z]{2,}/.test(resto)) return `${ptNum(line)} (en)`
   let l = line.replace(/\(([^)]+)\)\s*$/, (_m, lab: string) => `(${CONTA_PT[lab.trim()] ?? lab.trim() + ' (en)'})`)
   l = l.replace(/^(Min|Max|Total):/, (_m, k: string) => `${CONTA_PREFIX_PT[k] ?? k}:`)
   l = l.replace(/^x /, '× ')
@@ -95,8 +114,8 @@ export function explainView(e: Explanation): ExplainView {
     partes: arr(e.partes).map((p) => ({ nome: PARTE_PT[p.nome] ?? `${p.nome} (en)`, valor: p.valor, op: p.op === 'x' ? '×' : p.op })),
     grupos: TIPOS.map((t) => {
       const linhas = fontes.filter((f) => f.tipo === t.tipo).map((f) => ({ de: origemPt(f), mod: MOD_PT[f.mod] ?? `${f.mod} (en)`, valor: f.valor }))
-      // o PoB soma BASE e INC; MORE ele multiplica com arredondamento próprio, e no dano cada tipo entra num lugar: sem total inventado
-      const total = t.tipo !== 'MORE' && e.stat !== 'CombinedDPS' ? linhas.reduce((a, l) => a + l.valor, 0) : undefined
+      // o PoB soma BASE e INC; MORE ele multiplica com arredondamento próprio, e nos números da habilidade cada tipo de mod entra num lugar: sem total inventado
+      const total = t.tipo !== 'MORE' && !e.skill ? linhas.reduce((a, l) => a + l.valor, 0) : undefined
       return { ...t, total, linhas: linhas.sort((a, b) => Math.abs(b.valor) - Math.abs(a.valor)) }
     }).filter((g) => g.linhas.length),
     config: config.filter((c) => !/^quest/.test(c.var)).map((c) => ({ rotulo: c.rotulo, valor: c.valor === 'true' ? 'ligada' : c.valor })),

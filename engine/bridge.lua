@@ -73,6 +73,11 @@ local STAT_KEYS = {
 	"EffectiveMovementSpeedMod", "LifeRegenRecovery", "StunThreshold",
 	-- todos os critérios possíveis (09/12)
 	"CritMultiplier", "TotalDotDPS", "BleedDPS", "IgniteDPS", "PoisonDPS", "AreaOfEffectRadius", "ProjectileCount", "MeleeEvadeChance", "ProjectileEvadeChance", "DeflectChance", "EnergyShieldRegenRecovery", "EnergyShieldRecharge", "EnergyShieldRechargeDelay", "ManaRegenRecovery", "LifeLeechGainRate", "ManaLeechGainRate",
+	-- fase 3 (10/12): todo o dano e a defesa que o PoB calcula
+	"ImpaleDPS", "CullMultiplier", "AverageDamage", "PhysicalHitAverage", "FireHitAverage", "ColdHitAverage", "LightningHitAverage", "ChaosHitAverage",
+	"SpellEvadeChance", "SpellProjectileEvadeChance", "EffectiveProjectileBlockChance", "EffectiveSpellProjectileBlockChance",
+	"AilmentThreshold", "StunAvoidChance", "EHPSurvivalTime", "LifeRecharge",
+	"PhysicalEnemyDamage", "FireEnemyDamage", "ColdEnemyDamage", "LightningEnemyDamage", "ChaosEnemyDamage", "EnemyCritChance",
 }
 
 local function pickStats(output)
@@ -242,6 +247,26 @@ function commands.load_character_json(p)
 	return commands.summary()
 end
 
+-- O inimigo que o PoB usa na conta: tipo (caixa "Is the enemy a Boss?"), nível e os valores da Configuração
+-- (o que a pessoa digitou ou, sem valor, o padrão que o próprio PoB põe para esse tipo de inimigo).
+local ALVO_VARS = {
+	resistFogo = "enemyFireResist", resistFrio = "enemyColdResist", resistRaio = "enemyLightningResist", resistCaos = "enemyChaosResist",
+	armadura = "enemyArmour", evasao = "enemyEvasion",
+}
+local function alvoInfo(env)
+	local cfg = build.configTab
+	local input = cfg.input
+	local ph = cfg.configSets and cfg.configSets[cfg.activeConfigSetId] and cfg.configSets[cfg.activeConfigSetId].placeholder or {}
+	local t = { tipo = input.enemyIsBoss, nivel = env.enemyLevel, nivelDaConfig = input.enemyLevel ~= nil, valores = {}, daConfig = {} }
+	for k, var in pairs(ALVO_VARS) do
+		local v = tonumber(input[var])
+		if v ~= nil then t.daConfig[k] = true else v = tonumber(ph[var]) end
+		-- sem valor e sem padrão do tipo: o PoB não põe mod nenhum no inimigo, então a base é 0
+		t.valores[k] = v or 0
+	end
+	return t
+end
+
 function commands.summary()
 	requireBuild()
 	local env = runCalc()
@@ -271,12 +296,18 @@ function commands.summary()
 		skillGroups = #build.skillsTab.socketGroupList,
 		-- Penalidade de resistência da config do PoB; sem valor na config, o PoB usa -60 (fim de jogo).
 		resistPenalty = env.configInput.resistancePenalty,
+		-- alvo (fase 3): o que o PoB considera do inimigo nesta conta
+		alvo = alvoInfo(env),
 	}
 end
 
 -- Muda uma opção da aba Configuration do PoB (por enquanto só a penalidade de resistência).
 -- value = nil volta ao que veio no código (ou ao padrão do PoB).
-local CONFIG_ALLOWED = { resistancePenalty = { [0] = true, [-10] = true, [-20] = true, [-30] = true, [-40] = true, [-50] = true, [-60] = true } }
+local CONFIG_ALLOWED = {
+	resistancePenalty = { [0] = true, [-10] = true, [-20] = true, [-30] = true, [-40] = true, [-50] = true, [-60] = true },
+	-- alvo (fase 3): as 4 opções da caixa "Is the enemy a Boss?" do PoB
+	enemyIsBoss = { None = true, Boss = true, Pinnacle = true, Uber = true },
+}
 function commands.set_config(p)
 	requireBuild()
 	local allowed = CONFIG_ALLOWED[p.name]
@@ -1108,7 +1139,25 @@ local EXPLAIN_MODS = {
 	LightningResist = { "LightningResist", "ElementalResist" }, ChaosResist = { "ChaosResist" },
 	CombinedDPS = { "Damage", "PhysicalDamage", "FireDamage", "ColdDamage", "LightningDamage", "ChaosDamage", "ElementalDamage",
 		"Speed", "CritChance", "CritMultiplier" },
+	-- fase 3: aba Dano e defesa. Sem mod na lista = só a conta do PoB (o número sai de outros números, não de mods diretos).
+	TotalDPS = { "Damage", "PhysicalDamage", "FireDamage", "ColdDamage", "LightningDamage", "ChaosDamage", "ElementalDamage", "Speed" },
+	AverageHit = { "Damage", "PhysicalDamage", "FireDamage", "ColdDamage", "LightningDamage", "ChaosDamage", "ElementalDamage", "CritChance", "CritMultiplier" },
+	AverageDamage = { "Damage", "PhysicalDamage", "FireDamage", "ColdDamage", "LightningDamage", "ChaosDamage", "ElementalDamage", "CritChance", "CritMultiplier", "Accuracy" },
+	Speed = { "Speed" }, CritChance = { "CritChance" }, CritMultiplier = { "CritMultiplier" }, HitChance = { "Accuracy" },
+	TotalDotDPS = {}, IgniteDPS = {}, BleedDPS = {}, PoisonDPS = {},
+	Armour = { "Armour", "ArmourAndEvasion", "Defences" }, Evasion = { "Evasion", "ArmourAndEvasion", "Defences" },
+	MeleeEvadeChance = {}, ProjectileEvadeChance = {}, SpellEvadeChance = {},
+	EffectiveBlockChance = { "BlockChance" }, EffectiveSpellBlockChance = { "SpellBlockChance" },
+	DeflectChance = { "DeflectionRating", "EvasionGainAsDeflection", "ArmourGainAsDeflection" },
+	TotalEHP = {}, PhysicalMaximumHitTaken = {}, FireMaximumHitTaken = {}, ColdMaximumHitTaken = {}, LightningMaximumHitTaken = {}, ChaosMaximumHitTaken = {},
+	LifeRegenRecovery = { "LifeRegen", "LifeRegenPercent", "LifeRecoveryRate" },
+	EnergyShieldRegenRecovery = { "EnergyShieldRegen", "EnergyShieldRegenPercent", "EnergyShieldRecoveryRate" },
+	EnergyShieldRecharge = { "EnergyShieldRecharge" }, StunThreshold = { "StunThreshold" },
+	EffectiveMovementSpeedMod = { "MovementSpeed" },
 }
+-- números da habilidade principal: os mods vêm da lista da habilidade (com o skillCfg), como na aba Calcs do PoB
+local EXPLAIN_SKILL = { CombinedDPS = true, TotalDPS = true, AverageHit = true, AverageDamage = true, Speed = true, CritChance = true, CritMultiplier = true, HitChance = true,
+	TotalDotDPS = true, IgniteDPS = true, BleedDPS = true, PoisonDPS = true }
 local function cleanLine(l)
 	if type(l) ~= "string" then return nil end
 	return (l:gsub("%^x%x%x%x%x%x%x", ""):gsub("%^%d", ""))
@@ -1186,9 +1235,13 @@ function commands.explain(p)
 		end
 	else
 		res.conta = breakdownLines(bd[stat])
+		local ms = EXPLAIN_SKILL[stat] and env.player.mainSkill
+		if ms then res.skill = mainSkillInfo(env) end
+		local list = ms and ms.skillModList or env.player.modDB
+		local cfg = ms and ms.skillCfg or nil
 		for _, t in ipairs({ "BASE", "INC", "MORE" }) do
 			for _, name in ipairs(EXPLAIN_MODS[stat]) do
-				for _, row in ipairs(env.player.modDB:Tabulate(t, nil, name)) do
+				for _, row in ipairs(list:Tabulate(t, cfg, name)) do
 					if type(row.value) == "number" and row.value ~= 0 then
 						res.fontes[#res.fontes + 1] = fonte(t, name, row)
 					end
