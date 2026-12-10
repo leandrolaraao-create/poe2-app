@@ -12,7 +12,11 @@ export function classPtFrom(ptLine: string | undefined): string | undefined {
 }
 
 // Fase 12b: árvore passiva.
-export interface TreePoints { used: number; usedMax: number; weaponSet1: number; weaponSet2: number; weaponSetMax: number; ascUsed: number; ascMax: number }
+export interface TreePoints {
+  used: number; usedMax: number; weaponSet1: number; weaponSet2: number; weaponSetMax: number; ascUsed: number; ascMax: number
+  /** pontos pelo nível do personagem (conta inversa do PoB: nível − 1 + missões até o ato `act` + extras) */
+  levelMax: number; act: number; maxActs: number; questPoints: number
+}
 export interface TreeNode {
   id: number; name: string; type: string; stats: string[]; alloc: boolean
   /** pontos para pegar (o próprio nó incluído); ausente = pego ou sem caminho */
@@ -29,3 +33,12 @@ export interface TreeGain {
   after: Record<string, number>; dps: (number | false)[]
 }
 export interface TreeGains { before: Record<string, number>; beforeDps: (number | false)[]; nodes: TreeGain[] | Record<string, never> }
+
+// Fase 15a: árvore automática.
+export interface TreeMetas { res?: ('Fire' | 'Cold' | 'Lightning' | 'Chaos')[]; life?: number; mana?: number; es?: number; /** dano por segundo mínimo da skill X */ dps?: number }
+export interface TreeAutoStep {
+  done: boolean; reason?: string; id?: number; attr?: number; cost?: number; path?: number[] | Record<string, never>
+  modo?: 'meta' | 'nota'; nota?: number; candidates?: number; metaFalta?: boolean
+  /** a meta pediu olhar além da distância escolhida */ longe?: boolean; /** pela nota porque nenhum nó até 6 pontos ajuda na meta */ semMetaPerto?: boolean
+  after?: Record<string, number>; dps?: (number | false)[] | Record<string, never>
+}

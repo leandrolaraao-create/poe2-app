@@ -36,6 +36,12 @@ const api: AppApi = {
   montarPegar: (id, attr) => ipcRenderer.invoke('montar:pegar', id, attr),
   montarTirarNo: (id) => ipcRenderer.invoke('montar:tirarNo', id),
   montarAtributo: (id, attr) => ipcRenderer.invoke('montar:atributo', id, attr),
+  arvoreAuto: (budget, tracks, metas, maxDist) => ipcRenderer.invoke('arvoreAuto:run', budget, JSON.parse(JSON.stringify(tracks)), JSON.parse(JSON.stringify(metas)), maxDist),
+  cancelArvoreAuto: () => ipcRenderer.invoke('arvoreAuto:cancel'),
+  onArvoreAutoProgress: (cb) => {
+    ipcRenderer.on('arvoreAuto:progress', (_e, p) => cb(p))
+  },
+  montarAplicarPassos: (passos) => ipcRenderer.invoke('montar:aplicarPassos', JSON.parse(JSON.stringify(passos))),
   gemCatalog: () => ipcRenderer.invoke('gems:catalog'),
   setMainSkill: (group, active) => ipcRenderer.invoke('build:setMainSkill', group, active),
   trackSkill: (name, on) => ipcRenderer.invoke('build:trackSkill', name, on),

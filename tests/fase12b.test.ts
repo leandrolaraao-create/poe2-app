@@ -27,7 +27,7 @@ function pobOficial(xml: string): Record<string, number> {
 
 describe('fase 12b (tela)', () => {
   const st: TreeState = {
-    points: { used: 10, usedMax: 11, weaponSet1: 0, weaponSet2: 0, weaponSetMax: 24, ascUsed: 8, ascMax: 8 },
+    points: { used: 10, usedMax: 11, weaponSet1: 0, weaponSet2: 0, weaponSetMax: 24, ascUsed: 8, ascMax: 8, levelMax: 11, act: 7, maxActs: 7, questPoints: 24 },
     attributes: [{ name: 'Strength', stats: ['+5 à Força'] }, { name: 'Dexterity', stats: ['+5 à Destreza'] }, { name: 'Intelligence', stats: ['+5 à Inteligência'] }],
     nodes: [
       { id: 1, name: 'Mana Regeneration', type: 'Normal', stats: ['10% increased Mana Regeneration Rate'], statsPt: ['Velocidade de regeneração de mana aumentada em 10%'], alloc: false, dist: 2 },
