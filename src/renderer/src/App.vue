@@ -496,6 +496,7 @@ onMounted(async () => {
       <div class="muted mini rodape">
         {{ status.appVersion ? 'versão ' + status.appVersion : '' }}<span v-if="status.appCommit"> ({{ status.appCommit }})</span> · motor {{ status.state }}<span v-if="status.pobVersion"> · PoB {{ status.pobVersion }}</span>
         <span v-if="status.message"> · {{ status.message }}</span><span v-if="status.update"> · {{ status.update }}</span>
+        <div class="nao-afiliado" title="This product isn't affiliated with or endorsed by Grinding Gear Games in any way.">Este app não é afiliado nem endossado pela Grinding Gear Games de nenhuma forma.</div>
       </div>
     </aside>
     </div>
