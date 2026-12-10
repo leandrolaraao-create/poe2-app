@@ -5,6 +5,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import type { ClassList, GemEdit, GemGroup, GemGroups, TreeNode, TreeState } from '@shared/montar'
 import type { SkillRef } from '@shared/ascRank'
 import ArvoreAuto from './ArvoreAuto.vue'
+import ArvoreSolver from './ArvoreSolver.vue'
 import Referencia from './Referencia.vue'
 import SuportesItensAuto from './SuportesItensAuto.vue'
 import type { Travas } from './PecasChave.vue'
@@ -285,6 +286,7 @@ const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JS
           </template>
         </table>
         <ArvoreAuto v-if="tree" :tree="tree" :skills="props.skills" :metas-ref="metasRef" :lock="travas.nos.map((n) => n.id)" @build="applied" />
+        <ArvoreSolver v-if="tree" :tree="tree" :skills="props.skills" :metas-ref="metasRef" :lock="travas.nos.map((n) => n.id)" @build="applied" />
         <details v-if="tree" class="pegos">
           <summary>Nós pegos ({{ pegos.length }})</summary>
           <div class="gems">

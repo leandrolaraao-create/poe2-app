@@ -16,6 +16,8 @@ import { pesosDe } from '@shared/nota'
 import { classPtFrom } from '@shared/montar'
 import { nodePt } from '@shared/nodeNames'
 import { runTreeAuto } from '@shared/treeAuto'
+import { runTreeSolver, type SolverResult } from '@shared/treeSolver'
+import { HighsWorker } from './build/HighsWorker'
 import { runAuto, type AutoMetas } from '@shared/itemAuto'
 import type { SlotEvaluation } from '@shared/evaluate'
 import { nodeGainRows, withConditions } from '@shared/nodeGains'
@@ -737,6 +739,68 @@ if (firstInstance) app.whenReady().then(() => {
     }
   })
   ipcMain.handle('arvoreAuto:cancel', () => { if (treeRun) treeRun.cancel = true })
+  // Fase 15 (solver): a árvore inteira de uma vez pelo HiGHS, com o PoB medindo; depois a árvore automática (guloso)
+  // com os mesmos pontos, na mesma build de partida, para comparar. Tudo num motor separado.
+  let solverRun: { cancel: boolean } | undefined
+  ipcMain.handle('arvoreSolver:run', async (_e, params: unknown) => {
+    if (!builds || !buildLoaded || !builds.lastXml || !enginePaths) return { ok: false, error: 'importe a build primeiro' }
+    if (solverRun || treeRun) return { ok: false, error: 'já está calculando' }
+    const o = (params && typeof params === 'object' ? params : {}) as Record<string, unknown>
+    const modo = o.modo === 'zero' ? 'zero' : 'livres'
+    const livres = Math.max(0, Math.min(130, Math.floor(Number(o.livres) || 0)))
+    if (modo === 'livres' && livres < 1) return { ok: false, error: 'sem pontos livres para gastar' }
+    const tracks = tracksOf(o.tracks)
+    const m = (o.metas && typeof o.metas === 'object' ? o.metas : {}) as Record<string, unknown>
+    const num = (v: unknown) => (typeof v === 'number' && v > 0 ? v : undefined)
+    const metasOk = {
+      res: (Array.isArray(m.res) ? m.res : []).filter((x): x is (typeof RES_OK)[number] => RES_OK.includes(x)),
+      life: num(m.life), mana: num(m.mana), es: num(m.es), req: true
+    }
+    const lock = (Array.isArray(o.lock) ? o.lock : []).filter((x): x is number => typeof x === 'number')
+    const comparar = o.comparar !== false
+    const run = (solverRun = { cancel: false })
+    const worker = new EngineProcess(enginePaths, 600000)
+    const highs = new HighsWorker()
+    const send = (p: unknown) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('arvoreSolver:progress', p) }
+    try {
+      send({ fase: 'ligando um motor separado', rodada: 0, rodadas: 3 })
+      await worker.start()
+      const st = settings.get()
+      const carregar = async () => {
+        await worker.request('load_xml', { xml: builds!.lastXml! })
+        if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
+        if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
+        if (st.conditionsAuto) await worker.request('conditions_apply', { data: COND_TEXT })
+      }
+      await carregar()
+      const pesos = pesosDe(st.notaObjetivo, st.notaPesoDano)
+      const t0 = Date.now()
+      const r: SolverResult = await runTreeSolver((c, p) => (worker.request as (c: string, p: unknown) => Promise<never>)(c, p), (lp) => highs.solve(lp, 30),
+        { modo, livres, tracks, pesos, metas: metasOk, lock }, send, () => run.cancel)
+      log(`solver da árvore (${modo}, ${r.budget} pontos): ${r.rodadas.map((x) => `${x.metodo} ${x.estimada.toFixed(1)}→${x.real?.toFixed(1) ?? x.erro}`).join('; ')}; nota ${r.depois.nota?.toFixed(2)} em ${Date.now() - t0} ms`)
+      // comparação: a árvore automática (guloso) com os mesmos pontos, na build de partida
+      let guloso: { depois: import('@shared/treeSolver').Medida; passos: number; gastos: number; trocas: number; motivo: string } | undefined
+      if (comparar && !run.cancel) {
+        send({ fase: 'a árvore automática (guloso) com os mesmos pontos, para comparar', rodada: 0, rodadas: 0 })
+        await carregar()
+        const ref = { CombinedDPS: r.antes.CombinedDPS, TotalNumberOfHits: r.antes.TotalNumberOfHits }
+        const g = await runTreeAuto((c, p) => worker.request(c, p), {
+          budget: livres, maxDist: 3, tracks, pesos, metas: metasOk, ascBudget: 0, maxSwaps: modo === 'zero' ? 10 : 0, lock
+        }, undefined, () => run.cancel)
+        const d = await worker.request('tree_measure', { tracks, pesos, metas: metasOk, ref })
+        guloso = { depois: d, passos: g.passos.length, gastos: g.gastos, trocas: g.passos.filter((x) => x.tipo === 'troca').length, motivo: g.motivo }
+      }
+      return { ok: true, value: { ...r, guloso, metas: metasOk } }
+    } catch (err) {
+      return { ok: false, error: (err as Error).message }
+    } finally {
+      solverRun = undefined
+      highs.stop()
+      worker.stop()
+    }
+  })
+  ipcMain.handle('arvoreSolver:cancel', () => { if (solverRun) solverRun.cancel = true })
+
   // Fase 15d: suportes e mods de item automáticos num motor separado; depois a pessoa aplica o resultado na build.
   let autoRun: { cancel: boolean } | undefined
   ipcMain.handle('autoItens:run', async (_e, params: unknown) => {
@@ -1113,6 +1177,13 @@ if (firstInstance) app.whenReady().then(() => {
     }
     log(`árvore automática aplicada: ${list.length} passo(s)`)
     return montarFeito(r!)
+  }))
+  ipcMain.handle('arvoreSolver:aplicar', (_e, nodes: unknown) => tenta(async () => {
+    const list = (Array.isArray(nodes) ? nodes : []).filter((x) => x && typeof x.id === 'number').map((x) => ({ id: x.id as number, ...(typeof x.attr === 'number' ? { attr: x.attr as number } : {}) }))
+    if (!list.length) throw new Error('árvore vazia')
+    const r = await builds!.montar('tree_set', { nodes: list })
+    log(`árvore do solver aplicada: ${list.length} nó(s)`)
+    return montarFeito(r)
   }))
   ipcMain.handle('autoItens:aplicar', (_e, p: unknown) => tenta(async () => {
     const o = (p && typeof p === 'object' ? p : {}) as Record<string, unknown>

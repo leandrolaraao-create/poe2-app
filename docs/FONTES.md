@@ -126,6 +126,15 @@ Se a árvore do PoB mudar de versão (pasta nova em `TreeData/`, como `0_6`), tr
 | Quem usa | A CI em toda PR e em todo push na main (Linux e Windows), e a checagem semanal do PoB novo |
 | Atualizar | Só de propósito, depois de entender por que o número mudou (patch aprovado): `GOLDEN_UPDATE=1 npx vitest run tests/golden.test.ts` e commit dos arquivos. |
 
+## 11. Solver HiGHS (árvore pelo solver)
+
+| | |
+|---|---|
+| O que é | O HiGHS (licença MIT), solver de programação inteira, no pacote npm `highs` (WebAssembly, sem programa à parte). Só escolhe o conjunto de nós; todos os números vêm do PoB (item 1). |
+| Versão | `highs` 1.16.0 (`package.json`), escolhido em 10/12/2026 depois de comparar com o OR-Tools CP-SAT em 2 builds de teste (mesmas árvores; HiGHS de 0,1 a 0,8 s, CP-SAT até 60 s sem provar a melhor no modo de refazer a árvore). |
+| Onde | `node_modules/highs` (no instalador fica fora do app.asar, `asarUnpack`), roda numa thread separada (`src/main/build/HighsWorker.ts`) |
+| Atualizar | `npm install highs@<versão> --save` e `npx vitest run tests/fase16.test.ts` (modelo e árvore final = PoB sozinho). |
+
 ## O que o app NÃO usa (decidido)
 
 POESESSID, poe.ninja, poe.re (AGPL), poe2db, Client.txt, leitura da tela e leitura da memória do jogo.

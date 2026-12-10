@@ -14,6 +14,7 @@ extraResources:
 asarUnpack:
   - node_modules/uiohook-napi/**
   - node_modules/electron-overlay-window/**
+  - node_modules/highs/**
 npmRebuild: false
 win:
   target:
