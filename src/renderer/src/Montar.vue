@@ -1,14 +1,17 @@
 <script setup lang="ts">
-// Fase 12a: montagem manual (escopo do Leandro, 10/12/2026: em duas partes; esta é a 1ª, sem a árvore).
+// Fase 12a/12b: montagem manual (escopo do Leandro, 10/12/2026: em duas partes; 12b = árvore por busca e lista).
 // Cada mudança vai para o motor do PoB e passa a valer no app inteiro, até a próxima importação.
 import { computed, onMounted, ref, watch } from 'vue'
-import type { ClassList, GemEdit, GemGroup, GemGroups } from '@shared/montar'
+import type { ClassList, GemEdit, GemGroup, GemGroups, TreeNode, TreeState } from '@shared/montar'
+import type { SkillRef } from '@shared/ascRank'
+import { nodeLabel, passaLimite, pequeno, searchNodes, treeRows, type TreeRow } from '@shared/treeRank'
+import { notaCurta, pctTxt, type Pesos } from '@shared/nota'
 import type { EquippedSlot, GemCatalog, GemInfo } from '@shared/engine'
 import type { ImportResult, Result } from '@shared/ipc'
 import { gemPt } from '@shared/gemNames'
 import { SLOT_PT } from '@shared/sealFormat'
 
-const props = defineProps<{ hasBuild: boolean; level?: number; source?: string }>()
+const props = defineProps<{ hasBuild: boolean; level?: number; source?: string; skills: SkillRef[]; pesos: Pesos }>()
 const emit = defineEmits<{ (e: 'build', r: ImportResult): void }>()
 
 const busy = ref(false)
@@ -60,7 +63,9 @@ async function call<T>(p: Promise<Result<T>>, msg?: string): Promise<T | undefin
 }
 async function reload(): Promise<void> {
   if (!props.hasBuild) return
-  const [g, c, i] = await Promise.all([window.app.montarGemas(), window.app.gemCatalog(), window.app.montarItens()])
+  const [g, c, i, t] = await Promise.all([window.app.montarGemas(), window.app.gemCatalog(), window.app.montarItens(), window.app.montarArvore()])
+  if (t.ok) tree.value = t.value
+  ganhos.value = undefined
   if (g.ok) {
     groups.value = g.value
     edits.value = Object.fromEntries(arr(g.value.groups).map((x) => [x.index, arr(x.gems).filter((y) => y.id).map((y) => ({ id: y.id!, level: y.level ?? 1, quality: y.quality ?? 0 }))]))
@@ -113,6 +118,50 @@ async function exportar(): Promise<void> {
   if (c) code.value = c
 }
 const voltar = async () => applied(await call(window.app.montarVoltar(), 'De volta à build importada.'))
+// ---- 12b: árvore passiva
+const tree = ref<TreeState>()
+const busca = ref('')
+const filtro = ref<'pegar' | 'pegos' | 'todos'>('pegar')
+const MAX = 20
+const achados = computed(() => (tree.value ? searchNodes(tree.value, busca.value, filtro.value) : []))
+const primeiros = computed(() => achados.value.slice(0, MAX))
+const ganhos = ref<TreeRow[]>()
+watch(primeiros, () => (ganhos.value = undefined))
+// com o ganho calculado, a lista fica na ordem da melhor nota de cada nó (skill X); sem dado no fim
+const melhor = (id: number) => Math.max(-Infinity, ...(porNo.value.get(id) ?? []).map((r) => r.nota[0]?.valor ?? -Infinity))
+const mostrados = computed(() => (ganhos.value ? [...primeiros.value].sort((a, b) => melhor(b.id) - melhor(a.id)) : primeiros.value))
+const porNo = computed(() => {
+  const m = new Map<number, TreeRow[]>()
+  for (const r of ganhos.value ?? []) (m.get(r.id) ?? m.set(r.id, []).get(r.id)!).push(r)
+  return m
+})
+const pegos = computed(() => (tree.value?.nodes ?? []).filter((n) => n.alloc))
+const pegosGrandes = computed(() => pegos.value.filter((n) => n.type === 'Notable' || n.type === 'Keystone' || n.ascendancy || n.type === 'Socket'))
+const pegosAtributo = computed(() => pegos.value.filter((n) => n.attribute))
+const contaAttr = computed(() => [1, 2, 3].map((i) => ({ i, c: pegosAtributo.value.filter((n) => n.attr === i).length })).filter((x) => x.c).map((x) => `${attrNome(x.i)} ×${x.c}`).join(', '))
+const pegosPequenos = computed(() => pegos.value.filter((n) => !pegosGrandes.value.includes(n) && !n.attribute))
+const skillNome = (s?: SkillRef) => (s ? gemPt(s.name) ?? s.name : '')
+const attrNome = (i: number) => tree.value?.attributes[i - 1]?.stats.join(' · ') ?? `opção ${i}`
+const efeitos = (n: TreeNode) => (n.statsPt?.length ? n.statsPt : n.stats)
+const plainSkills = () => props.skills.map((s) => ({ group: s.group, active: s.active }))
+async function calcGanhos(): Promise<void> {
+  const g = await call(window.app.montarArvoreGanhos(primeiros.value.map((n) => n.id), plainSkills()))
+  if (g) ganhos.value = treeRows(g, { dano: props.pesos.dano, defesa: props.pesos.defesa })
+}
+const pegar = async (n: TreeNode, attr?: number) => applied(await call(window.app.montarPegar(n.id, attr), `${nodeLabel(n, tree.value)} pego.`))
+const tirarNo = async (n: TreeNode) => applied(await call(window.app.montarTirarNo(n.id), `${nodeLabel(n, tree.value)} tirado.`))
+const trocaAttr = async (n: TreeNode, attr: number) => applied(await call(window.app.montarAtributo(n.id, attr), 'Atributo trocado.'))
+const porId = computed(() => new Map((tree.value?.nodes ?? []).map((n) => [n.id, n])))
+// nó do caminho: nome em pt ou efeito; nó de atributo no caminho fica com a mesma escolha (como o PoB faz ao pegar)
+function nomeId(id: number, attr?: number): string {
+  const n = porId.value.get(id)
+  if (!n) return 'sem dado'
+  if (n.attribute && !n.alloc) return attr ? `Atributo: ${attrNome(attr)}` : 'Nó de atributo'
+  return nodeLabel(n, tree.value)
+}
+const pct = (v?: number) => (v === undefined ? 'sem dado' : pctTxt(v))
+const pts = (r: TreeRow) => r.op === 'pegar' ? `gasta ${r.points}` : `devolve ${r.points}${r.ascPoints ? ` + ${r.ascPoints} da ascensão` : ''}`
+
 const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JSON.stringify(arr(g.gems).filter((y) => y.id).map((y) => ({ id: y.id, level: y.level ?? 1, quality: y.quality ?? 0 })))
 </script>
 
@@ -122,7 +171,6 @@ const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JS
     <p class="destaque">
       Monte uma build do zero ou mude a build atual: gemas, itens e nível. Cada mudança é calculada pelo PoB e passa a
       valer no <b>app inteiro</b> (selo, rankings, otimizador) até você importar de novo ou voltar à build importada.
-      A árvore passiva vem na próxima parte (12b).
     </p>
     <p v-if="error" class="erro">{{ error }}</p>
     <p v-if="ok" class="ganho">✓ {{ ok }}</p>
@@ -158,6 +206,71 @@ const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JS
           <input v-model.number="level" type="number" min="1" max="100" :disabled="busy" />
           <button :disabled="busy || level === props.level" @click="nivel">Aplicar</button>
         </div>
+      </div>
+
+      <div class="card">
+        <h3>Árvore passiva</h3>
+        <p v-if="tree" class="opts">
+          <span>Pontos: <b :class="{ perda: tree.points.used > tree.points.usedMax }">{{ tree.points.used }}</b> de {{ tree.points.usedMax }}</span>
+          <span>Ascensão: <b :class="{ perda: tree.points.ascUsed > tree.points.ascMax }">{{ tree.points.ascUsed }}</b> de {{ tree.points.ascMax }}</span>
+          <span class="muted">Conjunto de armas: {{ tree.points.weaponSet1 }} e {{ tree.points.weaponSet2 }} de {{ tree.points.weaponSetMax }}</span>
+        </p>
+        <p class="muted mini">Os limites são os do aviso do PoB. O app pega nós na árvore normal (não no conjunto de armas). Pegar um nó pega o caminho mais curto até ele, como no PoB; tirar um nó tira junto o que só se liga por ele.</p>
+        <div class="opts">
+          <input v-model="busca" class="busca" placeholder="Buscar nó: nome ou efeito (ex.: mana, raio, atributo)" :disabled="busy" />
+          <select v-model="filtro" :disabled="busy">
+            <option value="pegar">dá para pegar</option><option value="pegos">já pegos</option><option value="todos">todos</option>
+          </select>
+          <button :disabled="busy || !mostrados.length" @click="calcGanhos">Calcular ganho dos {{ mostrados.length }} mostrados</button>
+        </div>
+        <p v-if="busca.trim()" class="muted mini">{{ achados.length }} nó(s){{ achados.length > MAX ? `; mostrando os ${MAX} mais perto` : '' }}. Nome em português só dos notáveis (lista oficial do trade); os outros aparecem pelo efeito.
+          <template v-if="ganhos && props.skills.length">Dano de {{ props.skills.map(skillNome).join(' e ') }}; nota pelo objetivo da aba Critérios.</template></p>
+        <table v-if="mostrados.length" class="arv">
+          <template v-for="n in mostrados" :key="n.id">
+            <tr :class="{ pego: n.alloc }">
+              <td><b>{{ nodeLabel(n, tree) }}</b><span v-if="n.ascendancy" class="tag">ascensão</span><span v-if="n.type === 'Keystone'" class="tag">chave</span>
+                <div v-if="!pequeno(n) && !n.attribute" class="muted mini">{{ efeitos(n).join(' · ') || 'sem efeito listado' }}</div></td>
+              <td class="muted">{{ n.alloc ? 'pego' : n.dist !== undefined ? `${n.dist} ponto(s)` : 'sem caminho' }}<div v-if="tree && passaLimite(n, tree)" class="perda mini">passa do limite</div></td>
+              <td>
+                <template v-if="n.alloc"><button :disabled="busy" class="perda" @click="tirarNo(n)">Tirar</button></template>
+                <template v-else-if="n.dist !== undefined && n.attribute">
+                  <button v-for="i in [1, 2, 3]" :key="i" :disabled="busy" @click="pegar(n, i)">Pegar {{ attrNome(i) }}</button>
+                </template>
+                <button v-else-if="n.dist !== undefined" :disabled="busy" @click="pegar(n)">Pegar</button>
+              </td>
+            </tr>
+            <tr v-for="(r, j) in porNo.get(n.id) ?? []" :key="`${n.id}-${j}`" class="ganho-linha">
+              <td colspan="3">
+                <span v-if="r.attr" class="muted">{{ attrNome(r.attr) }}: </span>
+                <span>{{ pts(r) }}</span>
+                <span v-for="(d, k) in r.dps" :key="k"> · {{ skillNome(props.skills[k]) }} <b :class="{ ganho: (d ?? 0) > 0, perda: (d ?? 0) < 0 }">{{ pct(d) }}</b></span>
+                <span> · golpes aguentados <b :class="{ ganho: (r.golpes ?? 0) > 0, perda: (r.golpes ?? 0) < 0 }">{{ pct(r.golpes) }}</b></span>
+                <span v-if="r.nota[0]"> · <b>{{ notaCurta(r.nota[0]) }}</b></span>
+                <div v-if="r.extras.length" class="mini">{{ r.extras.join(' · ') }}</div>
+                <div v-if="r.path.length" class="muted mini">caminho: {{ r.path.length }} nó(s) antes ({{ r.path.map((id) => nomeId(id, r.pathAttr)).join('; ') }})</div>
+                <div v-if="r.dependents.length" class="muted mini">sai junto: {{ r.dependents.map((id) => nomeId(id)).join('; ') }}</div>
+              </td>
+            </tr>
+          </template>
+        </table>
+        <details v-if="tree" class="pegos">
+          <summary>Nós pegos ({{ pegos.length }})</summary>
+          <div class="gems">
+            <span v-for="n in pegosGrandes" :key="n.id" class="chip">{{ nodeLabel(n, tree) }}<a href="#" title="tirar" @click.prevent="!busy && tirarNo(n)">✕</a></span>
+          </div>
+          <details class="pegos">
+            <summary>Nós de atributo ({{ pegosAtributo.length }}: {{ contaAttr }})</summary>
+            <div v-for="n in pegosAtributo" :key="n.id" class="opts mini">
+              <select :value="n.attr" :disabled="busy" @change="trocaAttr(n, Number(($event.target as HTMLSelectElement).value))">
+                <option v-for="i in [1, 2, 3]" :key="i" :value="i">{{ attrNome(i) }}</option>
+              </select>
+              <a href="#" title="tirar" @click.prevent="!busy && tirarNo(n)">✕</a>
+            </div>
+          </details>
+          <div class="gems">
+            <span v-for="n in pegosPequenos" :key="n.id" class="chip mini">{{ efeitos(n).join(' · ') || nodeLabel(n, tree) }}<a href="#" title="tirar" @click.prevent="!busy && tirarNo(n)">✕</a></span>
+          </div>
+        </details>
       </div>
 
       <div class="card">
@@ -245,4 +358,11 @@ textarea { width: 100%; box-sizing: border-box; }
 .ganho { color: #5fd3b5; }
 .perda { color: #f2884b; }
 .mini { font-size: .85em; }
+.busca { min-width: 24em; }
+.arv { width: 100%; border-collapse: collapse; }
+.arv td { padding: 4px 8px 4px 0; vertical-align: top; border-top: 1px solid #2c2620; }
+.arv tr.ganho-linha td { border-top: none; padding-left: 1.2em; }
+.arv button { margin-right: 4px; }
+.pego b { color: #e8cd8e; }
+.pegos summary { cursor: pointer; margin: 8px 0; }
 </style>

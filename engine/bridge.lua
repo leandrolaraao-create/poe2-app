@@ -1510,6 +1510,155 @@ function commands.export_xml()
 	return { xml = build:SaveDB("code") }
 end
 
+-- Fase 12b: árvore passiva na montagem manual. Pegar e tirar pelos mesmos caminhos do PoB (AllocNode com o caminho
+-- mais curto, DeallocNode com o que só se liga por ele, SwitchAttributeNode para o atributo escolhido). Os pontos
+-- seguem a conta do PoB (CountAllocNodes e o limite de EstimatePlayerProgress em Build.lua).
+local function treeNodeOk(node, asc)
+	if node.type == "ClassStart" or node.type == "AscendClassStart" then return false end
+	if node.ascendancyName and node.ascendancyName ~= asc then return false end
+	return node.isAttribute or node.type == "Socket" or (node.sd and #node.sd > 0)
+end
+
+local function treePoints()
+	local spec = build.spec
+	local used, ascUsed, _, _, ws1, ws2 = spec:CountAllocNodes()
+	local out = build.calcsTab.mainOutput or {}
+	local extra = out.ExtraPoints or 0
+	local wsMax = (build.maxWeaponSets or 0) + (out.PassivePointsToWeaponSetPoints or 0)
+	return { used = used - math.min(ws1, ws2), usedMax = 99 + (build.maxWeaponSets or 0) + extra, weaponSet1 = ws1, weaponSet2 = ws2,
+		weaponSetMax = wsMax, ascUsed = ascUsed, ascMax = 8 }
+end
+
+-- Todos os nós que dá para pegar ou tirar (árvore normal e a ascensão atual), com o estado de agora.
+function commands.tree_state()
+	requireBuild()
+	local spec = build.spec
+	local asc = spec.curAscendClassName
+	local nodes = {}
+	for id, node in pairs(spec.nodes) do
+		if treeNodeOk(node, asc) then
+			local attr
+			if node.isAttribute and node.alloc then
+				for i, o in ipairs(node.options or {}) do if o.dn == node.dn then attr = i end end
+			end
+			nodes[#nodes + 1] = { id = id, name = node.dn or node.name, type = node.type, stats = node.isAttribute and not node.alloc and {} or node.sd or {},
+				alloc = node.alloc and true or false, dist = (not node.alloc and node.path) and node.pathDist or nil,
+				attribute = node.isAttribute and true or nil, attr = attr, ascendancy = node.ascendancyName and true or nil,
+				weaponSet = (node.alloc and node.allocMode and node.allocMode > 0) and node.allocMode or nil }
+		end
+	end
+	table.sort(nodes, function(a, b) return a.id < b.id end)
+	local attrs = {}
+	for _, n in pairs(spec.nodes) do
+		if n.isAttribute and n.options then
+			for i, o in ipairs(n.options) do attrs[i] = { name = o.dn or o.name, stats = o.sd or {} } end
+			break
+		end
+	end
+	return { points = treePoints(), nodes = nodes, attributes = attrs }
+end
+
+-- Cópia de um nó de atributo com a opção escolhida (como SwitchAttributeNode, sem gravar na build).
+local function attrCopy(node, idx)
+	local nn = copyTableSafe(build.spec.tree.nodes[node.id], true, true)
+	build.spec:ReplaceNode(nn, nn.options[idx])
+	build.spec.tree:ProcessStats(nn)
+	return nn
+end
+
+-- O que muda ao pegar (com o caminho) ou tirar (com o que depende) cada nó. Nó de atributo ainda não pego: uma
+-- linha por escolha; os nós de atributo do caminho ficam com a mesma escolha, como faz o PoB ao pegar.
+function commands.tree_gains(p)
+	requireBuild()
+	local spec = build.spec
+	local asc = spec.curAscendClassName
+	local tracks = validTracks(p)
+	local base = runCalc()
+	local res = { before = pickStats(base.player.output), beforeDps = dpsPorSkill(tracks), nodes = {} }
+	local ids = p.ids or {}
+	assert(#ids <= 60, "no máximo 60 nós por vez")
+	for _, rid in ipairs(ids) do
+		local id = tonumber(rid)
+		local node = id and spec.nodes[id]
+		if node and treeNodeOk(node, asc) then
+			if node.alloc then
+				local rem, n, nAsc, dep = {}, 0, 0, {}
+				for _, d in ipairs(node.depends or {}) do
+					if d.alloc then
+						rem[d] = true
+						if d.type ~= "ClassStart" and d.type ~= "AscendClassStart" and d.isFreeAllocate == nil then
+							if d.ascendancyName then
+								if not d.isMultipleChoiceOption then nAsc = nAsc + 1 end
+							else n = n + 1 end
+						end
+						if d ~= node then dep[#dep + 1] = d.id end
+					end
+				end
+				table.sort(dep)
+				local ov = { removeNodes = rem }
+				-- dependents = ids (a tela dá o nome em pt ou o efeito)
+				res.nodes[#res.nodes + 1] = { id = id, op = "remove", refund = n, refundAsc = nAsc, dependents = dep,
+					after = pickStats(runCalc(ov).player.output), dps = dpsPorSkill(tracks, ov) }
+			elseif node.path and node.pathDist then
+				local opts = node.isAttribute and { 1, 2, 3 } or { false }
+				for _, idx in ipairs(opts) do
+					local add, path = {}, {}
+					for _, n in ipairs(node.path) do
+						local pick = n
+						if n.isAttribute and n.options then pick = attrCopy(n, idx or spec.attributeIndex or 1) end
+						add[pick] = true
+						if n ~= node then path[#path + 1] = n.id end
+					end
+					local ov = { addNodes = add }
+					res.nodes[#res.nodes + 1] = { id = id, op = "add", attr = idx or nil, pathAttr = idx or spec.attributeIndex or 1, cost = node.pathDist, path = path,
+						after = pickStats(runCalc(ov).player.output), dps = dpsPorSkill(tracks, ov) }
+				end
+			end
+		end
+	end
+	return res
+end
+
+function commands.tree_alloc(p)
+	requireBuild()
+	local spec = build.spec
+	local node = spec.nodes[tonumber(p.id) or -1]
+	assert(node and treeNodeOk(node, spec.curAscendClassName), "nó desconhecido")
+	assert(not node.alloc, "o nó já está pego")
+	assert(node.path, "o nó não se liga à árvore")
+	if node.isAttribute then
+		local idx = tonumber(p.attr)
+		assert(idx and node.options and node.options[idx], "escolha o atributo do nó")
+		spec:SwitchAttributeNode(node.id, idx)
+		spec.attributeIndex = idx
+	end
+	spec:AllocNode(node)
+	return refresh()
+end
+
+function commands.tree_dealloc(p)
+	requireBuild()
+	local spec = build.spec
+	local node = spec.nodes[tonumber(p.id) or -1]
+	assert(node and node.alloc, "o nó não está pego")
+	assert(node.type ~= "ClassStart" and node.type ~= "AscendClassStart", "o início da classe não sai")
+	spec:DeallocNode(node)
+	return refresh()
+end
+
+-- Troca o atributo de um nó de atributo já pego (como o menu do PoB "Modify Attribute").
+function commands.tree_attr(p)
+	requireBuild()
+	local spec = build.spec
+	local node = spec.nodes[tonumber(p.id) or -1]
+	assert(node and node.alloc and node.isAttribute, "nó de atributo pego não encontrado")
+	local idx = tonumber(p.attr)
+	assert(idx and node.options and node.options[idx], "atributo desconhecido")
+	spec:SwitchAttributeNode(node.id, idx)
+	spec:BuildAllDependsAndPaths()
+	return refresh()
+end
+
 -- Fase 2: "Por que esse número?". A conta do PoB (breakdown, o mesmo da aba Calcs) e de onde vem cada parte
 -- (modDB:Tabulate guarda a origem de cada mod: item, nó, gema, missão, atributo). Nada é calculado aqui.
 local EXPLAIN_MODS = {

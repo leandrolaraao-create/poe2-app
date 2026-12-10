@@ -173,6 +173,12 @@ export interface EngineCommands {
   gem_group_remove: { params: { group: number }; result: BuildSummary }
   unequip: { params: { slot: string }; result: BuildSummary }
   export_xml: { params: Record<string, never>; result: { xml: string } }
+  /** fase 12b: árvore passiva */
+  tree_state: { params: Record<string, never>; result: import('./montar').TreeState }
+  tree_gains: { params: { ids: number[]; tracks?: { group: number; active: number }[] }; result: import('./montar').TreeGains }
+  tree_alloc: { params: { id: number; attr?: number }; result: BuildSummary }
+  tree_dealloc: { params: { id: number }; result: BuildSummary }
+  tree_attr: { params: { id: number; attr: number }; result: BuildSummary }
   /** fase 10: nós da ascensão atual (pegar, tirar, trocar), com o dano de cada skill pedida */
   ascend_gains: { params: { tracks?: { group: number; active: number }[] }; result: import('./ascRank').AscGains }
   compare: { params: { raw: string; slots?: Record<string, true>; track?: { group: number; active: number }[] }; result: CompareResult }
