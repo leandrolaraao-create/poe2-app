@@ -13,7 +13,7 @@ import { pctTxt } from '@shared/nota'
 import { gameNum } from '@shared/numFormat'
 import { gemPt } from '@shared/gemNames'
 
-const props = defineProps<{ tree: TreeState; skills: SkillRef[] }>()
+const props = defineProps<{ tree: TreeState; skills: SkillRef[]; metasRef?: { metas: TreeMetas; n: number } }>()
 const emit = defineEmits<{ (e: 'build', r: ImportResult): void }>()
 
 const livres = computed(() => Math.max(0, props.tree.points.levelMax - props.tree.points.used))
@@ -26,6 +26,15 @@ const mana = ref<number>()
 const es = ref<number>()
 const dps = ref<number>()
 const maxDist = ref(3)
+// 15c: "Usar como metas" na build de referência preenche os campos (a pessoa ainda pode mudar antes de calcular)
+const daRef = ref(false)
+watch(() => props.metasRef?.n, () => {
+  const m = props.metasRef?.metas
+  if (!m) return
+  res.value = [...(m.res ?? [])]
+  life.value = m.life; mana.value = m.mana; es.value = m.es; dps.value = m.dps
+  daRef.value = true
+})
 // pontos de ascensão que a pessoa tem (padrão: os que a build já usa); o app não sabe em que nível cada provação libera
 const temAsc = computed(() => props.tree.nodes.some((n) => n.ascendancy))
 const ascTem = ref(props.tree.points.ascUsed)
@@ -113,6 +122,7 @@ const linhas = computed(() => {
     <div class="opts">
       <label><input v-model="trocar" type="checkbox" :disabled="busy" /> Depois, trocar nós fracos (até {{ MAX_TROCAS }} trocas: tira um nó que vale pouco e pega outro melhor com os pontos devolvidos)</label>
     </div>
+    <p v-if="daRef" class="muted mini">Metas preenchidas pela build de referência.</p>
     <div class="opts">
       <span>Resistência no limite:</span>
       <label v-for="x in RES" :key="x.k"><input v-model="res" type="checkbox" :value="x.k" :disabled="busy" /> {{ x.pt }}</label>

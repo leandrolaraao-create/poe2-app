@@ -5,6 +5,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import type { ClassList, GemEdit, GemGroup, GemGroups, TreeNode, TreeState } from '@shared/montar'
 import type { SkillRef } from '@shared/ascRank'
 import ArvoreAuto from './ArvoreAuto.vue'
+import Referencia from './Referencia.vue'
+import type { TreeMetas } from '@shared/montar'
 import { nodeLabel, passaLimite, pequeno, searchNodes, treeRows, type TreeRow } from '@shared/treeRank'
 import { notaCurta, pctTxt, type Pesos } from '@shared/nota'
 import type { EquippedSlot, GemCatalog, GemInfo } from '@shared/engine'
@@ -76,6 +78,7 @@ async function reload(): Promise<void> {
 }
 async function applied(r: ImportResult | undefined): Promise<void> {
   if (!r) return
+  versao.value++
   emit('build', r)
   await reload()
 }
@@ -121,6 +124,10 @@ async function exportar(): Promise<void> {
 const voltar = async () => applied(await call(window.app.montarVoltar(), 'De volta à build importada.'))
 // ---- 12b: árvore passiva
 const tree = ref<TreeState>()
+// 15c: metas vindas da build de referência e um contador que muda a cada mudança da build (para a comparação saber)
+const metasRef = ref<{ metas: TreeMetas; n: number }>()
+const versao = ref(0)
+const usarMetas = (m: TreeMetas) => (metasRef.value = { metas: m, n: (metasRef.value?.n ?? 0) + 1 })
 const busca = ref('')
 const filtro = ref<'pegar' | 'pegos' | 'todos'>('pegar')
 const MAX = 20
@@ -209,6 +216,8 @@ const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JS
         </div>
       </div>
 
+      <Referencia :skills="props.skills" :versao="versao" @metas="usarMetas" />
+
       <div class="card">
         <h3>Árvore passiva</h3>
         <p v-if="tree" class="opts">
@@ -254,7 +263,7 @@ const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JS
             </tr>
           </template>
         </table>
-        <ArvoreAuto v-if="tree" :tree="tree" :skills="props.skills" @build="applied" />
+        <ArvoreAuto v-if="tree" :tree="tree" :skills="props.skills" :metas-ref="metasRef" @build="applied" />
         <details v-if="tree" class="pegos">
           <summary>Nós pegos ({{ pegos.length }})</summary>
           <div class="gems">

@@ -41,6 +41,9 @@ const api: AppApi = {
   onArvoreAutoProgress: (cb) => {
     ipcRenderer.on('arvoreAuto:progress', (_e, p) => cb(p))
   },
+  refCarregar: (code) => ipcRenderer.invoke('ref:carregar', code),
+  refEtapa: (sel) => ipcRenderer.invoke('ref:etapa', JSON.parse(JSON.stringify(sel))),
+  refMinha: () => ipcRenderer.invoke('ref:minha'),
   montarAplicarPassos: (passos) => ipcRenderer.invoke('montar:aplicarPassos', JSON.parse(JSON.stringify(passos))),
   gemCatalog: () => ipcRenderer.invoke('gems:catalog'),
   setMainSkill: (group, active) => ipcRenderer.invoke('build:setMainSkill', group, active),

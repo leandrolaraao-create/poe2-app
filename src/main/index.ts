@@ -27,7 +27,7 @@ import { supportView } from '@shared/supportRanking'
 import { electronAccelerator } from '@shared/hotkeys'
 import { rankGems } from './build/GemRanker'
 import { rankMods } from './build/ModRanker'
-import { encodePobCode } from './build/pobCode'
+import { decodePobCode, encodePobCode } from './build/pobCode'
 import type { GemRankMode } from '@shared/gemRank'
 import { EngineProcess } from './engine/EngineProcess'
 import { resolveEnginePaths } from './engine/paths'
@@ -735,6 +735,44 @@ if (firstInstance) app.whenReady().then(() => {
     }
   })
   ipcMain.handle('arvoreAuto:cancel', () => { if (treeRun) treeRun.cancel = true })
+  // Fase 15c: build de referência, num motor separado (a build do app não muda). Fica só na memória até fechar o app.
+  let refXml: string | undefined
+  let refBusy = false
+  const comRef = async <T>(fn: (w: EngineProcess) => Promise<T>): Promise<Result<T>> => {
+    if (!enginePaths) return { ok: false, error: engineStatus.message ?? 'motor não está pronto' }
+    if (!refXml) return { ok: false, error: 'carregue a build de referência primeiro' }
+    if (refBusy) return { ok: false, error: 'já está calculando' }
+    refBusy = true
+    const w = new EngineProcess(enginePaths)
+    try {
+      await w.start()
+      await w.request('load_xml', { xml: refXml, name: 'referência' })
+      return { ok: true, value: await fn(w) }
+    } catch (err) { return { ok: false, error: (err as Error).message } } finally { refBusy = false; w.stop() }
+  }
+  const selRef = (v: unknown) => {
+    const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+    const id = (x: unknown) => (typeof x === 'number' || typeof x === 'string' ? x : undefined)
+    return { spec: typeof o.spec === 'number' ? o.spec : undefined, itemSet: id(o.itemSet), skillSet: id(o.skillSet), configSet: id(o.configSet) }
+  }
+  ipcMain.handle('ref:carregar', async (_e, code: unknown) => {
+    if (typeof code !== 'string' || !code.trim()) return { ok: false, error: 'cole o código do PoB da build de referência' }
+    try { refXml = decodePobCode(code.trim()) } catch (err) { return { ok: false, error: `código inválido: ${(err as Error).message}` } }
+    const r = await comRef(async (w) => {
+      const sets = await w.request('ref_sets', {})
+      const profile = await w.request('ref_profile', {})
+      return { sets, profile }
+    })
+    if (r.ok) log(`build de referência carregada (${r.value.sets.specs.length} árvore(s))`)
+    else refXml = undefined
+    return r
+  })
+  ipcMain.handle('ref:etapa', (_e, sel: unknown) => comRef((w) => w.request('ref_profile', selRef(sel))))
+  // a build do app no mesmo formato (no motor principal, sem mudar nada)
+  ipcMain.handle('ref:minha', async () => {
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try { return { ok: true, value: await engine.request('ref_profile', {}) } } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
   // Fase 10: nós da ascensão atual para as skills X e Y, num motor separado (o Ctrl+C não espera).
   let ascBusy = false
   ipcMain.handle('asc:run', async (_e, trk: unknown) => {
