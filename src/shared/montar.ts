@@ -47,3 +47,8 @@ export interface TreeSwapStep {
   add?: number; attr?: number; cost?: number; path?: number[] | Record<string, never>; nota?: number; metaFalta?: boolean
   after?: Record<string, number>; dps?: (number | false)[] | Record<string, never>; used?: number
 }
+
+// Fase 15c: build de referência (etapas do PoB).
+export interface RefSet { id: number | string; title: string; points?: number; ascPoints?: number }
+export interface RefSets { specs: RefSet[]; itemSets: RefSet[]; skillSets: RefSet[]; configSets: RefSet[]; active: { spec?: number; itemSet?: number | string; skillSet?: number | string; configSet?: number | string } }
+export interface RefProfile { summary: import('./engine').BuildSummary; missingResist: Record<'Fire' | 'Cold' | 'Lightning' | 'Chaos', number | undefined>; skills: import('./engine').SkillList }

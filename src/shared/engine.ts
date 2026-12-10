@@ -182,6 +182,9 @@ export interface EngineCommands {
   /** fase 15a: um passo da árvore automática (aplica o melhor nó no motor) */
   /** fase 15b: uma troca (tira um nó fraco e pega outro), feita no motor se melhorar de fato */
   tree_swap_step: { params: { free: number; maxDist?: number; maxRemove?: number; skip?: string[]; tracks?: { group: number; active: number }[]; pesos: { dano: number; defesa: number }; metas: import('./montar').TreeMetas }; result: import('./montar').TreeSwapStep }
+  /** fase 15c: etapas da build de referência e o perfil de uma etapa */
+  ref_sets: { params: Record<string, never>; result: import('./montar').RefSets }
+  ref_profile: { params: { spec?: number; itemSet?: number | string; skillSet?: number | string; configSet?: number | string }; result: import('./montar').RefProfile }
   tree_auto_step: { params: { budget: number; asc?: boolean; maxDist?: number; tracks?: { group: number; active: number }[]; pesos: { dano: number; defesa: number }; metas: import('./montar').TreeMetas }; result: import('./montar').TreeAutoStep }
   /** fase 10: nós da ascensão atual (pegar, tirar, trocar), com o dano de cada skill pedida */
   ascend_gains: { params: { tracks?: { group: number; active: number }[] }; result: import('./ascRank').AscGains }

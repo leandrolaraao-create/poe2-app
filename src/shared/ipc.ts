@@ -245,6 +245,10 @@ export interface AppApi {
   arvoreAuto(budget: number, tracks: { group: number; active: number }[], metas: import('./montar').TreeMetas, maxDist?: number, extra?: { ascBudget?: number; maxSwaps?: number }): Promise<Result<import('./treeAuto').TreeAutoResult & { before: Record<string, number>; beforeDps: (number | false)[]; metas: import('./montar').TreeMetas }>>
   cancelArvoreAuto(): Promise<void>
   onArvoreAutoProgress(cb: (p: { gastos: number; budget: number; passos: number; fase: string }) => void): void
+  /** fase 15c: build de referência */
+  refCarregar(code: string): Promise<Result<{ sets: import('./montar').RefSets; profile: import('./montar').RefProfile }>>
+  refEtapa(sel: { spec?: number; itemSet?: number | string; skillSet?: number | string; configSet?: number | string }): Promise<Result<import('./montar').RefProfile>>
+  refMinha(): Promise<Result<import('./montar').RefProfile>>
   montarAplicarPassos(passos: { id: number; attr?: number; remove?: number }[]): Promise<Result<ImportResult>>
   gemCatalog(): Promise<Result<import('./engine').GemCatalog>>
   /** fase 10: nós da ascensão atual para as skills X e Y (motor separado) */

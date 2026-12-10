@@ -1939,6 +1939,44 @@ function commands.tree_swap_step(p)
 	return { done = true, reason = "as trocas previstas não melhoraram no cálculo real" }
 end
 
+-- Fase 15c: build de referência. As etapas são as do próprio PoB (árvores, conjuntos de itens, de gemas e de
+-- configuração, com o título que o autor deu, ex.: "Lvl 1-30"). O app escolhe uma de cada e lê os números.
+function commands.ref_sets()
+	requireBuild()
+	local t, it, sk, cf = build.treeTab, build.itemsTab, build.skillsTab, build.configTab
+	local function lista(order, sets)
+		local out = {}
+		for _, id in ipairs(order or {}) do out[#out + 1] = { id = id, title = (sets[id] and sets[id].title) or "Default" } end
+		return out
+	end
+	-- pontos de cada árvore pela conta do PoB (CountAllocNodes); a árvore só tem os nós montados quando está ativa
+	local specs, ativo = {}, t.activeSpec
+	for i, s in ipairs(t.specList or {}) do
+		if i ~= t.activeSpec then t:SetActiveSpec(i, true); refresh() end
+		local used, ascUsed = build.spec:CountAllocNodes()
+		specs[#specs + 1] = { id = i, title = s.title or "Default", points = used, ascPoints = ascUsed }
+	end
+	if t.activeSpec ~= ativo then t:SetActiveSpec(ativo, true); refresh() end
+	return { specs = specs, itemSets = lista(it.itemSetOrderList, it.itemSets), skillSets = lista(sk.skillSetOrderList, sk.skillSets),
+		configSets = lista(cf.configSetOrderList, cf.configSets),
+		active = { spec = t.activeSpec, itemSet = it.activeItemSetId, skillSet = sk.activeSkillSetId, configSet = cf.activeConfigSetId } }
+end
+
+-- Escolhe a etapa e devolve o perfil: resumo do PoB, falta de resistência até o limite e o dano de cada habilidade.
+function commands.ref_profile(p)
+	requireBuild()
+	local t, it, sk, cf = build.treeTab, build.itemsTab, build.skillsTab, build.configTab
+	if tonumber(p.spec) and t.specList[tonumber(p.spec)] and tonumber(p.spec) ~= t.activeSpec then t:SetActiveSpec(tonumber(p.spec), true) end
+	if p.itemSet and it.itemSets[p.itemSet] and p.itemSet ~= it.activeItemSetId then it:SetActiveItemSet(p.itemSet, true) end
+	if p.skillSet and sk.skillSets[p.skillSet] and p.skillSet ~= sk.activeSkillSetId then sk:SetActiveSkillSet(p.skillSet, true) end
+	if p.configSet and cf.configSets[p.configSet] and p.configSet ~= cf.activeConfigSetId then cf:SetActiveConfigSet(p.configSet, false, true) end
+	local summary = refresh()
+	local out = runCalc().player.output
+	local missing = {}
+	for _, e in ipairs({ "Fire", "Cold", "Lightning", "Chaos" }) do missing[e] = out["Missing" .. e .. "Resist"] end
+	return { summary = summary, missingResist = missing, skills = commands.skills() }
+end
+
 -- Fase 2: "Por que esse número?". A conta do PoB (breakdown, o mesmo da aba Calcs) e de onde vem cada parte
 -- (modDB:Tabulate guarda a origem de cada mod: item, nó, gema, missão, atributo). Nada é calculado aqui.
 local EXPLAIN_MODS = {
