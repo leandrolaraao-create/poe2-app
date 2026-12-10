@@ -6,6 +6,7 @@ import type { ClassList, GemEdit, GemGroup, GemGroups, TreeNode, TreeState } fro
 import type { SkillRef } from '@shared/ascRank'
 import ArvoreAuto from './ArvoreAuto.vue'
 import Referencia from './Referencia.vue'
+import SuportesItensAuto from './SuportesItensAuto.vue'
 import type { TreeMetas } from '@shared/montar'
 import { nodeLabel, passaLimite, pequeno, searchNodes, treeRows, type TreeRow } from '@shared/treeRank'
 import { notaCurta, pctTxt, type Pesos } from '@shared/nota'
@@ -283,6 +284,8 @@ const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JS
           </div>
         </details>
       </div>
+
+      <SuportesItensAuto :skills="props.skills" :items="items" :groups="groups" :level="props.level" :metas-ref="metasRef" @build="applied" />
 
       <div class="card">
         <h3>Gemas</h3>

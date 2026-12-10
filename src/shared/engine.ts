@@ -186,6 +186,14 @@ export interface EngineCommands {
   ref_sets: { params: Record<string, never>; result: import('./montar').RefSets }
   ref_profile: { params: { spec?: number; itemSet?: number | string; skillSet?: number | string; configSet?: number | string }; result: import('./montar').RefProfile }
   tree_auto_step: { params: { budget: number; asc?: boolean; maxDist?: number; tracks?: { group: number; active: number }[]; pesos: { dano: number; defesa: number }; metas: import('./montar').TreeMetas }; result: import('./montar').TreeAutoStep }
+  /** fase 15d: suportes e mods de item automáticos (um passo por vez, aplicado no motor) */
+  support_auto_prepare: { params: { tracks?: { group: number; active: number }[]; keep?: boolean }; result: import('./itemAuto').SupportPrepare }
+  support_auto_step: { params: { tracks?: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; pesos: { dano: number; defesa: number }; slots: number; supportLevel?: number }; result: import('./itemAuto').SupportStep }
+  item_auto_prepare: { params: { tracks?: { group: number; active: number }[]; slots: string[] }; result: import('./itemAuto').ItemPrepare }
+  item_auto_step: { params: { tracks?: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; pesos: { dano: number; defesa: number }; level?: number; range?: number; maxEval?: number }; result: import('./itemAuto').ItemStep }
+  item_molds: { params: { slots?: string[] }; result: { molds: import('./itemAuto').Mold[] | Record<string, never> } }
+  item_mold_apply: { params: { molds: { slot: string; mods: { list: 'prefixes' | 'suffixes'; modId: string; range?: number }[] }[] }; result: BuildSummary }
+  support_set: { params: { group: number; supports: { id: string; level?: number }[] }; result: BuildSummary }
   /** fase 10: nós da ascensão atual (pegar, tirar, trocar), com o dano de cada skill pedida */
   ascend_gains: { params: { tracks?: { group: number; active: number }[] }; result: import('./ascRank').AscGains }
   compare: { params: { raw: string; slots?: Record<string, true>; track?: { group: number; active: number }[] }; result: CompareResult }

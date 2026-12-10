@@ -16,6 +16,7 @@ import { pesosDe } from '@shared/nota'
 import { classPtFrom } from '@shared/montar'
 import { nodePt } from '@shared/nodeNames'
 import { runTreeAuto } from '@shared/treeAuto'
+import { runAuto, type AutoMetas } from '@shared/itemAuto'
 import type { SlotEvaluation } from '@shared/evaluate'
 import { nodeGainRows, withConditions } from '@shared/nodeGains'
 import { conditionView } from '@shared/conditions'
@@ -735,6 +736,58 @@ if (firstInstance) app.whenReady().then(() => {
     }
   })
   ipcMain.handle('arvoreAuto:cancel', () => { if (treeRun) treeRun.cancel = true })
+  // Fase 15d: suportes e mods de item automáticos num motor separado; depois a pessoa aplica o resultado na build.
+  let autoRun: { cancel: boolean } | undefined
+  ipcMain.handle('autoItens:run', async (_e, params: unknown) => {
+    if (!builds || !buildLoaded || !builds.lastXml || !enginePaths) return { ok: false, error: 'importe a build primeiro' }
+    if (autoRun) return { ok: false, error: 'já está calculando' }
+    const o = (params && typeof params === 'object' ? params : {}) as Record<string, unknown>
+    const tracks = tracksOf(o.tracks)
+    if (!tracks.length) return { ok: false, error: 'escolha a habilidade X' }
+    const m = (o.metas && typeof o.metas === 'object' ? o.metas : {}) as Record<string, unknown>
+    const num = (v: unknown) => (typeof v === 'number' && v > 0 ? v : undefined)
+    const metasOk: AutoMetas = {
+      res: (Array.isArray(m.res) ? m.res : []).filter((x): x is (typeof RES_OK)[number] => RES_OK.includes(x)),
+      life: num(m.life), mana: num(m.mana), es: num(m.es), dps: num(m.dps), req: true
+    }
+    const sp = (o.supports && typeof o.supports === 'object' ? o.supports : {}) as Record<string, unknown>
+    const ip = (o.items && typeof o.items === 'object' ? o.items : {}) as Record<string, unknown>
+    const supSlots = Math.max(0, Math.min(5, Math.floor(Number(sp.slots) || 0)))
+    const itemSlots = (Array.isArray(ip.slots) ? ip.slots : []).filter((x): x is string => typeof x === 'string').slice(0, 20)
+    if (!supSlots && !itemSlots.length) return { ok: false, error: 'nada para fazer: marque os suportes ou alguma parte do equipamento' }
+    const level = typeof ip.level === 'number' && ip.level >= 1 && ip.level <= 100 ? Math.floor(ip.level) : undefined
+    const range = ip.range === 1 ? 1 : 0.5
+    const run = (autoRun = { cancel: false })
+    const worker = new EngineProcess(enginePaths)
+    const send = (p: unknown) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('autoItens:progress', p) }
+    try {
+      await worker.start()
+      await worker.request('load_xml', { xml: builds.lastXml })
+      const st = settings.get()
+      if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
+      if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
+      if (st.conditionsAuto) await worker.request('conditions_apply', { data: COND_TEXT })
+      const t0 = Date.now()
+      const before = await worker.request('tree_gains', { ids: [], tracks })
+      const r = await runAuto((c, p) => worker.request(c as 'item_molds', p as Record<string, never>) as never, {
+        tracks, pesos: pesosDe(st.notaObjetivo, st.notaPesoDano), metas: metasOk,
+        supports: supSlots ? { slots: supSlots, keep: sp.keep === true } : undefined,
+        items: itemSlots.length ? { slots: itemSlots, level, range } : undefined
+      }, send, () => run.cancel)
+      // linhas dos mods em português (trade oficial); sem par = inglês com "(en)"
+      const toPt = (l: string) => evaluator?.dict.toPt(l) ?? `${l} (en)`
+      for (const p of r.itens?.passos ?? []) p.linesPt = p.lines.map(toPt)
+      for (const md of r.itens?.molds ?? []) for (const x of md.mods) x.linesPt = (Array.isArray(x.lines) ? x.lines : []).map(toPt)
+      log(`suportes e itens automáticos: ${r.suportes?.passos.length ?? 0} suporte(s), ${r.itens?.passos.length ?? 0} mod(s) em ${Date.now() - t0} ms (${r.suportes?.motivo ?? '-'}; ${r.itens?.motivo ?? '-'})`)
+      return { ok: true, value: { ...r, before: before.before, beforeDps: Array.isArray(before.beforeDps) ? before.beforeDps : [], metas: metasOk } }
+    } catch (err) {
+      return { ok: false, error: (err as Error).message }
+    } finally {
+      autoRun = undefined
+      worker.stop()
+    }
+  })
+  ipcMain.handle('autoItens:cancel', () => { if (autoRun) autoRun.cancel = true })
   // Fase 15c: build de referência, num motor separado (a build do app não muda). Fica só na memória até fechar o app.
   let refXml: string | undefined
   let refBusy = false
@@ -1012,6 +1065,21 @@ if (firstInstance) app.whenReady().then(() => {
     }
     log(`árvore automática aplicada: ${list.length} passo(s)`)
     return montarFeito(r!)
+  }))
+  ipcMain.handle('autoItens:aplicar', (_e, p: unknown) => tenta(async () => {
+    const o = (p && typeof p === 'object' ? p : {}) as Record<string, unknown>
+    let r: ImportResult | undefined
+    const sups = (Array.isArray(o.supports) ? o.supports : []).filter((x) => x && typeof x.id === 'string').map((x) => ({ id: x.id as string, ...(typeof x.level === 'number' ? { level: x.level as number } : {}) }))
+    if (typeof o.group === 'number') r = await builds!.montar('support_set', { group: o.group, supports: sups })
+    const molds = (Array.isArray(o.molds) ? o.molds : []).filter((x) => x && typeof x.slot === 'string' && Array.isArray(x.mods)).map((x) => ({
+      slot: x.slot as string,
+      mods: (x.mods as unknown[]).filter((y): y is { list: 'prefixes' | 'suffixes'; modId: string; range?: number } => !!y && typeof (y as { modId?: unknown }).modId === 'string' && ['prefixes', 'suffixes'].includes((y as { list?: string }).list ?? ''))
+        .map((y) => ({ list: y.list, modId: y.modId, ...(typeof y.range === 'number' ? { range: y.range } : {}) }))
+    }))
+    if (molds.length) r = await builds!.montar('item_mold_apply', { molds })
+    if (!r) throw new Error('nada para aplicar')
+    log(`suportes e itens automáticos aplicados: ${sups.length} suporte(s), ${molds.length} molde(s)`)
+    return montarFeito(r)
   }))
   ipcMain.handle('montar:atributo', (_e, id: unknown, attr: unknown) => tenta(async () => {
     if (typeof id !== 'number' || typeof attr !== 'number') throw new Error('nó ou atributo inválido')

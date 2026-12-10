@@ -1,0 +1,237 @@
+<script setup lang="ts">
+// Fase 15d (pedido do Leandro, 10/12/2026): o app escolhe os suportes da habilidade X e os mods de item, com as
+// mesmas metas e a mesma nota da árvore automática. Os mods vêm dos dados do jogo que o PoB traz, pelo tier que cabe
+// no nível (sem preço: a fase 6 está em stand by). Roda num motor separado; só entra na build com "Aplicar".
+import { computed, ref, watch } from 'vue'
+import type { GemGroups, TreeMetas } from '@shared/montar'
+import type { SkillRef } from '@shared/ascRank'
+import type { EquippedSlot } from '@shared/engine'
+import type { ImportResult } from '@shared/ipc'
+import type { AutoMetas, AutoResult } from '@shared/itemAuto'
+import { pctDe } from '@shared/modRank'
+import { pctTxt } from '@shared/nota'
+import { gameNum } from '@shared/numFormat'
+import { gemPt } from '@shared/gemNames'
+import { SLOT_PT } from '@shared/sealFormat'
+
+const props = defineProps<{ skills: SkillRef[]; items: EquippedSlot[]; groups?: GemGroups; level?: number; metasRef?: { metas: TreeMetas; n: number } }>()
+const emit = defineEmits<{ (e: 'build', r: ImportResult): void }>()
+
+const X = computed(() => props.skills[0])
+const skillNome = (s?: SkillRef) => (s ? gemPt(s.name) ?? s.name : '')
+const grupoX = computed(() => props.groups?.groups.find((g) => g.index === X.value?.group))
+const suportesHoje = computed(() => (grupoX.value?.gems ?? []).filter((g) => g.support))
+const fazSup = ref(true)
+const nSup = ref(Math.max(1, suportesHoje.value.length))
+watch(() => suportesHoje.value.length, (v) => (nSup.value = Math.max(1, v)))
+const manter = ref(false)
+
+const SLOTS = ['Weapon 1', 'Weapon 2', 'Helmet', 'Body Armour', 'Gloves', 'Boots', 'Amulet', 'Ring 1', 'Ring 2', 'Belt']
+const slotPt = (s: string) => SLOT_PT[s] ?? s
+const partes = computed(() => SLOTS.map((s) => {
+  const e = props.items.find((i) => i.slot === s)
+  const it = e?.item
+  const motivo = !it ? 'vazio' : it.rarity === 'UNIQUE' || it.rarity === 'RELIC' ? 'único: fica como está' : undefined
+  return { slot: s, nome: it?.name ?? '', motivo }
+}).filter((p) => p.motivo !== 'vazio'))
+const marcadas = ref<string[]>([])
+watch(partes, (l) => (marcadas.value = l.filter((p) => !p.motivo).map((p) => p.slot)), { immediate: true })
+const nivel = ref(props.level ?? 1)
+watch(() => props.level, (v) => { if (v) nivel.value = v })
+const faixa = ref<0.5 | 1>(0.5)
+
+const RES = [{ k: 'Fire', pt: 'fogo' }, { k: 'Cold', pt: 'frio' }, { k: 'Lightning', pt: 'raio' }, { k: 'Chaos', pt: 'caos' }] as const
+const res = ref<string[]>(['Fire', 'Cold', 'Lightning'])
+const life = ref<number>()
+const mana = ref<number>()
+const es = ref<number>()
+const dps = ref<number>()
+const daRef = ref(false)
+watch(() => props.metasRef?.n, () => {
+  const m = props.metasRef?.metas
+  if (!m) return
+  res.value = [...(m.res ?? [])]
+  life.value = m.life; mana.value = m.mana; es.value = m.es; dps.value = m.dps
+  daRef.value = true
+}, { immediate: true })
+
+const busy = ref(false)
+const erro = ref('')
+const prog = ref<{ fase: string; passos: number; total: number }>()
+const result = ref<AutoResult & { before: Record<string, number>; beforeDps: (number | false)[]; metas: AutoMetas }>()
+window.app.onAutoItensProgress((p) => (prog.value = p))
+
+async function calcular(): Promise<void> {
+  if (!X.value) return
+  busy.value = true
+  erro.value = ''
+  result.value = undefined
+  prog.value = undefined
+  try {
+    const r = await window.app.autoItens({
+      tracks: props.skills.map((s) => ({ group: s.group, active: s.active })),
+      metas: { res: [...res.value] as TreeMetas['res'], life: life.value || undefined, mana: mana.value || undefined, es: es.value || undefined, dps: dps.value || undefined },
+      supports: fazSup.value && !grupoX.value?.source ? { slots: nSup.value, keep: manter.value } : undefined,
+      items: marcadas.value.length ? { slots: [...marcadas.value], level: nivel.value, range: faixa.value } : undefined
+    })
+    if (r.ok) result.value = r.value
+    else erro.value = r.error
+  } catch (e) { erro.value = (e as Error).message } finally { busy.value = false }
+}
+const cancelar = () => window.app.cancelAutoItens()
+async function aplicar(): Promise<void> {
+  const r0 = result.value
+  if (!r0) return
+  busy.value = true
+  erro.value = ''
+  try {
+    const sup = r0.suportes
+    const keep = sup && manter.value ? suportesHoje.value.filter((g) => g.id).map((g) => ({ id: g.id!, level: g.level })) : []
+    const r = await window.app.aplicarAutoItens({
+      ...(sup ? { group: X.value!.group, supports: [...keep, ...sup.passos.map((p) => ({ id: p.id, level: p.level }))] } : {}),
+      ...(r0.itens?.molds.length ? { molds: r0.itens.molds.map((m) => ({ slot: m.slot, mods: m.mods.map((x) => ({ list: x.list, modId: x.modId, range: x.range })) })) } : {})
+    })
+    if (r.ok) { emit('build', r.value); result.value = undefined }
+    else erro.value = r.error
+  } catch (e) { erro.value = (e as Error).message } finally { busy.value = false }
+}
+
+const fim = computed(() => {
+  const r = result.value
+  if (!r) return undefined
+  const ultItem = r.itens?.passos.at(-1)
+  if (ultItem) return { after: ultItem.after, dps: ultItem.dps }
+  if (r.itens) return r.itens.vazio
+  const ultSup = r.suportes?.passos.at(-1)
+  return ultSup ? { after: ultSup.after, dps: ultSup.dps } : undefined
+})
+const linhas = computed(() => {
+  const r = result.value, f = fim.value
+  if (!r || !f) return []
+  const out: { label: string; antes: string; depois: string; muda?: string; bom?: boolean }[] = []
+  props.skills.forEach((s, i) => {
+    const b = r.beforeDps[i], a = f.dps[i]
+    const p = typeof b === 'number' && typeof a === 'number' ? pctDe(b, a) : undefined
+    out.push({ label: `Dano por segundo de ${skillNome(s)}`, antes: typeof b === 'number' ? gameNum(b) : 'sem dado', depois: typeof a === 'number' ? gameNum(a) : 'sem dado', muda: p === undefined ? undefined : pctTxt(p), bom: (p ?? 0) > 0 })
+  })
+  const g = pctDe(r.before.TotalNumberOfHits, f.after.TotalNumberOfHits)
+  out.push({ label: 'Golpes do alvo aguentados', antes: gameNum(r.before.TotalNumberOfHits), depois: gameNum(f.after.TotalNumberOfHits), muda: g === undefined ? undefined : pctTxt(g), bom: (g ?? 0) > 0 })
+  for (const [k, l] of [['Life', 'Vida'], ['Mana', 'Mana'], ['EnergyShield', 'Escudo de energia']] as const) out.push({ label: l, antes: gameNum(r.before[k]), depois: gameNum(f.after[k]) })
+  for (const x of RES) out.push({ label: `Resistência a ${x.pt}`, antes: `${gameNum(r.before[`${x.k}Resist`])}%`, depois: `${gameNum(f.after[`${x.k}Resist`])}%` })
+  for (const [k, l] of [['Str', 'Força'], ['Dex', 'Destreza'], ['Int', 'Inteligência']] as const) {
+    const req = f.after[`Req${k}`]
+    out.push({ label: l, antes: gameNum(r.before[k]), depois: gameNum(f.after[k]) + (typeof req === 'number' && req > (f.after[k] ?? 0) ? ` (pede ${gameNum(req)})` : '') })
+  }
+  return out
+})
+/** por que cada mod entrou, na ordem em que entrou */
+const porMod = computed(() => new Map((result.value?.itens?.passos ?? []).map((p, i) => [`${p.slot}|${p.modId}`, { ordem: i + 1, modo: p.modo, nota: p.nota }])))
+const lista = (l: 'prefixes' | 'suffixes') => (l === 'prefixes' ? 'prefixo' : 'sufixo')
+</script>
+
+<template>
+  <div class="card">
+    <h3>Suportes e itens automáticos</h3>
+    <p class="muted mini">
+      O app escolhe os suportes da habilidade <b>{{ skillNome(X) || 'X' }}</b> e os mods de cada item, um por vez: enquanto
+      alguma meta falta, o que mais ajuda nela; com as metas batidas, o de maior nota (dano da {{ skillNome(X) || 'X' }} e
+      golpes aguentados, com os pesos da aba Critérios). Os requisitos de atributo das gemas e dos itens sempre contam como meta,
+      e nada que piore uma meta entra. Tudo calculado pelo PoB num motor separado. É uma estimativa: um por vez não garante o
+      melhor conjunto possível.
+    </p>
+    <p v-if="!X" class="erro">Escolha a habilidade X (a principal) na aba Otimizador.</p>
+    <template v-else>
+      <h4>Suportes de {{ skillNome(X) }}</h4>
+      <p v-if="grupoX?.source" class="muted mini">Essa habilidade vem de um item: os suportes dela não são escolhidos aqui.</p>
+      <div v-else class="opts">
+        <label><input v-model="fazSup" type="checkbox" :disabled="busy" /> Escolher</label>
+        <label>Quantos <select v-model.number="nSup" :disabled="busy || !fazSup"><option v-for="n in [1, 2, 3, 4, 5]" :key="n" :value="n">{{ n }}</option></select></label>
+        <label><input v-model="manter" type="checkbox" :disabled="busy || !fazSup" /> Manter os de hoje e só completar</label>
+        <span class="muted mini">hoje: {{ suportesHoje.map((g) => gemPt(g.name) ?? g.name).join(', ') || 'nenhum' }}. O jogo não diz quantos encaixes de suporte a sua gema tem: quem diz é você (padrão: os de hoje).
+          Candidatos: as gemas de suporte comuns liberadas no seu nível e atributos que o PoB deixa apoiar a habilidade (linhagem fica de fora); uma de cada família.</span>
+      </div>
+
+      <h4>Mods dos itens</h4>
+      <div class="opts">
+        <label v-for="p in partes" :key="p.slot" :title="p.nome"><input v-model="marcadas" type="checkbox" :value="p.slot" :disabled="busy || !!p.motivo" /> {{ slotPt(p.slot) }}<span v-if="p.motivo" class="muted mini"> ({{ p.motivo }})</span></label>
+      </div>
+      <div class="opts">
+        <label>Mods até o nível <input v-model.number="nivel" type="number" min="1" max="100" class="num" :disabled="busy" /></label>
+        <label>Valor do mod <select v-model.number="faixa" :disabled="busy"><option :value="0.5">meio da faixa</option><option :value="1">topo da faixa</option></select></label>
+      </div>
+      <p class="muted mini">
+        Cada parte marcada vira um <b>molde</b>: um item raro na mesma base do seu (implícitas, qualidade e runas dele), sem os
+        mods de hoje, com até 3 prefixos e 3 sufixos escolhidos entre os mods do jogo que nascem nessa base (dados do PoB),
+        o tier mais alto que cabe no nível escolhido (o nível do mod é o nível do item). Um mod de cada grupo, como no jogo.
+        Sem preço: o molde mostra o que procurar, não quanto custa. Únicos, corrompidos, frascos e patuás ficam como estão.
+      </p>
+
+      <p v-if="daRef" class="muted mini">Metas preenchidas pela build de referência.</p>
+      <div class="opts">
+        <span>Resistência no limite:</span>
+        <label v-for="x in RES" :key="x.k"><input v-model="res" type="checkbox" :value="x.k" :disabled="busy" /> {{ x.pt }}</label>
+      </div>
+      <div class="opts">
+        <label>Vida mínima <input v-model.number="life" type="number" min="0" class="num2" :disabled="busy" /></label>
+        <label>Mana mínima <input v-model.number="mana" type="number" min="0" class="num2" :disabled="busy" /></label>
+        <label>Escudo de energia mínimo <input v-model.number="es" type="number" min="0" class="num2" :disabled="busy" /></label>
+        <label>Dano por segundo mínimo de {{ skillNome(X) }} <input v-model.number="dps" type="number" min="0" class="num2" :disabled="busy" /></label>
+      </div>
+      <div class="opts">
+        <button :disabled="busy || (!fazSup && !marcadas.length)" @click="calcular">{{ busy && !result ? 'Calculando…' : 'Calcular' }}</button>
+        <button v-if="busy && !result" @click="cancelar">Cancelar</button>
+        <span v-if="busy && prog" class="muted mini">{{ prog.fase }}: {{ prog.passos }} de {{ prog.total }}</span>
+      </div>
+      <p v-if="erro" class="erro">{{ erro }}</p>
+
+      <template v-if="result">
+        <p>
+          <b><template v-if="result.suportes">{{ result.suportes.passos.length }} suporte(s)</template><template v-if="result.suportes && result.itens"> e </template><template v-if="result.itens">{{ result.itens.passos.length }} mod(s) em {{ result.itens.molds.length }} molde(s)</template>.</b>
+          <span class="muted"><template v-if="result.suportes"> Suportes: {{ result.suportes.motivo }}.</template><template v-if="result.itens"> Itens: {{ result.itens.motivo }}.</template></span>
+          <span v-if="result.metaFalta" class="perda"> Alguma meta não foi batida.</span>
+        </p>
+        <table v-if="linhas.length" class="res">
+          <tr><th></th><th>Antes</th><th>Depois</th><th></th></tr>
+          <tr v-for="l in linhas" :key="l.label"><td>{{ l.label }}</td><td>{{ l.antes }}</td><td>{{ l.depois }}</td><td :class="{ ganho: l.bom, perda: l.muda && !l.bom }">{{ l.muda }}</td></tr>
+        </table>
+        <template v-if="result.suportes">
+          <h4>Suportes de {{ skillNome(X) }}</h4>
+          <p v-if="result.suportes.removed.length && !manter" class="muted mini">sai: {{ result.suportes.removed.map((g) => gemPt(g.name) ?? g.name).join(', ') }}</p>
+          <ol class="passos">
+            <li v-for="p in result.suportes.passos" :key="p.id"><b>{{ gemPt(p.name) ?? `${p.name} (en)` }}</b><span v-if="p.level" class="muted"> · Nv {{ p.level }}</span> · {{ p.modo === 'meta' ? 'pela meta' : 'pela nota' }} · nota {{ p.nota !== undefined ? pctTxt(p.nota) : 'sem dado' }}</li>
+          </ol>
+        </template>
+        <template v-if="result.itens">
+          <h4>Moldes de item</h4>
+          <div v-for="m in result.itens.molds" :key="m.slot" class="molde">
+            <b>{{ slotPt(m.slot) }}</b> <span class="muted">· {{ m.baseName }} (raro)</span>
+            <div v-if="!m.mods.length" class="muted mini">nenhum mod ajudou nesta parte</div>
+            <div v-for="x in m.mods" :key="x.modId" class="mini">
+              <span class="tag">{{ lista(x.list) }}</span> {{ (x.linesPt ?? x.lines).join(' / ') }}
+              <span class="muted"> · nível {{ x.level }}<template v-if="porMod.get(`${m.slot}|${x.modId}`)"> · {{ porMod.get(`${m.slot}|${x.modId}`)!.ordem }}º escolhido, {{ porMod.get(`${m.slot}|${x.modId}`)!.modo === 'meta' ? 'pela meta' : 'pela nota' }}</template></span>
+            </div>
+          </div>
+          <p v-if="result.itens.skipped.filter((s) => s.reason !== 'parte vazia').length" class="muted mini">Ficaram como estão: {{ result.itens.skipped.filter((s) => s.reason !== 'parte vazia').map((s) => `${slotPt(s.slot)} (${s.reason})`).join('; ') }}.</p>
+        </template>
+        <div class="opts">
+          <button :disabled="busy" @click="aplicar">Aplicar na build</button>
+          <span class="muted mini">Troca os suportes e põe os moldes no lugar dos itens na build do app (vale no app inteiro; "Voltar à build importada" desfaz).</span>
+        </div>
+      </template>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+h4 { margin: 8px 0 4px; color: #e8cd8e; }
+.opts { display: flex; gap: 0.8rem; align-items: center; flex-wrap: wrap; margin: 0.4rem 0; }
+.num { width: 4em; }
+.num2 { width: 6em; }
+.mini { font-size: .85em; }
+.res td, .res th { padding: 2px 12px 2px 0; text-align: left; }
+.passos li { margin: 3px 0; }
+.molde { margin: 6px 0; padding: 4px 0 4px 8px; border-left: 2px solid #3a3027; }
+.tag { border: 1px solid #6b5a3e; color: #e8cd8e; font-size: .75em; padding: 0 5px; border-radius: 4px; text-transform: uppercase; letter-spacing: .06em; }
+.ganho { color: #5fd3b5; }
+.perda { color: #f2884b; }
+</style>
