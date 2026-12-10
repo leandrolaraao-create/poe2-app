@@ -18,11 +18,14 @@ function why(stat: string, slot: string): void {
 }
 
 const nf = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 })
+const nf2 = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 })
 function fmt(d: Delta, suffix = ''): string {
   if (d.before === undefined || d.after === undefined) return 'sem dado'
   const diff = d.diff ?? 0
   const sign = diff > 0 ? '+' : diff < 0 ? '−' : '±'
   const pct = d.pct !== undefined && Math.abs(diff) > 0 ? ` (${sign}${nf.format(Math.abs(d.pct))}%)` : ''
+  // modificador do PoB (ex.: velocidade de movimento 1,42 = 142%): mostra como multiplicador, sem arredondar para 1
+  if (d.key === 'EffectiveMovementSpeedMod') return `×${nf2.format(d.before)} → ×${nf2.format(d.after)}${pct}`
   return `${gameNum(d.before)}${suffix} → ${gameNum(d.after)}${suffix}${pct}`
 }
 /** linha que não muda fica escondida (DPS sempre aparece; "sem dado" também, para não sumir em silêncio) */
