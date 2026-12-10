@@ -114,8 +114,8 @@ export function explainView(e: Explanation): ExplainView {
     partes: arr(e.partes).map((p) => ({ nome: PARTE_PT[p.nome] ?? `${p.nome} (en)`, valor: p.valor, op: p.op === 'x' ? '×' : p.op })),
     grupos: TIPOS.map((t) => {
       const linhas = fontes.filter((f) => f.tipo === t.tipo).map((f) => ({ de: origemPt(f), mod: MOD_PT[f.mod] ?? `${f.mod} (en)`, valor: f.valor }))
-      // o PoB soma BASE e INC; MORE ele multiplica com arredondamento próprio, e no dano cada tipo entra num lugar: sem total inventado
-      const total = t.tipo !== 'MORE' && e.stat !== 'CombinedDPS' ? linhas.reduce((a, l) => a + l.valor, 0) : undefined
+      // o PoB soma BASE e INC; MORE ele multiplica com arredondamento próprio, e nos números da habilidade cada tipo de mod entra num lugar: sem total inventado
+      const total = t.tipo !== 'MORE' && !e.skill ? linhas.reduce((a, l) => a + l.valor, 0) : undefined
       return { ...t, total, linhas: linhas.sort((a, b) => Math.abs(b.valor) - Math.abs(a.valor)) }
     }).filter((g) => g.linhas.length),
     config: config.filter((c) => !/^quest/.test(c.var)).map((c) => ({ rotulo: c.rotulo, valor: c.valor === 'true' ? 'ligada' : c.valor })),

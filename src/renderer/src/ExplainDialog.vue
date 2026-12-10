@@ -68,8 +68,8 @@ watch(() => props.req, async (r) => {
             </tr>
           </table>
         </div>
-        <p v-if="variosMods" class="muted">
-          Só os mods de dano, velocidade e crítico que valem para a habilidade principal. Cada tipo entra num ponto diferente da conta,
+        <p v-if="variosMods && view.skill" class="muted">
+          Só os mods que valem para a habilidade principal. Cada tipo de mod entra num ponto diferente da conta,
           então o app não soma as linhas.
         </p>
 

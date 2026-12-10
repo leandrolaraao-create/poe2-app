@@ -48,7 +48,7 @@ function onAlvo(v: string): void {
       <div v-if="alvo.dano.length" class="danoin">
         <span class="k">Dano do inimigo por golpe (o PoB usa na vida efetiva):</span>
         <span v-for="d in alvo.dano" :key="d.rotulo" class="par">{{ d.rotulo }} {{ d.valor }}</span>
-        <span v-if="alvo.critico" class="par">crítico {{ alvo.critico }}</span>
+        <span v-if="alvo.critico" class="par">chance de crítico do inimigo {{ alvo.critico }}</span>
       </div>
     </div>
 
