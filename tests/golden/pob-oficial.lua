@@ -1,11 +1,12 @@
 -- Números de referência calculados pelo PoB sozinho, pelo mesmo caminho da tela do PoB
 -- (loadBuildFromXML + build.calcsTab.mainOutput), sem a ponte do app no meio.
--- Uso (cwd = pasta src/ do PoB): luajit pob-oficial.lua <arquivo.xml>
+-- Uso (cwd = pasta src/ do PoB): luajit pob-oficial.lua <arquivo.xml> [None|Boss|Pinnacle|Uber]
 -- Saída: uma linha JSON no stdout com { version, output = { campo = número } }.
 local out = io.stdout
 print = function(...) io.stderr:write(table.concat({ ... }, "\t"), "\n") end
 io.write = function(...) return io.stderr:write(...) end
 local file = arg[1]
+local alvo = arg[2] -- o HeadlessWrapper sobrescreve arg
 package.path = "../runtime/lua/?.lua;../runtime/lua/?/init.lua;lua/?.lua;lua/?/init.lua;./?.lua;" .. package.path
 -- alguns arquivos do PoB começam com uma linha "#@"
 local function loadStripped(name)
@@ -28,6 +29,13 @@ local xml = f:read("*a")
 f:close()
 loadBuildFromXML(xml, "golden")
 runCallback("OnFrame")
+-- 2º argumento opcional: o alvo (caixa "Is the enemy a Boss?"), escolhido como na tela de Configuração do PoB
+if alvo then
+	build.configTab.input.enemyIsBoss = alvo
+	build.configTab:BuildModList()
+	build.buildFlag = true
+	runCallback("OnFrame")
+end
 local o = build.calcsTab.mainOutput
 local t = {}
 for k, v in pairs(o) do

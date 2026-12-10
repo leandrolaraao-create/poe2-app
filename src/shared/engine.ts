@@ -14,6 +14,11 @@ export type StatKey =
   | 'MinMaximumHitTaken'
   | 'EffectiveMovementSpeedMod' | 'LifeRegenRecovery' | 'StunThreshold'
   | 'CritMultiplier' | 'TotalDotDPS' | 'BleedDPS' | 'IgniteDPS' | 'PoisonDPS' | 'AreaOfEffectRadius' | 'ProjectileCount' | 'MeleeEvadeChance' | 'ProjectileEvadeChance' | 'DeflectChance' | 'EnergyShieldRegenRecovery' | 'EnergyShieldRecharge' | 'EnergyShieldRechargeDelay' | 'ManaRegenRecovery' | 'LifeLeechGainRate' | 'ManaLeechGainRate'
+  // fase 3: aba Dano e defesa
+  | 'ImpaleDPS' | 'CullMultiplier' | 'AverageDamage' | 'PhysicalHitAverage' | 'FireHitAverage' | 'ColdHitAverage' | 'LightningHitAverage' | 'ChaosHitAverage'
+  | 'SpellEvadeChance' | 'SpellProjectileEvadeChance' | 'EffectiveProjectileBlockChance' | 'EffectiveSpellProjectileBlockChance'
+  | 'AilmentThreshold' | 'StunAvoidChance' | 'EHPSurvivalTime' | 'LifeRecharge'
+  | 'PhysicalEnemyDamage' | 'FireEnemyDamage' | 'ColdEnemyDamage' | 'LightningEnemyDamage' | 'ChaosEnemyDamage' | 'EnemyCritChance'
 
 export type Stats = Partial<Record<StatKey, number>>
 
@@ -61,6 +66,23 @@ export interface BuildSummary {
   skillGroups?: number
   /** penalidade de resistência elemental da config do PoB; ausente = padrão do PoB (-60, fim de jogo) */
   resistPenalty?: number
+  /** fase 3: o inimigo que o PoB usa na conta */
+  alvo?: AlvoInfo
+}
+
+/** As 4 opções da caixa "Is the enemy a Boss?" do PoB */
+export type EnemyType = 'None' | 'Boss' | 'Pinnacle' | 'Uber'
+export const ENEMY_TYPES: EnemyType[] = ['None', 'Boss', 'Pinnacle', 'Uber']
+
+export interface AlvoInfo {
+  tipo?: EnemyType
+  nivel?: number
+  /** o nível veio da Configuração (senão é o padrão do PoB) */
+  nivelDaConfig?: boolean
+  /** resistFogo, resistFrio, resistRaio, resistCaos, armadura, evasao */
+  valores?: Record<string, number>
+  /** quais valores a pessoa digitou na Configuração (o resto é o padrão do PoB para o tipo) */
+  daConfig?: Record<string, boolean>
 }
 
 export interface SkillGroup {
@@ -138,7 +160,7 @@ export interface EngineCommands {
   support_ranking: { params: { seconds?: number }; result: SupportRanking }
   compare: { params: { raw: string; slots?: Record<string, true>; track?: { group: number; active: number }[] }; result: CompareResult }
   /** caixas liga/desliga do grafo de condições só ficam liberadas depois de um `conditions` */
-  set_config: { params: { name: 'resistancePenalty'; value: number | null } | { name: string; value: boolean | null }; result: BuildSummary }
+  set_config: { params: { name: 'resistancePenalty'; value: number | null } | { name: 'enemyIsBoss'; value: EnemyType | null } | { name: string; value: boolean | null }; result: BuildSummary }
   /** dataPath = caminho do condicoes.json, ou data = o texto dele; depois de carregado, pode vir vazio */
   conditions: { params: { dataPath?: string; data?: string }; result: ConditionsReport }
   conditions_apply: { params: { dataPath?: string; data?: string }; result: { ligadas: ConditionBoxOn[] | Record<string, never>; summary: BuildSummary } }
@@ -323,6 +345,11 @@ export interface ComboResult {
 }
 
 export type ExplainStat = 'CombinedDPS' | 'Life' | 'EnergyShield' | 'Mana' | 'Spirit' | 'ManaRegenRecovery' | 'FireResist' | 'ColdResist' | 'LightningResist' | 'ChaosResist'
+  // fase 3 (aba Dano e defesa)
+  | 'TotalDPS' | 'AverageHit' | 'AverageDamage' | 'Speed' | 'CritChance' | 'CritMultiplier' | 'HitChance' | 'TotalDotDPS' | 'IgniteDPS' | 'BleedDPS' | 'PoisonDPS'
+  | 'Armour' | 'Evasion' | 'MeleeEvadeChance' | 'ProjectileEvadeChance' | 'SpellEvadeChance' | 'EffectiveBlockChance' | 'EffectiveSpellBlockChance' | 'DeflectChance'
+  | 'TotalEHP' | 'PhysicalMaximumHitTaken' | 'FireMaximumHitTaken' | 'ColdMaximumHitTaken' | 'LightningMaximumHitTaken' | 'ChaosMaximumHitTaken'
+  | 'LifeRegenRecovery' | 'EnergyShieldRegenRecovery' | 'EnergyShieldRecharge' | 'StunThreshold' | 'EffectiveMovementSpeedMod'
 /** Resposta do explain: tudo vem do PoB (breakdown da aba Calcs e a origem que o PoB guarda em cada mod). */
 export interface Explanation {
   stat: ExplainStat

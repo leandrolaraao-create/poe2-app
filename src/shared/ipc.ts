@@ -1,5 +1,5 @@
 // Contrato entre o processo principal e a interface.
-import type { BuildSummary, SkillList } from './engine'
+import type { BuildSummary, EnemyType, SkillList } from './engine'
 import type { ItemEvaluation } from './evaluate'
 
 export interface EngineStatus {
@@ -64,6 +64,8 @@ export interface AppSettings {
   trackedSkills: string[]
   /** penalidade de resistência usada nas contas: null = a que veio no código do PoB; senão 0, -10 … -60 */
   resistPenalty: number | null
+  /** fase 3: alvo das contas (caixa "Is the enemy a Boss?" do PoB) para o app inteiro; null = o que veio no código do PoB */
+  enemyType: EnemyType | null
   /** liga sozinho as caixas da Configuração do PoB quando a build aplica o estado e o PoB calcula (grafo de condições) */
   conditionsAuto: boolean
   /** posição e tamanho da janela de análise, em % da janela do jogo */
@@ -118,6 +120,8 @@ export interface PanelPayload {
   busy?: string
   /** ordem dos critérios do ranking (nomes curtos), para mostrar no topo */
   order?: string[]
+  /** fase 3: alvo das contas (nome em português), sempre à vista */
+  alvo?: string
 }
 
 export interface OverlaySkill {
@@ -217,6 +221,7 @@ export interface AppApi {
   clearOverlay(): Promise<void>
   /** null = usar a do código do PoB */
   setResistPenalty(value: number | null): Promise<Result<BuildSummary>>
+  setEnemyType(value: EnemyType | null): Promise<Result<BuildSummary>>
   /** ganho de cada nó da árvore até maxDist pontos de distância */
   nodeGains(maxDist: number): Promise<Result<NodeGainRow[]>>
   /** "Por que esse número?": a conta do PoB e de onde vem cada parte; com item = com ele no slot */

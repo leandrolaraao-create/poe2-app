@@ -1,4 +1,4 @@
-import type { BuildSummary, SkillList } from '@shared/engine'
+import type { BuildSummary, EnemyType, SkillList } from '@shared/engine'
 import type { BuildSource } from '@shared/ipc'
 import type { EngineProcess } from '../engine/EngineProcess'
 import { decodePobCode } from './pobCode'
@@ -42,6 +42,11 @@ export class BuildService {
   /** Penalidade de resistência da config do PoB. null = a que veio no código. */
   setResistPenalty(value: number | null): Promise<BuildSummary> {
     return this.engine.request('set_config', { name: 'resistancePenalty', value })
+  }
+
+  /** fase 3: alvo das contas; null = o do código do PoB */
+  setEnemyType(value: EnemyType | null): Promise<BuildSummary> {
+    return this.engine.request('set_config', { name: 'enemyIsBoss', value })
   }
 
   setMainSkill(group: number, active: number): Promise<BuildSummary> {

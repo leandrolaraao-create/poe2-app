@@ -5,7 +5,8 @@ import { initLog, log } from './log'
 import { APP_EXE, ENGINE_EXE, isStale, killIfNamed, readAlive, writeAlive } from './instance'
 import { hotKeyLabel } from '@shared/hotkeys'
 import { join } from 'node:path'
-import type { BuildSummary } from '@shared/engine'
+import { ENEMY_TYPES, type BuildSummary, type EnemyType } from '@shared/engine'
+import { alvoNome } from '@shared/danoDefesa'
 import type { AppSettings, CopyKeyTrace, Diagnostics, EngineStatus, EvaluationRecord, ImportResult, Result, SealPayload } from '@shared/ipc'
 import { electronMemory, processMemoryMB, processPrivateMB } from './engine/diagnostics'
 import type { GameWindowState } from './overlay/attach'
@@ -298,12 +299,20 @@ async function conditionsNow() {
   return conditionView(report, condOn, settings.get().conditionsAuto, toPt, COND_ESTADOS, condGains)
 }
 
-/** Depois de qualquer importação: penalidade escolhida, janela de análise zerada, skills no overlay. */
+/** Penalidade e alvo escolhidos no app valem para toda build importada (fase 3: o alvo vale para o app inteiro). */
+async function applyAppConfig(r: ImportResult): Promise<ImportResult> {
+  if (!builds) return r
+  const { resistPenalty: pen, enemyType } = settings.get()
+  if (pen !== null) r = { ...r, summary: await builds.setResistPenalty(pen) }
+  if (enemyType !== null) r = { ...r, summary: await builds.setEnemyType(enemyType) }
+  overlay.setAlvo(alvoNome(r.summary.alvo?.tipo))
+  return r
+}
+
+/** Depois de qualquer importação: penalidade e alvo escolhidos, janela de análise zerada, skills no overlay. */
 async function afterImport(r: ImportResult): Promise<ImportResult> {
   buildLoaded = true
-  // A penalidade escolhida no app vale para toda build importada.
-  const pen = settings.get().resistPenalty
-  if (pen !== null && builds) r = { ...r, summary: await builds.setResistPenalty(pen) }
+  r = await applyAppConfig(r)
   const cs = await applyConditions(true)
   if (cs) r = { ...r, summary: cs }
   overlay.clearPanel()
@@ -323,8 +332,7 @@ async function loadPobFile(file: string, keepRanking: boolean): Promise<ImportRe
   log(`build importada (arquivo do PoB${keepRanking ? ', atualização' : ''})`)
   if (!keepRanking) return afterImport(r)
   buildLoaded = true
-  const pen = settings.get().resistPenalty
-  let out = pen !== null ? { ...r, summary: await builds.setResistPenalty(pen) } : r
+  let out = await applyAppConfig(r)
   const cs = await applyConditions(true)
   if (cs) out = { ...out, summary: cs }
   await refreshOverlaySkills()
@@ -611,6 +619,8 @@ if (firstInstance) app.whenReady().then(() => {
       await worker.request('load_xml', { xml: builds.lastXml })
       const pen = settings.get().resistPenalty
       if (pen !== null) await worker.request('set_config', { name: 'resistancePenalty', value: pen })
+      const alvo = settings.get().enemyType
+      if (alvo !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: alvo })
       if (settings.get().conditionsAuto) await worker.request('conditions_apply', { data: COND_TEXT })
       const list = await worker.request('skills', {})
       const current = list.groups.flatMap((g) => g.actives.filter((a) => a.name).map((a) => ({ name: a.name!, dps: a.CombinedDPS })))
@@ -648,6 +658,18 @@ if (firstInstance) app.whenReady().then(() => {
     try {
       const summary = await builds.setResistPenalty(saved.resistPenalty)
       // As resistências mudaram: recalcula os itens da sessão com a penalidade nova.
+      await recalcRanked()
+      return { ok: true, value: summary }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  ipcMain.handle('build:setEnemyType', async (_e, value: unknown) => {
+    if (!builds || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    if (value !== null && !ENEMY_TYPES.includes(value as EnemyType)) return { ok: false, error: 'alvo inválido' }
+    const saved = settings.set({ ...settings.get(), enemyType: value as EnemyType | null })
+    try {
+      const summary = await builds.setEnemyType(saved.enemyType)
+      overlay.setAlvo(alvoNome(summary.alvo?.tipo))
+      // o alvo muda dano e defesa: recalcula os itens da sessão e o selo com o alvo novo
       await recalcRanked()
       return { ok: true, value: summary }
     } catch (err) { return { ok: false, error: (err as Error).message } }

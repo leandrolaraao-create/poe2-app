@@ -165,6 +165,14 @@ export class Overlay {
   private order: CriterionId[] = [...DEFAULT_RANK_ORDER]
   private bySlot: Record<string, CriterionId[]> = {}
 
+  private alvo?: string
+  /** fase 3: o alvo das contas aparece no topo da janela de análise */
+  setAlvo(nome: string | undefined): void {
+    if (nome === this.alvo) return
+    this.alvo = nome
+    this.sendPanel()
+  }
+
   /** ordem dos critérios escolhida nas Configurações; a lista é reordenada na hora */
   setRankOrder(order: CriterionId[], bySlot: Record<string, CriterionId[]> = {}): void {
     this.order = order
@@ -247,7 +255,7 @@ export class Overlay {
     const groups = rankBySlot(this.ranked, this.order, this.bySlot).map((g) => ({ ...g, slotLabels: g.slotCriteria?.map(short) }))
     const payload: PanelPayload = {
       visible: this.panelVisible || this.editing, editing: this.editing, groups, errors: this.errors, markers: this.rankMarkers(groups), rect: this.rect,
-      skills: this.skills, busy: this.busy, order: this.order.map(short)
+      skills: this.skills, busy: this.busy, order: this.order.map(short), alvo: this.alvo
     }
     win.webContents.send('panel:update', payload)
     if ((payload.visible || payload.markers.length > 0) && !win.isVisible()) win.showInactive()
