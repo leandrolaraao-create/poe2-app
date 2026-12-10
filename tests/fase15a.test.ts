@@ -58,6 +58,24 @@ describe.skipIf(!hasTestEngine())('fase 15a (motor)', () => {
       expect(diffs(s.after, last)).toEqual([])
     }
     expect(diffs(last, pobOficial((await b.request('export_xml', {})).xml))).toEqual([])
+
+    // 15b: trocas de nós fracos; repetir (tirar + pegar) noutro motor = mesmos números = PoB sozinho
+    const t1 = Date.now()
+    let trocas = 0
+    for (let i = 0; i < 3; i++) {
+      const sw = await a.request('tree_swap_step', { free: 0, maxDist: 3, tracks: [{ group: 1, active: 1 }], pesos: { dano: 0.5, defesa: 0.5 }, metas: { res: ['Fire', 'Cold', 'Lightning'] } })
+      if (sw.done) { console.log('15b parou:', sw.reason); break }
+      trocas++
+      expect(sw.nota!).toBeGreaterThan(0.05)
+      expect(sw.cost!).toBeGreaterThan(0)
+      expect(sw.cost!).toBeLessThanOrEqual(sw.refund!)
+      await b.request('tree_dealloc', { id: sw.remove! })
+      last = (await b.request('tree_alloc', { id: sw.add!, ...(sw.attr ? { attr: sw.attr } : {}) })).stats as Record<string, number>
+      expect(diffs(sw.after!, last)).toEqual([])
+    }
+    console.log(`15b: ${trocas} troca(s) em ${((Date.now() - t1) / 1000).toFixed(1)} s`)
+    expect(trocas).toBeGreaterThan(0)
+    expect(diffs(last, pobOficial((await b.request('export_xml', {})).xml))).toEqual([])
   }, 600000)
 
   it('build do zero: metas de resistência e vida primeiro; repetir os passos = PoB sozinho', async () => {
@@ -66,14 +84,23 @@ describe.skipIf(!hasTestEngine())('fase 15a (motor)', () => {
     const cat = await a.request('gem_catalog', {})
     const spark = (Array.isArray(cat.actives) ? cat.actives : []).find((g) => g.name === 'Spark')!
     for (const e of [a, b]) {
-      await e.request('new_build', { classId: sorc.id, ascendClassId: 0, level: 30 })
+      await e.request('new_build', { classId: sorc.id, ascendClassId: (Array.isArray(sorc.ascendancies) ? sorc.ascendancies : [])[0]!.id, level: 30 })
       await e.request('gem_group_set', { gems: [{ id: spark.id, level: spark.level ?? 1, quality: 0 }] })
     }
     const st = await a.request('tree_state', {})
     let budget = st.points.levelMax - st.points.used
     expect(budget).toBeGreaterThan(10)
     const steps: { id: number; attr?: number; modo?: string; after: Record<string, number> }[] = []
-    while (budget > 0 && steps.length < 8) {
+    // 15b: 4 pontos de ascensão primeiro
+    let asc = 4
+    while (asc > 0) {
+      const s = await a.request('tree_auto_step', { asc: true, budget: asc, maxDist: 3, tracks: [{ group: 1, active: 1 }], pesos: { dano: 0.5, defesa: 0.5 }, metas: { res: ['Fire', 'Cold', 'Lightning'], life: 600 } })
+      if (s.done) break
+      steps.push({ id: s.id!, attr: s.attr, modo: 'asc', after: s.after! })
+      asc -= s.cost!
+    }
+    expect((await a.request('tree_state', {})).points.ascUsed).toBe(4)
+    while (budget > 0 && steps.length < 12) {
       const s = await a.request('tree_auto_step', { budget, maxDist: 3, tracks: [{ group: 1, active: 1 }], pesos: { dano: 0.5, defesa: 0.5 }, metas: { res: ['Fire', 'Cold', 'Lightning'], life: 600 } })
       if (s.done) break
       steps.push({ id: s.id!, attr: s.attr, modo: s.modo, after: s.after! })

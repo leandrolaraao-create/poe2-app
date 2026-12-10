@@ -1684,6 +1684,9 @@ function commands.tree_auto_step(p)
 	local metas = p.metas or {}
 	local pesos = p.pesos or {}
 	local budget = math.floor(tonumber(p.budget) or 0)
+	-- p.asc: só nós da ascensão atual, com os pontos de ascensão (budget) que a pessoa diz ter
+	local asc = p.asc and spec.curAscendClassName or nil
+	if p.asc and (not asc or asc == "None") then return { done = true, reason = "a build não tem ascensão" } end
 	local maxDist = math.min(math.max(1, math.floor(tonumber(p.maxDist) or 4)), 6)
 	if budget < 1 then return { done = true, reason = "sem pontos" } end
 	-- tudo com a skill X como principal (um cálculo por candidato dá o dano de X, os golpes e as metas)
@@ -1732,7 +1735,8 @@ function commands.tree_auto_step(p)
 	local function scan(lo, hi)
 	for id, node in pairs(spec.nodes) do
 		if not node.alloc and node.path and node.pathDist and node.pathDist >= lo and node.pathDist <= math.min(hi, budget)
-			and not node.ascendancyName and not granted[id] and node.type ~= "ClassStart" and node.type ~= "Socket"
+			and ((asc and node.ascendancyName == asc and node.type ~= "AscendClassStart") or (not asc and not node.ascendancyName))
+			and not granted[id] and node.type ~= "ClassStart" and node.type ~= "Socket"
 			and (node.isAttribute or (node.sd and #node.sd > 0)) then
 			local temAttr = false
 			for _, n in ipairs(node.path) do if n.isAttribute then temAttr = true end end
@@ -1773,9 +1777,15 @@ function commands.tree_auto_step(p)
 		end
 	end
 	local node = spec.nodes[pick.id]
-	local path = {}
-	for _, n in ipairs(node.path) do if n ~= node then path[#path + 1] = n.id end end
+	local pathNodes = {}
+	for _, n in ipairs(node.path) do if n ~= node then pathNodes[#pathNodes + 1] = n end end
+	local u0, a0 = spec:CountAllocNodes()
 	commands.tree_alloc({ id = pick.id, attr = pick.attr })
+	local path = {}
+	for _, n in ipairs(pathNodes) do if build.spec.nodes[n.id] and build.spec.nodes[n.id].alloc then path[#path + 1] = n.id end end
+	local u1, a1 = build.spec:CountAllocNodes()
+	-- custo real pela conta do PoB (nó grátis ou opção de escolha não gasta ponto)
+	pick.cost = asc and (a1 - a0) or (u1 - u0)
 	local after = runCalc()
 	return { done = false, id = pick.id, attr = pick.attr, cost = pick.cost, path = path, modo = modo, nota = pick.nota, longe = longe or nil,
 		semMetaPerto = (modo == "nota" and bFalta > 0) or nil,
@@ -1803,6 +1813,130 @@ function commands.tree_attr(p)
 	spec:SwitchAttributeNode(node.id, idx)
 	spec:BuildAllDependsAndPaths()
 	return refresh()
+end
+
+-- Fase 15b: trocar nós fracos. Tira um nó pego (com o que só se liga por ele) e pega outro com os pontos devolvidos
+-- (mais os livres), quando o caminho do novo continua ligado a um nó que fica. A escolha usa o cálculo do PoB com o nó
+-- tirado e o caminho somado; depois a troca é feita de verdade (DeallocNode + AllocNode) e medida de novo. Se o número
+-- real não melhora, a build volta ao que era e a troca seguinte é tentada.
+function commands.tree_swap_step(p)
+	requireBuild()
+	local spec = build.spec
+	local tracks = validTracks(p)
+	local metas, pesos = p.metas or {}, p.pesos or {}
+	local livres = math.max(0, math.floor(tonumber(p.free) or 0))
+	local maxDist = math.min(math.max(1, math.floor(tonumber(p.maxDist) or 3)), 6)
+	local maxRem = math.min(math.max(1, math.floor(tonumber(p.maxRemove) or 4)), 8)
+	local skip = {}
+	for _, k in ipairs(p.skip or {}) do skip[k] = true end
+	local X = tracks[1]
+	local function calc(ov)
+		local o = {}
+		for k, v in pairs(ov or {}) do o[k] = v end
+		if X then
+			o.mainSocketGroup = X.group
+			return withSkill(X, function() return runCalc(o) end)
+		end
+		return runCalc(o)
+	end
+	local bOut = calc().player.output
+	local bFalta = faltaMetas(bOut, metas)
+	local function medir(out)
+		return { nota = notaOf(pctOf(bOut.CombinedDPS, out.CombinedDPS), pctOf(bOut.TotalNumberOfHits, out.TotalNumberOfHits), pesos), falta = faltaMetas(out, metas) }
+	end
+	-- melhora: com meta faltando, diminuir a falta (sem piorar a nota além de 0); sem meta, nota acima de 0,05%
+	local function melhor(m)
+		if m.falta > bFalta + 1e-9 then return nil end
+		if bFalta > 0 and m.falta < bFalta - 1e-9 then return 1e6 * (bFalta - m.falta) + (m.nota or 0) end
+		if m.nota and m.nota > 0.05 then return m.nota end
+		return nil
+	end
+	local cur = spec.attributeIndex or 1
+	-- 1) nós que dá para tirar: o conjunto que sai junto custa até maxRem pontos; os de menor perda primeiro
+	local rems = {}
+	for id, node in pairs(spec.nodes) do
+		if node.alloc and not node.ascendancyName and node.type ~= "ClassStart" and node.type ~= "AscendClassStart" then
+			local set, n = {}, 0
+			for _, d in ipairs(node.depends or {}) do
+				if d.alloc then
+					set[d] = true
+					if d.type ~= "ClassStart" and d.isFreeAllocate == nil and not d.ascendancyName then n = n + 1 end
+					if d.ascendancyName then n = 99 end
+				end
+			end
+			if n >= 1 and n <= maxRem then
+				local m = medir(calc({ removeNodes = set }).player.output)
+				if m.falta <= bFalta + 1e-9 or bFalta > 0 then rems[#rems + 1] = { id = id, set = set, refund = n, nota = m.nota or -1e9, falta = m.falta } end
+			end
+		end
+	end
+	table.sort(rems, function(a, b) local x, y = a.nota / a.refund, b.nota / b.refund; return x > y or (x == y and a.id < b.id) end)
+	-- 2) nós para pegar, medidos sozinhos (os 40 melhores por nota ou meta por ponto)
+	local adds, seen = {}, {}
+	local maxCost = math.min(maxDist, maxRem + livres)
+	for id, node in pairs(spec.nodes) do
+		if not node.alloc and node.path and node.pathDist and node.pathDist >= 1 and node.pathDist <= maxCost
+			and not node.ascendancyName and node.type ~= "ClassStart" and node.type ~= "Socket" and (node.isAttribute or (node.sd and #node.sd > 0)) then
+			local temAttr = false
+			for _, n in ipairs(node.path) do if n.isAttribute then temAttr = true end end
+			local add = {}
+			for _, n in ipairs(node.path) do add[(temAttr and n.isAttribute and n.options) and attrCopy(n, cur) or n] = true end
+			local m = medir(calc({ addNodes = add }).player.output)
+			adds[#adds + 1] = { id = id, node = node, attr = temAttr and cur or nil, cost = node.pathDist, add = add, nota = m.nota or -1e9, falta = m.falta }
+		end
+	end
+	local function addSc(a) return (bFalta > 0 and (bFalta - a.falta) * 1e6 or 0) + a.nota / a.cost end
+	table.sort(adds, function(a, b) local x, y = addSc(a), addSc(b); return x > y or (x == y and a.id < b.id) end)
+	-- 3) pares: os 8 tiros mais fracos × os 40 melhores para pegar
+	local pares = {}
+	for i = 1, math.min(8, #rems) do
+		local r = rems[i]
+		for j = 1, math.min(40, #adds) do
+			local a = adds[j]
+			if a.cost <= r.refund + livres and not skip[r.id .. ":" .. a.id] then
+				local ponta = a.node.path[#a.node.path]
+				local liga = false
+				for _, viz in ipairs(ponta and ponta.linked or {}) do
+					if viz.alloc and not r.set[viz] then liga = true end
+				end
+				if liga then
+					local sc = melhor(medir(calc({ removeNodes = r.set, addNodes = a.add }).player.output))
+					if sc then pares[#pares + 1] = { r = r, a = a, sc = sc } end
+				end
+			end
+		end
+	end
+	table.sort(pares, function(x, y) return x.sc > y.sc or (x.sc == y.sc and (x.r.id < y.r.id or (x.r.id == y.r.id and x.a.id < y.a.id))) end)
+	if #pares == 0 then return { done = true, reason = "nenhuma troca melhora", removals = #rems, adds = #adds } end
+	-- 4) faz de verdade o melhor par que melhora de fato
+	local snap = build:SaveDB("code")
+	for k = 1, math.min(3, #pares) do
+		local par = pares[k]
+		local removed = {}
+		for d in pairs(par.r.set) do if d ~= spec.nodes[par.r.id] then removed[#removed + 1] = d.id end end
+		table.sort(removed)
+		commands.tree_dealloc({ id = par.r.id })
+		local node = build.spec.nodes[par.a.id]
+		if node and not node.alloc and node.path and node.pathDist and node.pathDist <= par.r.refund + livres then
+			local pathNodes = {}
+			for _, n in ipairs(node.path) do if n ~= node then pathNodes[#pathNodes + 1] = n end end
+			local u0 = build.spec:CountAllocNodes()
+			commands.tree_alloc({ id = par.a.id, attr = par.a.attr })
+			-- caminho = o que o PoB pegou de fato (nó no raio de uma joia tipo Intuitive Leap entra sem caminho)
+			local path = {}
+			for _, n in ipairs(pathNodes) do if build.spec.nodes[n.id] and build.spec.nodes[n.id].alloc then path[#path + 1] = n.id end end
+			local m = medir(calc().player.output)
+			if melhor(m) then
+				local used = build.spec:CountAllocNodes()
+				return { done = false, remove = par.r.id, removed = removed, refund = par.r.refund, add = par.a.id, attr = par.a.attr, cost = used - u0, path = path,
+					nota = m.nota, metaFalta = m.falta > 0, after = pickStats(runCalc().player.output), dps = dpsPorSkill(tracks), used = used }
+			end
+		end
+		-- não melhorou de fato (ou o caminho mudou): volta ao que era
+		commands.load_xml({ xml = snap })
+		spec = build.spec
+	end
+	return { done = true, reason = "as trocas previstas não melhoraram no cálculo real" }
 end
 
 -- Fase 2: "Por que esse número?". A conta do PoB (breakdown, o mesmo da aba Calcs) e de onde vem cada parte

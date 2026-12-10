@@ -695,11 +695,13 @@ if (firstInstance) app.whenReady().then(() => {
   // Fase 15a: árvore automática num motor separado; depois a pessoa aplica os passos na build (montagem).
   let treeRun: { cancel: boolean } | undefined
   const RES_OK = ['Fire', 'Cold', 'Lightning', 'Chaos'] as const
-  ipcMain.handle('arvoreAuto:run', async (_e, budget: unknown, trk: unknown, metas: unknown, maxDist: unknown) => {
+  ipcMain.handle('arvoreAuto:run', async (_e, budget: unknown, trk: unknown, metas: unknown, maxDist: unknown, extra: unknown) => {
     if (!builds || !buildLoaded || !builds.lastXml || !enginePaths) return { ok: false, error: 'importe a build primeiro' }
     if (treeRun) return { ok: false, error: 'já está calculando' }
     const b = typeof budget === 'number' ? Math.floor(budget) : 0
-    if (b < 1 || b > 130) return { ok: false, error: 'pontos para gastar de 1 a 130' }
+    const ex = (extra && typeof extra === 'object' ? extra : {}) as { ascBudget?: unknown; maxSwaps?: unknown }
+    if (b < 0 || b > 130) return { ok: false, error: 'pontos para gastar de 0 a 130' }
+    if (b === 0 && !Number(ex.ascBudget) && !Number(ex.maxSwaps)) return { ok: false, error: 'nada para fazer: sem pontos, sem ascensão e sem trocas' }
     const m = (metas && typeof metas === 'object' ? metas : {}) as Record<string, unknown>
     const num = (v: unknown) => (typeof v === 'number' && v > 0 ? v : undefined)
     const metasOk = {
@@ -720,9 +722,10 @@ if (firstInstance) app.whenReady().then(() => {
       const tracks = tracksOf(trk)
       const before = await worker.request('tree_gains', { ids: [], tracks })
       const r = await runTreeAuto((c, p) => worker.request(c, p), {
-        budget: b, maxDist: typeof maxDist === 'number' ? maxDist : 3, tracks, pesos: pesosDe(st.notaObjetivo, st.notaPesoDano), metas: metasOk
+        budget: b, maxDist: typeof maxDist === 'number' ? maxDist : 3, tracks, pesos: pesosDe(st.notaObjetivo, st.notaPesoDano), metas: metasOk,
+        ascBudget: Math.min(8, Math.max(0, Math.floor(Number(ex.ascBudget) || 0))), maxSwaps: Math.min(20, Math.max(0, Math.floor(Number(ex.maxSwaps) || 0)))
       }, send, () => run.cancel)
-      log(`árvore automática: ${r.passos.length} passo(s), ${r.gastos}/${b} pontos em ${Date.now() - t0} ms (${r.motivo})`)
+      log(`árvore automática: ${r.passos.length} passo(s), ${r.gastos}/${b} pontos, ascensão ${r.ascGastos}/${r.ascBudget} em ${Date.now() - t0} ms (${r.motivo}; ${r.motivoAsc ?? '-'}; ${r.motivoTrocas ?? '-'})`)
       return { ok: true, value: { ...r, before: before.before, beforeDps: Array.isArray(before.beforeDps) ? before.beforeDps : [], metas: metasOk } }
     } catch (err) {
       return { ok: false, error: (err as Error).message }
@@ -960,10 +963,15 @@ if (firstInstance) app.whenReady().then(() => {
   }))
   // aplica os passos da árvore automática, um por vez, na build do app (mesmos caminhos do PoB)
   ipcMain.handle('montar:aplicarPassos', (_e, passos: unknown) => tenta(async () => {
-    const list = (Array.isArray(passos) ? passos : []).filter((p) => p && typeof p.id === 'number').map((p) => ({ id: p.id as number, attr: typeof p.attr === 'number' ? (p.attr as number) : undefined }))
+    const list = (Array.isArray(passos) ? passos : []).filter((p) => p && typeof p.id === 'number')
+      .map((p) => ({ id: p.id as number, attr: typeof p.attr === 'number' ? (p.attr as number) : undefined, remove: typeof p.remove === 'number' ? (p.remove as number) : undefined }))
     if (!list.length) throw new Error('nenhum passo para aplicar')
     let r: ImportResult | undefined
-    for (const p of list) r = await builds!.montar('tree_alloc', { id: p.id, ...(p.attr ? { attr: p.attr } : {}) })
+    // troca = tirar (com o que sai junto) e depois pegar, na mesma ordem em que o motor separado fez
+    for (const p of list) {
+      if (p.remove !== undefined) await builds!.montar('tree_dealloc', { id: p.remove })
+      r = await builds!.montar('tree_alloc', { id: p.id, ...(p.attr ? { attr: p.attr } : {}) })
+    }
     log(`árvore automática aplicada: ${list.length} passo(s)`)
     return montarFeito(r!)
   }))

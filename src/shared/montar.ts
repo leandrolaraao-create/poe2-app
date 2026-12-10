@@ -42,3 +42,8 @@ export interface TreeAutoStep {
   /** a meta pediu olhar além da distância escolhida */ longe?: boolean; /** pela nota porque nenhum nó até 6 pontos ajuda na meta */ semMetaPerto?: boolean
   after?: Record<string, number>; dps?: (number | false)[] | Record<string, never>
 }
+export interface TreeSwapStep {
+  done: boolean; reason?: string; remove?: number; removed?: number[] | Record<string, never>; refund?: number
+  add?: number; attr?: number; cost?: number; path?: number[] | Record<string, never>; nota?: number; metaFalta?: boolean
+  after?: Record<string, number>; dps?: (number | false)[] | Record<string, never>; used?: number
+}
