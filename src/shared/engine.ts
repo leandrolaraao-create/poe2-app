@@ -160,6 +160,10 @@ export interface EngineCommands {
   gem_combos: { params: { active: string; combos: string[][] }; result: ComboResult[] | Record<string, never> }
   gem_pairs: { params: { active: string; supports: string[]; partners: string[] }; result: { base: ComboResult; pairs: ComboResult[] | Record<string, never> } }
   support_ranking: { params: { seconds?: number }; result: SupportRanking }
+  /** fase 9: mods de item que nascem na base de cada slot, o de maior nível de cada grupo até `level` (padrão: nível do personagem) */
+  mod_catalog: { params: { level?: number }; result: import('./modRank').ModCatalog }
+  /** fase 9: o item do slot com cada mod a mais, calculado no lugar; base = devolve também os números de antes */
+  mod_gains: { params: { slot: string; base?: boolean; mods: { id: string; lines: string[] }[] }; result: import('./modRank').ModGainsResult }
   compare: { params: { raw: string; slots?: Record<string, true>; track?: { group: number; active: number }[] }; result: CompareResult }
   /** caixas liga/desliga do grafo de condições só ficam liberadas depois de um `conditions` */
   set_config: { params: { name: 'resistancePenalty'; value: number | null } | { name: 'enemyIsBoss'; value: EnemyType | null } | { name: string; value: boolean | null }; result: BuildSummary }

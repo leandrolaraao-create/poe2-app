@@ -1185,6 +1185,96 @@ function commands.conditions_apply(p)
 end
 
 -- =============================================================================================
+-- Fase 9: ranking de atributos pelo tier do mod. Os mods vêm dos dados do jogo que o PoB traz (Data/ModItem.lua):
+-- só prefixos e sufixos que nascem na base do item equipado em cada slot (peso de nascimento > 0 para as tags da base,
+-- a mesma regra do jogo: vale a 1ª tag da lista que a base tem). De cada grupo, o mod de maior nível que cabe no nível
+-- escolhido (o nível do mod é o nível do item; o app usa o do personagem como teto, e a tela diz isso), com o maior
+-- valor da faixa. O teste é o mesmo do editor de itens do PoB: o item do slot com a linha a mais, calculado no lugar.
+local function modSpawns(mod, tags)
+	for i, key in ipairs(mod.weightKey or {}) do
+		if key == "default" or tags[key] then return (mod.weightVal[i] or 0) > 0 end
+	end
+	return false
+end
+-- "+(5-8) to Strength" -> "+8 to Strength"; "Adds (2-3) to (4-5)" -> "Adds 3 to 5" (o topo da faixa)
+local function topoDaFaixa(line)
+	return (line:gsub("%((%-?[%d%.]+)%-(%-?[%d%.]+)%)", function(a, b)
+		local x, y = tonumber(a), tonumber(b)
+		if not x or not y then return nil end
+		return b
+	end))
+end
+local function modLines(mod)
+	local t = {}
+	for i = 1, #mod do t[#t + 1] = mod[i] end
+	return t
+end
+-- item do slot com as linhas a mais (mods explícitos), pelo texto do item, como no editor do PoB
+local function itemComLinhas(item, lines)
+	local raw = item:BuildRaw()
+	for _, l in ipairs(lines) do raw = raw .. "\n" .. l end
+	local it = new("Item"):Item(raw)
+	if not it.quality then it.quality = 0 end
+	return it
+end
+
+function commands.mod_catalog(p)
+	requireBuild()
+	local teto = math.floor(tonumber(p.level) or build.characterLevel or 1)
+	local slots = {}
+	for _, slot in ipairs(equipmentSlots()) do
+		local item = build.itemsTab.items[slot.selItemId]
+		local entry = { slot = slot.slotName, mods = {} }
+		if item and item.base then
+			entry.item = item.name
+			entry.baseName = item.baseName
+			local tags = item.base.tags or {}
+			local best = {}
+			for id, mod in pairs(data.itemMods.Item) do
+				if (mod.type == "Prefix" or mod.type == "Suffix") and mod.group and (mod.level or 0) <= teto and modSpawns(mod, tags) then
+					local cur = best[mod.group]
+					if not cur or mod.level > cur.mod.level or (mod.level == cur.mod.level and id < cur.id) then
+						best[mod.group] = { id = id, mod = mod }
+					end
+				end
+			end
+			for group, b in pairs(best) do
+				local lines = modLines(b.mod)
+				local test = {}
+				for i, l in ipairs(lines) do test[i] = topoDaFaixa(l) end
+				entry.mods[#entry.mods + 1] = { id = b.id, group = group, type = b.mod.type, affix = b.mod.affix, level = b.mod.level, lines = lines, test = test, tags = b.mod.modTags }
+			end
+			table.sort(entry.mods, function(a, b) return a.id < b.id end)
+		end
+		slots[#slots + 1] = entry
+	end
+	return { level = teto, characterLevel = build.characterLevel, slots = slots }
+end
+
+-- Mede cada mod no slot: o item equipado com a linha a mais. Volta os números do PoB antes e depois.
+function commands.mod_gains(p)
+	requireBuild()
+	local slot = build.itemsTab.slots[p.slot]
+	assert(slot, "slot desconhecido: " .. tostring(p.slot))
+	local item = build.itemsTab.items[slot.selItemId]
+	assert(item, "slot vazio: " .. tostring(p.slot))
+	local res = { slot = p.slot, mods = {} }
+	if p.base then res.before = pickStats(runCalc().player.output) end
+	for _, m in ipairs(p.mods or {}) do
+		local ok, r = pcall(function()
+			local it = itemComLinhas(item, m.lines)
+			local naoEntendeu = {}
+			for _, ml in ipairs(it.explicitModLines or {}) do
+				for _, l in ipairs(m.lines) do if ml.line == l and ml.extra then naoEntendeu[#naoEntendeu + 1] = l end end
+			end
+			local after = pickStats(runCalc({ repSlotName = p.slot, repItem = it }).player.output)
+			return { id = m.id, after = after, unsupported = naoEntendeu }
+		end)
+		res.mods[#res.mods + 1] = ok and r or { id = m.id, error = tostring(r) }
+	end
+	return res
+end
+
 -- Fase 2: "Por que esse número?". A conta do PoB (breakdown, o mesmo da aba Calcs) e de onde vem cada parte
 -- (modDB:Tabulate guarda a origem de cada mod: item, nó, gema, missão, atributo). Nada é calculado aqui.
 local EXPLAIN_MODS = {

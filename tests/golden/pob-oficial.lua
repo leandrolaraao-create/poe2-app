@@ -1,6 +1,6 @@
 -- Números de referência calculados pelo PoB sozinho, pelo mesmo caminho da tela do PoB
 -- (loadBuildFromXML + build.calcsTab.mainOutput), sem a ponte do app no meio.
--- Uso (cwd = pasta src/ do PoB): luajit pob-oficial.lua <arquivo.xml> [None|Boss|Pinnacle|Uber|""] [Physical|Fire|Cold|Lightning|Chaos]
+-- Uso (cwd = pasta src/ do PoB): luajit pob-oficial.lua <arquivo.xml> [None|Boss|Pinnacle|Uber|""] [Physical|Fire|Cold|Lightning|Chaos|""] [slot linhas]
 -- Saída: uma linha JSON no stdout com { version, output = { campo = número } }.
 local out = io.stdout
 print = function(...) io.stderr:write(table.concat({ ... }, "\t"), "\n") end
@@ -8,7 +8,9 @@ io.write = function(...) return io.stderr:write(...) end
 local file = arg[1]
 local alvo = arg[2] ~= "" and arg[2] or nil -- o HeadlessWrapper sobrescreve arg
 -- 3º argumento opcional: um tipo de dano só (os outros "Enemy Skill X Damage" = 0 na Configuração), fase 4a
-local soTipo = arg[3]
+local soTipo = arg[3] ~= "" and arg[3] or nil
+-- 4º e 5º opcionais (fase 9): o item do slot com as linhas a mais (separadas por \n), editado e equipado como no PoB
+local modSlot, modLinhas = arg[4], arg[5]
 package.path = "../runtime/lua/?.lua;../runtime/lua/?/init.lua;lua/?.lua;lua/?/init.lua;./?.lua;" .. package.path
 -- alguns arquivos do PoB começam com uma linha "#@"
 local function loadStripped(name)
@@ -46,7 +48,19 @@ if soTipo then
 	build.buildFlag = true
 	runCallback("OnFrame")
 end
-local o = build.calcsTab.mainOutput
+-- Fase 9: o item com a linha a mais vai pela conta da dica do PoB ("Equipping this item in X will give you",
+-- ItemsTab:AddItemTooltip) e do gerador de busca do trade: calcsTab:GetMiscCalculator() com repSlotName/repItem.
+-- Equipar de verdade cria um item novo e solta as skills que o item antigo concedia (o grupo é ligado ao id do item).
+local modOutput
+if modSlot then
+	local slot = assert(build.itemsTab.slots[modSlot], "slot desconhecido")
+	local item = assert(build.itemsTab.items[slot.selItemId], "slot vazio")
+	local novo = new("Item"):Item(item:BuildRaw() .. "\n" .. modLinhas)
+	if not novo.quality then novo.quality = 0 end
+	local calcFunc = build.calcsTab:GetMiscCalculator()
+	modOutput = calcFunc({ repSlotName = modSlot, repItem = novo })
+end
+local o = modOutput or build.calcsTab.mainOutput
 local t = {}
 for k, v in pairs(o) do
 	if type(k) == "string" and type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge then t[k] = v end
