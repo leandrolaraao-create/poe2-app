@@ -1829,6 +1829,9 @@ function commands.tree_swap_step(p)
 	local maxRem = math.min(math.max(1, math.floor(tonumber(p.maxRemove) or 4)), 8)
 	local skip = {}
 	for _, k in ipairs(p.skip or {}) do skip[k] = true end
+	-- 15e: nós travados (peças-chave) não saem numa troca
+	local trava = {}
+	for _, id in ipairs(p.lock or {}) do trava[tonumber(id) or -1] = true end
 	local X = tracks[1]
 	local function calc(ov)
 		local o = {}
@@ -1864,7 +1867,9 @@ function commands.tree_swap_step(p)
 					if d.ascendancyName then n = 99 end
 				end
 			end
-			if n >= 1 and n <= maxRem then
+			local travado = false
+			for d in pairs(set) do if trava[d.id] then travado = true end end
+			if n >= 1 and n <= maxRem and not travado then
 				local m = medir(calc({ removeNodes = set }).player.output)
 				if m.falta <= bFalta + 1e-9 or bFalta > 0 then rems[#rems + 1] = { id = id, set = set, refund = n, nota = m.nota or -1e9, falta = m.falta } end
 			end
@@ -2027,8 +2032,11 @@ function commands.support_auto_prepare(p)
 	local removed = {}
 	if not p.keep then
 		local list = {}
+		-- 15e: suportes travados (peças-chave) ficam
+		local fica = {}
+		for _, id in ipairs(p.keepIds or {}) do fica[id] = true end
 		for _, gem in ipairs(g.gemList or {}) do
-			if isSupport(gem) then removed[#removed + 1] = { id = gem.gemId, name = gemName(gem) } else list[#list + 1] = gem end
+			if isSupport(gem) and not fica[gem.gemId or ""] then removed[#removed + 1] = { id = gem.gemId, name = gemName(gem) } else list[#list + 1] = gem end
 		end
 		g.gemList = list
 		build.skillsTab:ProcessSocketGroup(g)
@@ -2306,6 +2314,173 @@ function commands.support_set(p)
 	build.skillsTab:ProcessSocketGroup(g)
 	build.skillsTab:AddUndoState()
 	return refresh()
+end
+
+-- =============================================================================================
+-- Fase 15e: peças-chave da build (pensado para a build de referência, num motor separado). Teste de remoção: tira só
+-- uma peça e mede no PoB (dano da habilidade X como principal, golpes aguentados, vida, escudo, resistências).
+-- Peças: itens equipados, suportes da X, outros grupos de habilidade (auras, maldições, buffs), notáveis, chaves e
+-- nós de ascensão pegos. Linhas de item que o PoB não entende ficam listadas ("sem dado": não entram na conta).
+-- Pares: candidatos do grafo de condições (uma peça aplica um estado que a outra usa) e das peças mais fortes entre
+-- si; sinergia confirmada quando tirar as duas juntas perde mais do que a soma de tirar cada uma sozinha.
+local function pecaRemover(id, X)
+	local tipo, ref = id:match("^(%a+):(.+)$")
+	if tipo == "item" then
+		local slot = build.itemsTab.slots[ref]
+		assert(slot, "parte desconhecida: " .. ref)
+		local old = slot.selItemId
+		return { aplicar = function() slot.selItemId = 0 end, voltar = function() slot.selItemId = old end }
+	elseif tipo == "sup" or tipo == "grupo" then
+		local g = build.skillsTab.socketGroupList[tipo == "sup" and X.group or tonumber(ref)]
+		local alvo = tipo == "sup" and g.gemList[tonumber(ref)] or g
+		assert(alvo, "peça desconhecida: " .. id)
+		local old = alvo.enabled
+		return { aplicar = function() alvo.enabled = false end, voltar = function() alvo.enabled = old end }
+	elseif tipo == "no" then
+		local node = build.spec.nodes[tonumber(ref)]
+		assert(node and node.alloc, "nó não está pego: " .. ref)
+		return { nos = { node } }
+	end
+	error("peça desconhecida: " .. id)
+end
+local function semPecas(ids, X, fn)
+	local rs, rem = {}, nil
+	for _, id in ipairs(ids) do
+		local r = pecaRemover(id, X)
+		rs[#rs + 1] = r
+		for _, n in ipairs(r.nos or {}) do rem = rem or {}; rem[n] = true end
+	end
+	for _, r in ipairs(rs) do if r.aplicar then r.aplicar() end end
+	local ok, res = pcall(fn, rem and { removeNodes = rem } or nil)
+	for i = #rs, 1, -1 do if rs[i].voltar then rs[i].voltar() end end
+	if not ok then error(res) end
+	return res
+end
+local function medidaPeca(tracks, ov)
+	local out = calcComX(tracks, ov).player.output
+	return { dps = finito(out.CombinedDPS), golpes = finito(out.TotalNumberOfHits), Life = finito(out.Life), EnergyShield = finito(out.EnergyShield), Mana = finito(out.Mana),
+		FireResist = finito(out.FireResist), ColdResist = finito(out.ColdResist), LightningResist = finito(out.LightningResist), ChaosResist = finito(out.ChaosResist) }
+end
+local function pecasDaBuild(X)
+	local pecas = {}
+	for _, slot in ipairs(equipmentSlots()) do
+		local item = build.itemsTab.items[slot.selItemId]
+		if item then
+			pecas[#pecas + 1] = { id = "item:" .. slot.slotName, tipo = "item", slot = slot.slotName, nome = item.name, raridade = item.rarity,
+				semDado = unsupportedLines(item), raw = item:BuildRaw() }
+		end
+	end
+	local groups = build.skillsTab.socketGroupList
+	if X then
+		for i, gem in ipairs(groups[X.group].gemList or {}) do
+			if isSupport(gem) and gem.enabled ~= false then pecas[#pecas + 1] = { id = "sup:" .. i, tipo = "suporte", nome = gemName(gem), gemId = gem.gemId, nivel = gem.level } end
+		end
+	end
+	for gi, g in ipairs(groups) do
+		if (not X or gi ~= X.group) and g.enabled ~= false and #(g.gemList or {}) > 0 then
+			local gems, nomes = {}, {}
+			for _, gem in ipairs(g.gemList) do
+				if gem.gemId then gems[#gems + 1] = { id = gem.gemId, level = gem.level, quality = gem.quality } end
+				nomes[#nomes + 1] = gemName(gem)
+			end
+			pecas[#pecas + 1] = { id = "grupo:" .. gi, tipo = "habilidade", nome = table.concat(nomes, " + "), daItem = g.source and true or nil, gems = gems }
+		end
+	end
+	for id, node in pairs(build.spec.allocNodes) do
+		if node.type == "Notable" or node.type == "Keystone" or (node.ascendancyName and node.type ~= "AscendClassStart") then
+			pecas[#pecas + 1] = { id = "no:" .. id, tipo = node.ascendancyName and "ascensao" or (node.type == "Keystone" and "chave" or "notavel"), nome = node.dn or node.name, noId = id,
+				ascensao = node.ascendancyName }
+		end
+	end
+	table.sort(pecas, function(a, b) return a.id < b.id end)
+	return pecas
+end
+-- pares do grafo de condições: quem aplica um estado (item, nó, habilidade) e quem usa o mesmo estado
+local function paresDoGrafo(d, X, porId)
+	local env = runCalc()
+	local src = buildSources(env)
+	local aplicadores = aplicadoresDe(d, src)
+	local groups = build.skillsTab.socketGroupList
+	local function pecaDe(origem)
+		if not origem then return nil end
+		if origem.tipo == "item" and origem.slot then return "item:" .. origem.slot end
+		if origem.tipo == "arvore" then return "no:" .. tostring(origem.id) end
+		if origem.tipo == "habilidade" or origem.tipo == "suporte" then
+			for gi, g in ipairs(groups) do
+				for i, gem in ipairs(g.gemList or {}) do
+					local gd = gem.gemData
+					if gd and (gd.name == origem.nome or (gd.grantedEffect and gd.grantedEffect.name == origem.nome)) then
+						if X and gi == X.group then return isSupport(gem) and ("sup:" .. i) or nil end
+						return "grupo:" .. gi
+					end
+				end
+			end
+		end
+		return nil
+	end
+	local pares, visto = {}, {}
+	for key, origem in pairs(src) do
+		for _, c in ipairs(d.consPorChave[key] or {}) do
+			local b = pecaDe(origem)
+			for _, a in ipairs(aplicadores[c.estado] or {}) do
+				local pa = pecaDe(a.origem)
+				if pa and b and pa ~= b and porId[pa] and porId[b] then
+					local k = pa < b and (pa .. "|" .. b) or (b .. "|" .. pa)
+					if not visto[k] then
+						visto[k] = true
+						pares[#pares + 1] = { a = pa, b = b, estado = c.estado, estadoPt = d.estados[c.estado] and d.estados[c.estado].pt or c.estado, linha = c.texto }
+					end
+				end
+			end
+		end
+	end
+	table.sort(pares, function(x, y) return x.a .. x.b < y.a .. y.b end)
+	return pares
+end
+
+function commands.pecas_chave(p)
+	requireBuild()
+	local tracks = validTracks(p)
+	local X = tracks[1]
+	local pesos = p.pesos or {}
+	local base = medidaPeca(tracks)
+	local pecas = pecasDaBuild(X)
+	local porId = {}
+	for _, pc in ipairs(pecas) do
+		porId[pc.id] = pc
+		local ok, m = pcall(semPecas, { pc.id }, X, function(ov) return medidaPeca(tracks, ov) end)
+		if ok then
+			pc.sem = m
+			pc.nota = notaOf(pctOf(base.dps, m.dps), pctOf(base.golpes, m.golpes), pesos)
+		else pc.erro = tostring(m) end
+	end
+	-- candidatos a par: grafo + as 8 peças que mais pesam (pela nota), duas a duas
+	local pares = {}
+	if p.condData or p.dataPath then
+		local okD, d = pcall(loadCondData, { data = p.condData, dataPath = p.dataPath })
+		if okD then pares = paresDoGrafo(d, X, porId) end
+	end
+	local fortes = {}
+	for _, pc in ipairs(pecas) do if pc.nota and pc.nota < -0.5 then fortes[#fortes + 1] = pc end end
+	table.sort(fortes, function(a, b) return a.nota < b.nota or (a.nota == b.nota and a.id < b.id) end)
+	local visto = {}
+	for _, pr in ipairs(pares) do visto[pr.a < pr.b and (pr.a .. "|" .. pr.b) or (pr.b .. "|" .. pr.a)] = true end
+	for i = 1, math.min(8, #fortes) do
+		for j = i + 1, math.min(8, #fortes) do
+			local a, b = fortes[i].id, fortes[j].id
+			local k = a < b and (a .. "|" .. b) or (b .. "|" .. a)
+			if not visto[k] then visto[k] = true; pares[#pares + 1] = { a = a, b = b } end
+		end
+	end
+	local maxPares = math.floor(tonumber(p.maxPares) or 60)
+	local out = {}
+	for i = 1, math.min(maxPares, #pares) do
+		local pr = pares[i]
+		local ok, m = pcall(semPecas, { pr.a, pr.b }, X, function(ov) return medidaPeca(tracks, ov) end)
+		if ok then pr.sem = m; out[#out + 1] = pr end
+	end
+	for _, pc in ipairs(pecas) do pc.semDado = (pc.semDado and #pc.semDado > 0) and pc.semDado or nil end
+	return { base = base, pecas = pecas, pares = out, candidatos = #pares }
 end
 
 -- Fase 15c: build de referência. As etapas são as do próprio PoB (árvores, conjuntos de itens, de gemas e de

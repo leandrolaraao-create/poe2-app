@@ -9,6 +9,8 @@ export interface TreeAutoParams {
   ascBudget?: number
   /** quantas trocas de nós fracos tentar depois (0 = nenhuma) */
   maxSwaps?: number
+  /** 15e: nós travados (peças-chave) que as trocas não tiram */
+  lock?: number[]
   maxDist?: number
   tracks: { group: number; active: number }[]
   pesos: { dano: number; defesa: number }
@@ -37,8 +39,8 @@ export interface TreeAutoResult {
   devolvidosGastos?: number
   cancelled?: boolean
 }
-type StepParams = Omit<TreeAutoParams, 'ascBudget' | 'maxSwaps'> & { asc?: boolean }
-type SwapParams = { free: number; maxDist?: number; skip?: string[]; tracks: TreeAutoParams['tracks']; pesos: TreeAutoParams['pesos']; metas: TreeMetas }
+type StepParams = Omit<TreeAutoParams, 'ascBudget' | 'maxSwaps' | 'lock'> & { asc?: boolean }
+type SwapParams = { free: number; maxDist?: number; skip?: string[]; lock?: number[]; tracks: TreeAutoParams['tracks']; pesos: TreeAutoParams['pesos']; metas: TreeMetas }
 export interface Req {
   (cmd: 'tree_auto_step', p: StepParams): Promise<TreeAutoStep>
   (cmd: 'tree_swap_step', p: SwapParams): Promise<TreeSwapStep>
@@ -79,7 +81,7 @@ export async function runTreeAuto(req: Req, p: TreeAutoParams, onProgress?: (r: 
   for (let i = 0; i < maxSwaps && !res.cancelled && res.passos.length < MAX_PASSOS; i++) {
     if (parar()) break
     onProgress?.({ gastos: i, budget: maxSwaps, passos: res.passos.length, fase: 'trocas' })
-    const s = await req('tree_swap_step', { ...base, free: Math.max(0, p.budget - res.gastos) })
+    const s = await req('tree_swap_step', { ...base, free: Math.max(0, p.budget - res.gastos), ...(p.lock?.length ? { lock: p.lock } : {}) })
     if (s.done || s.add === undefined || s.remove === undefined) { res.motivoTrocas = s.reason ?? 'parou'; break }
     const cost = s.cost ?? 0
     res.passos.push({ tipo: 'troca', id: s.add, attr: s.attr ?? undefined, cost, path: arr(s.path), modo: 'nota', nota: s.nota,
