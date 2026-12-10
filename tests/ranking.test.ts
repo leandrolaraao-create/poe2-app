@@ -73,7 +73,7 @@ import { sanitizeOrder } from '../src/shared/rankCriteria'
 describe('ordem de critérios', () => {
   it('só critérios conhecidos, sem repetir; vazia vira o padrão', () => {
     expect(sanitizeOrder(['movimento', 'x', 'movimento', 'dps'])).toEqual(['movimento', 'dps'])
-    expect(sanitizeOrder([])).toEqual(['dps', 'ehp'])
-    expect(sanitizeOrder(undefined)).toEqual(['dps', 'ehp'])
+    expect(sanitizeOrder([])).toEqual(['nota', 'dps', 'ehp'])
+    expect(sanitizeOrder(undefined)).toEqual(['nota', 'dps', 'ehp'])
   })
 })

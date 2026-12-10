@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { RESIST_PENALTIES, type AppSettings, type PanelRect } from '@shared/ipc'
 import { ENEMY_TYPES } from '@shared/engine'
+import { OBJETIVOS } from '@shared/nota'
 import { hotKeyProblem, isHotKey, type HotKey } from '@shared/hotkeys'
 import { DEFAULT_RANK_ORDER, sanitizeOrder, sanitizeSlotOrders } from '@shared/rankCriteria'
 
@@ -19,6 +20,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   editKey: { code: 'F8', ctrl: false, alt: false, shift: true },
   refreshKey: { code: 'F9', ctrl: false, alt: false, shift: false },
   equipKey: { code: 'F9', ctrl: false, alt: false, shift: true },
+  notaObjetivo: 'equilibrio',
+  notaPesoDano: 50,
   pobBuildFile: '',
   trackedSkills: [],
   resistPenalty: null,
@@ -100,6 +103,8 @@ export function sanitize(s: AppSettings): AppSettings {
     resistPenalty: RESIST_PENALTIES.some((p) => p.value === s.resistPenalty) ? s.resistPenalty : null,
     enemyType: ENEMY_TYPES.includes(s.enemyType as never) ? s.enemyType : null,
     conditionsAuto: s.conditionsAuto === true,
+    notaObjetivo: OBJETIVOS.some((o) => o.id === s.notaObjetivo) ? s.notaObjetivo : 'equilibrio',
+    notaPesoDano: Number.isFinite(Number(s.notaPesoDano)) ? Math.min(100, Math.max(0, Math.round(Number(s.notaPesoDano)))) : 50,
     panelRect: sanitizeRect(s.panelRect),
     pobBuildFile: typeof s.pobBuildFile === 'string' && /\.xml$/i.test(s.pobBuildFile.trim()) ? s.pobBuildFile.trim() : '',
     trackedSkills: Array.isArray(s.trackedSkills) ? [...new Set(s.trackedSkills.filter((n): n is string => typeof n === 'string' && n.trim() !== '').map((n) => n.trim()))].slice(0, 8) : []

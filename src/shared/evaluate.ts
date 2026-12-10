@@ -4,6 +4,7 @@
 
 import { gemPt, gemPtOrUndefined } from './gemNames'
 import type { CompareResult, ItemInfo, ReqSources, SlotComparison, StatKey, Stats } from './engine'
+import { notaDe, pesosDe, type Nota, type Pesos } from './nota'
 
 export type Attr = 'Str' | 'Dex' | 'Int'
 export type Element = 'Fire' | 'Cold' | 'Lightning' | 'Chaos'
@@ -54,6 +55,9 @@ export interface SlotEvaluation {
   dps: Delta
   life: Delta
   es: Delta
+  /** fase 4b: golpes do alvo aguentados (TotalNumberOfHits do PoB) e a nota do item */
+  golpes?: Delta
+  nota?: Nota
   /** números a mais do PoB que mudam com a troca (os que não mudam ficam de fora) */
   extras: ExtraDelta[]
   resists: ResistDelta[]
@@ -342,9 +346,20 @@ function diffsOf(before: Stats, after: Stats): Partial<Record<StatKey, number>> 
   return out
 }
 
-export function evaluate(r: CompareResult): ItemEvaluation {
+/** Veredito: com a nota (fase 4b) a cor vem dela; quem quebra algo continua "pior"; sem nota, o veredito antigo. */
+function verdictComNota(n: Nota, old: Verdict, breaks: Breakage[]): Verdict {
+  if (breaks.length > 0 || typeof n.valor !== 'number') return old
+  if (n.valor > NOTA_EPS) return 'melhor'
+  if (n.valor < -NOTA_EPS) return 'pior'
+  return old === 'sem-dado' ? 'igual' : old
+}
+/** variação de nota que conta como "mudou" (em %) */
+const NOTA_EPS = 0.05
+
+export function evaluate(r: CompareResult, pesos: Pesos = pesosDe('equilibrio', 50)): ItemEvaluation {
   const slots = r.slots.map((s): SlotEvaluation => {
     const dps = delta('CombinedDPS', r.before, s.after)
+    const golpes = delta('TotalNumberOfHits', r.before, s.after)
     const life = delta('Life', r.before, s.after)
     const es = delta('EnergyShield', r.before, s.after)
     const resists = ELEMENTS.map((el) => resistDelta(el, r.before, s.after))
@@ -370,12 +385,13 @@ export function evaluate(r: CompareResult): ItemEvaluation {
     const rest = extras.map(formatExtra)
     const changes = main[0] === 'sem mudança' && rest.length > 0 ? rest : [...main, ...rest]
     const seal = changes.slice(0, SEAL_LINES)
+    const nota = notaDe(dps, golpes, pesos)
     return {
       slot: s.slot,
       current: s.current,
-      dps, life, es, resists, breaks, extras,
+      dps, life, es, resists, breaks, extras, golpes, nota,
       usability: usability(r, s),
-      verdict: verdictOf([dps, life, es, ...resists, delta('EffectiveMovementSpeedMod', r.before, s.after)], breaks),
+      verdict: verdictComNota(nota, verdictOf([dps, life, es, ...resists, delta('EffectiveMovementSpeedMod', r.before, s.after)], breaks), breaks),
       diffs: diffsOf(r.before, s.after),
       seal,
       changes,

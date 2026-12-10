@@ -227,6 +227,7 @@ function stop(): void {
             <div class="top">
               <span class="rank" :class="'r' + Math.min(row.item.rank, 3)">{{ row.item.rank }}</span>
               <span class="name">{{ row.item.name }}</span>
+              <span v-if="row.item.nota" class="nota" :title="row.item.notaConta">{{ row.item.nota }}</span>
               <button class="close" title="Tirar este item da lista" @click="close([row.item.key])">✕</button>
             </div>
             <div v-if="row.item.useNote" class="lock"><svg viewBox="0 0 24 24"><path :d="STAT_ICON.cadeado" /></svg>{{ row.item.useNote }}<span class="if"> · números "se pudesse usar"</span></div>
@@ -374,6 +375,7 @@ function stop(): void {
 .panel .rank.r2 { border-color: var(--ouro); color: var(--ouro-claro); }
 .panel .name { font-weight: 600; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panel .name.muted { color: var(--cinza); font-weight: 500; }
+.panel .nota { flex: none; font-size: 12px; font-weight: 700; color: var(--ouro-claro); margin-right: 4px; }
 .panel .dps { flex: none; font-size: 12px; font-weight: 600; color: var(--cinza); }
 .panel .dps.ganho { color: var(--ganho); }
 .panel .dps.perda { color: var(--perda); }

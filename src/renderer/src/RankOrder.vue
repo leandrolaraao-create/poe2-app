@@ -31,7 +31,7 @@ function add(e: Event): void {
         <p class="muted">
       O app compara os itens de um slot por um critério de cada vez, nesta ordem, e só passa ao próximo quando
       empata. Quem quebra algo da build fica sempre abaixo. Atenção: o 1º critério manda: qualquer ganho nele
-      (ex.: +1% de velocidade) passa na frente de um ganho grande no 2º. Pesos (quanto vale cada um) ficam para a nota da fase 4.
+      (ex.: +1% de velocidade) passa na frente de um ganho grande no 2º. Para pesar dano e defesa juntos, use o critério "Nota do item" (objetivo e pesos logo acima).
     </p>
     <ol>
       <li class="fixed">Não quebra nada da build <span class="muted">(sempre primeiro)</span></li>
@@ -47,7 +47,7 @@ function add(e: Event): void {
         <option value="">+ adicionar critério…</option>
         <optgroup v-for="g in CRITERION_GROUPS" :key="g" :label="g"><option v-for="c in CRITERIA.filter((c) => c.group === g && !order.includes(c.id))" :key="c.id" :value="c.id">{{ c.label }}</option></optgroup>
       </select>
-      <button @click="order = [...DEFAULT_RANK_ORDER]">Voltar ao padrão (dano por segundo, vida efetiva)</button>
+      <button @click="order = [...DEFAULT_RANK_ORDER]">Voltar ao padrão (nota, dano por segundo, vida efetiva)</button>
     </div>
     <p class="muted">Tudo vem do PoB. Passe o mouse num critério para ver qual número é.</p>
   </div>
