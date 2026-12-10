@@ -15,6 +15,7 @@ import { bestSlot } from '@shared/ranking'
 import { pesosDe } from '@shared/nota'
 import { classPtFrom } from '@shared/montar'
 import { nodePt } from '@shared/nodeNames'
+import { runTreeAuto } from '@shared/treeAuto'
 import type { SlotEvaluation } from '@shared/evaluate'
 import { nodeGainRows, withConditions } from '@shared/nodeGains'
 import { conditionView } from '@shared/conditions'
@@ -691,6 +692,46 @@ if (firstInstance) app.whenReady().then(() => {
     }
   })
   ipcMain.handle('mods:cancel', () => { if (modRun) modRun.cancel = true })
+  // Fase 15a: árvore automática num motor separado; depois a pessoa aplica os passos na build (montagem).
+  let treeRun: { cancel: boolean } | undefined
+  const RES_OK = ['Fire', 'Cold', 'Lightning', 'Chaos'] as const
+  ipcMain.handle('arvoreAuto:run', async (_e, budget: unknown, trk: unknown, metas: unknown, maxDist: unknown) => {
+    if (!builds || !buildLoaded || !builds.lastXml || !enginePaths) return { ok: false, error: 'importe a build primeiro' }
+    if (treeRun) return { ok: false, error: 'já está calculando' }
+    const b = typeof budget === 'number' ? Math.floor(budget) : 0
+    if (b < 1 || b > 130) return { ok: false, error: 'pontos para gastar de 1 a 130' }
+    const m = (metas && typeof metas === 'object' ? metas : {}) as Record<string, unknown>
+    const num = (v: unknown) => (typeof v === 'number' && v > 0 ? v : undefined)
+    const metasOk = {
+      res: (Array.isArray(m.res) ? m.res : []).filter((x): x is (typeof RES_OK)[number] => RES_OK.includes(x)),
+      life: num(m.life), mana: num(m.mana), es: num(m.es), dps: num(m.dps)
+    }
+    const run = (treeRun = { cancel: false })
+    const worker = new EngineProcess(enginePaths)
+    const send = (p: unknown) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('arvoreAuto:progress', p) }
+    try {
+      await worker.start()
+      await worker.request('load_xml', { xml: builds.lastXml })
+      const st = settings.get()
+      if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
+      if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
+      if (st.conditionsAuto) await worker.request('conditions_apply', { data: COND_TEXT })
+      const t0 = Date.now()
+      const tracks = tracksOf(trk)
+      const before = await worker.request('tree_gains', { ids: [], tracks })
+      const r = await runTreeAuto((c, p) => worker.request(c, p), {
+        budget: b, maxDist: typeof maxDist === 'number' ? maxDist : 3, tracks, pesos: pesosDe(st.notaObjetivo, st.notaPesoDano), metas: metasOk
+      }, send, () => run.cancel)
+      log(`árvore automática: ${r.passos.length} passo(s), ${r.gastos}/${b} pontos em ${Date.now() - t0} ms (${r.motivo})`)
+      return { ok: true, value: { ...r, before: before.before, beforeDps: Array.isArray(before.beforeDps) ? before.beforeDps : [], metas: metasOk } }
+    } catch (err) {
+      return { ok: false, error: (err as Error).message }
+    } finally {
+      treeRun = undefined
+      worker.stop()
+    }
+  })
+  ipcMain.handle('arvoreAuto:cancel', () => { if (treeRun) treeRun.cancel = true })
   // Fase 10: nós da ascensão atual para as skills X e Y, num motor separado (o Ctrl+C não espera).
   let ascBusy = false
   ipcMain.handle('asc:run', async (_e, trk: unknown) => {
@@ -916,6 +957,15 @@ if (firstInstance) app.whenReady().then(() => {
   ipcMain.handle('montar:tirarNo', (_e, id: unknown) => tenta(async () => {
     if (typeof id !== 'number') throw new Error('nó inválido')
     return montarFeito(await builds!.montar('tree_dealloc', { id }))
+  }))
+  // aplica os passos da árvore automática, um por vez, na build do app (mesmos caminhos do PoB)
+  ipcMain.handle('montar:aplicarPassos', (_e, passos: unknown) => tenta(async () => {
+    const list = (Array.isArray(passos) ? passos : []).filter((p) => p && typeof p.id === 'number').map((p) => ({ id: p.id as number, attr: typeof p.attr === 'number' ? (p.attr as number) : undefined }))
+    if (!list.length) throw new Error('nenhum passo para aplicar')
+    let r: ImportResult | undefined
+    for (const p of list) r = await builds!.montar('tree_alloc', { id: p.id, ...(p.attr ? { attr: p.attr } : {}) })
+    log(`árvore automática aplicada: ${list.length} passo(s)`)
+    return montarFeito(r!)
   }))
   ipcMain.handle('montar:atributo', (_e, id: unknown, attr: unknown) => tenta(async () => {
     if (typeof id !== 'number' || typeof attr !== 'number') throw new Error('nó ou atributo inválido')

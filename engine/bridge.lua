@@ -1525,8 +1525,15 @@ local function treePoints()
 	local out = build.calcsTab.mainOutput or {}
 	local extra = out.ExtraPoints or 0
 	local wsMax = (build.maxWeaponSets or 0) + (out.PassivePointsToWeaponSetPoints or 0)
-	return { used = used - math.min(ws1, ws2), usedMax = 99 + (build.maxWeaponSets or 0) + extra, weaponSet1 = ws1, weaponSet2 = ws2,
-		weaponSetMax = wsMax, ascUsed = ascUsed, ascMax = 8 }
+	local usedMax = 99 + (build.maxWeaponSets or 0) + extra
+	-- pontos pelo nível: a conta inversa do EstimatePlayerProgress do PoB (nível − 1 + pontos de missão do último ato
+	-- cujo nível de área cabe no nível do personagem + pontos extras), sem passar do limite
+	local lvl, act = build.characterLevel or 1, 1
+	for a, info in ipairs(build.acts or {}) do if info.level <= lvl then act = a end end
+	local quest = build.acts and build.acts[act] and build.acts[act].questPoints or 0
+	local levelMax = math.min(usedMax, lvl - 1 + quest + extra)
+	return { used = used - math.min(ws1, ws2), usedMax = usedMax, weaponSet1 = ws1, weaponSet2 = ws2,
+		weaponSetMax = wsMax, ascUsed = ascUsed, ascMax = 8, levelMax = levelMax, act = act, maxActs = build.maxActs, questPoints = quest }
 end
 
 -- Todos os nós que dá para pegar ou tirar (árvore normal e a ascensão atual), com o estado de agora.
@@ -1626,14 +1633,153 @@ function commands.tree_alloc(p)
 	assert(node and treeNodeOk(node, spec.curAscendClassName), "nó desconhecido")
 	assert(not node.alloc, "o nó já está pego")
 	assert(node.path, "o nó não se liga à árvore")
+	local idx = tonumber(p.attr)
 	if node.isAttribute then
-		local idx = tonumber(p.attr)
 		assert(idx and node.options and node.options[idx], "escolha o atributo do nó")
 		spec:SwitchAttributeNode(node.id, idx)
+	end
+	-- a escolha também vale para os nós de atributo do caminho (o PoB usa spec.attributeIndex ao pegar)
+	if idx then
+		assert(idx >= 1 and idx <= 3, "atributo desconhecido")
 		spec.attributeIndex = idx
 	end
 	spec:AllocNode(node)
 	return refresh()
+end
+
+-- Fase 15a: árvore automática, um passo por vez (o app repete enquanto houver pontos). Cada candidato (nó até maxDist
+-- pontos, com o caminho; nós de atributo do caminho com cada uma das 3 escolhas) é calculado pelo PoB. Enquanto houver
+-- meta de defesa faltando, vence quem mais diminui a falta por ponto; depois, a maior nota por ponto (a mesma da 4b:
+-- peso do dano × variação % do dano da skill X + peso da defesa × variação % dos golpes aguentados).
+local function faltaMetas(out, metas)
+	local f = 0
+	for _, e in ipairs(metas.res or {}) do
+		local miss, res = out["Missing" .. e .. "Resist"], out[e .. "Resist"]
+		if type(miss) == "number" and type(res) == "number" and miss > 0 then f = f + miss / math.max(1, res + miss) end
+	end
+	-- mínimos: vida, mana, escudo de energia e dano por segundo da skill X (CombinedDPS do cálculo com X como principal)
+	for k, key in pairs({ life = "Life", mana = "Mana", es = "EnergyShield", dps = "CombinedDPS" }) do
+		local alvo, v = tonumber(metas[k]), out[key]
+		if alvo and alvo > 0 and type(v) == "number" and v < alvo then f = f + (alvo - v) / alvo end
+	end
+	return f
+end
+local function pctOf(b, a)
+	if type(b) ~= "number" or type(a) ~= "number" or b <= 0 then return nil end
+	return (a - b) / b * 100
+end
+local function notaOf(dano, defesa, pesos)
+	local wd, wf = tonumber(pesos.dano) or 0.5, tonumber(pesos.defesa) or 0.5
+	local temD, temF = dano ~= nil and wd > 0, defesa ~= nil and wf > 0
+	if temD and temF then return wd * dano + wf * defesa end
+	if temD then return dano end
+	if temF then return defesa end
+	return nil
+end
+
+function commands.tree_auto_step(p)
+	requireBuild()
+	local spec = build.spec
+	local tracks = validTracks(p)
+	local metas = p.metas or {}
+	local pesos = p.pesos or {}
+	local budget = math.floor(tonumber(p.budget) or 0)
+	local maxDist = math.min(math.max(1, math.floor(tonumber(p.maxDist) or 4)), 6)
+	if budget < 1 then return { done = true, reason = "sem pontos" } end
+	-- tudo com a skill X como principal (um cálculo por candidato dá o dano de X, os golpes e as metas)
+	local X = tracks[1]
+	local function calc(ov)
+		local o = {}
+		for k, v in pairs(ov or {}) do o[k] = v end
+		if X then
+			o.mainSocketGroup = X.group
+			return withSkill(X, function() return runCalc(o) end)
+		end
+		return runCalc(o)
+	end
+	local base = calc()
+	local bOut = base.player.output
+	local bX = bOut.CombinedDPS
+	local bFalta = faltaMetas(bOut, metas)
+	local granted = base.grantedPassives or {}
+	-- 1ª passada: cada caminho com os nós de atributo na escolha atual do PoB (spec.attributeIndex, como o PoB pega);
+	-- 2ª passada: os 20 melhores que têm nó de atributo são refeitos com as outras duas escolhas.
+	local cur = spec.attributeIndex or 1
+	local cache, best, bestMeta, nCand = {}, nil, nil, 0
+	local function metaSc(c) return c and (bFalta - c.falta) / c.cost end
+	local function eval(id, node, idx)
+		local add, key = {}, {}
+		for _, n in ipairs(node.path) do
+			add[(idx and n.isAttribute and n.options) and attrCopy(n, idx) or n] = true
+			key[#key + 1] = tostring(n.id)
+		end
+		table.sort(key)
+		local k = table.concat(key, ",") .. "|" .. tostring(idx)
+		if cache[k] then return cache[k] end
+		local out = calc({ addNodes = add }).player.output
+		local nota = notaOf(pctOf(bX, out.CombinedDPS), pctOf(bOut.TotalNumberOfHits, out.TotalNumberOfHits), pesos)
+		local c = { id = id, attr = idx or nil, cost = node.pathDist, nota = nota, falta = faltaMetas(out, metas) }
+		cache[k] = c
+		nCand = nCand + 1
+		if nota and (not best or nota / c.cost > best.nota / best.cost or (nota / c.cost == best.nota / best.cost and id < best.id)) then best = c end
+		if bFalta > 0 and bFalta - c.falta > 1e-9 then
+			local sc, bsc = metaSc(c), metaSc(bestMeta)
+			if not bestMeta or sc > bsc or (sc == bsc and (c.nota or -1e9) > (bestMeta.nota or -1e9)) then bestMeta = c end
+		end
+		return c
+	end
+	local comAttr = {}
+	local function scan(lo, hi)
+	for id, node in pairs(spec.nodes) do
+		if not node.alloc and node.path and node.pathDist and node.pathDist >= lo and node.pathDist <= math.min(hi, budget)
+			and not node.ascendancyName and not granted[id] and node.type ~= "ClassStart" and node.type ~= "Socket"
+			and (node.isAttribute or (node.sd and #node.sd > 0)) then
+			local temAttr = false
+			for _, n in ipairs(node.path) do if n.isAttribute then temAttr = true end end
+			local c = eval(id, node, temAttr and cur or false)
+			if temAttr then comAttr[#comAttr + 1] = c end
+		end
+	end
+	end
+	scan(1, maxDist)
+	-- meta faltando e nenhum nó perto ajuda: olha mais longe (até 6 pontos) antes de gastar pela nota
+	local longe = false
+	if bFalta > 0 and not bestMeta and maxDist < 6 then
+		scan(maxDist + 1, 6)
+		longe = bestMeta ~= nil
+		if not bestMeta then
+			-- os de longe não ajudam: não entram na escolha pela nota (fica só o que estava no alcance pedido)
+			best = nil
+			for _, c in pairs(cache) do
+				if c.cost <= maxDist and c.nota and (not best or c.nota / c.cost > best.nota / best.cost or (c.nota / c.cost == best.nota / best.cost and c.id < best.id)) then best = c end
+			end
+		end
+	end
+	local function score(c)
+		if bFalta > 0 then return (bFalta - c.falta) / c.cost end
+		return (c.nota or -1e9) / c.cost
+	end
+	table.sort(comAttr, function(a, b) local sa, sb = score(a), score(b); return sa > sb or (sa == sb and a.id < b.id) end)
+	for i = 1, math.min(20, #comAttr) do
+		local c = comAttr[i]
+		for idx = 1, 3 do if idx ~= cur then eval(c.id, spec.nodes[c.id], idx) end end
+	end
+	local pick, modo = bestMeta, "meta"
+	if not pick then
+		modo = "nota"
+		pick = best
+		if not pick or pick.nota <= 1e-9 then
+			return { done = true, reason = bFalta > 0 and "meta sem nó que ajude e nenhum nó melhora a nota" or "nenhum nó melhora a nota", candidates = nCand, metaFalta = bFalta > 0 }
+		end
+	end
+	local node = spec.nodes[pick.id]
+	local path = {}
+	for _, n in ipairs(node.path) do if n ~= node then path[#path + 1] = n.id end end
+	commands.tree_alloc({ id = pick.id, attr = pick.attr })
+	local after = runCalc()
+	return { done = false, id = pick.id, attr = pick.attr, cost = pick.cost, path = path, modo = modo, nota = pick.nota, longe = longe or nil,
+		semMetaPerto = (modo == "nota" and bFalta > 0) or nil,
+		candidates = nCand, metaFalta = faltaMetas(calc().player.output, metas) > 0, after = pickStats(after.player.output), dps = dpsPorSkill(tracks) }
 end
 
 function commands.tree_dealloc(p)
