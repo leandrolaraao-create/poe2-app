@@ -7,9 +7,11 @@ import type { SkillRef } from '@shared/ascRank'
 import { metasDaRef, refRows } from '@shared/refProfile'
 import { gameNum } from '@shared/numFormat'
 import { gemPt } from '@shared/gemNames'
+import PecasChave, { type Travas } from './PecasChave.vue'
+import type { ImportResult } from '@shared/ipc'
 
 const props = defineProps<{ skills: SkillRef[]; versao: number }>()
-const emit = defineEmits<{ (e: 'metas', m: TreeMetas): void }>()
+const emit = defineEmits<{ (e: 'metas', m: TreeMetas): void; (e: 'build', r: ImportResult): void; (e: 'travas', t: Travas): void }>()
 
 const code = ref('')
 const busy = ref(false)
@@ -106,6 +108,7 @@ function usarMetas(): void {
         <span class="muted mini">Vida, mana e escudo da referência; resistência no limite onde ela está no limite; dano mínimo da habilidade {{ gemPt(props.skills[0]?.name) ?? props.skills[0]?.name ?? 'X' }} se a referência usa a mesma.</span>
       </div>
       <p v-if="aviso" class="muted mini">{{ aviso }}</p>
+      <PecasChave :skills="props.skills" :sel="sel" :versao="props.versao" @build="(r) => emit('build', r)" @travas="(t) => emit('travas', t)" />
     </template>
   </div>
 </template>

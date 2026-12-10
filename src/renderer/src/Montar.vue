@@ -7,6 +7,7 @@ import type { SkillRef } from '@shared/ascRank'
 import ArvoreAuto from './ArvoreAuto.vue'
 import Referencia from './Referencia.vue'
 import SuportesItensAuto from './SuportesItensAuto.vue'
+import type { Travas } from './PecasChave.vue'
 import type { TreeMetas } from '@shared/montar'
 import { nodeLabel, passaLimite, pequeno, searchNodes, treeRows, type TreeRow } from '@shared/treeRank'
 import { notaCurta, pctTxt, type Pesos } from '@shared/nota'
@@ -129,6 +130,16 @@ const tree = ref<TreeState>()
 const metasRef = ref<{ metas: TreeMetas; n: number }>()
 const versao = ref(0)
 const usarMetas = (m: TreeMetas) => (metasRef.value = { metas: m, n: (metasRef.value?.n ?? 0) + 1 })
+// 15e: peças-chave travadas (vale até fechar o app; voltar à build importada não destrava sozinho)
+const travas = ref<Travas>({ nos: [], slots: [], suportes: [] })
+function travar(t: Travas): void {
+  const v = travas.value
+  for (const n of t.nos) if (!v.nos.some((x) => x.id === n.id)) v.nos.push(n)
+  for (const s of t.slots) { v.slots = v.slots.filter((x) => x.slot !== s.slot); v.slots.push(s) }
+  for (const g of t.suportes) if (!v.suportes.some((x) => x.id === g.id)) v.suportes.push(g)
+}
+const destravar = (k: keyof Travas, i: number) => travas.value[k].splice(i, 1)
+const temTravas = computed(() => travas.value.nos.length + travas.value.slots.length + travas.value.suportes.length > 0)
 const busca = ref('')
 const filtro = ref<'pegar' | 'pegos' | 'todos'>('pegar')
 const MAX = 20
@@ -217,7 +228,16 @@ const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JS
         </div>
       </div>
 
-      <Referencia :skills="props.skills" :versao="versao" @metas="usarMetas" />
+      <Referencia :skills="props.skills" :versao="versao" @metas="usarMetas" @build="applied" @travas="travar" />
+      <div v-if="temTravas" class="card">
+        <h3>Peças travadas</h3>
+        <p class="muted mini">A árvore automática não tira estes nós nas trocas; os itens e suportes automáticos não mexem nestas partes e suportes. ✕ destrava.</p>
+        <div class="gems">
+          <span v-for="(n, i) in travas.nos" :key="'n' + n.id" class="chip">🔒 {{ n.nome }}<a href="#" title="destravar" @click.prevent="destravar('nos', i)">✕</a></span>
+          <span v-for="(s, i) in travas.slots" :key="'s' + s.slot" class="chip">🔒 {{ s.nome }}<a href="#" title="destravar" @click.prevent="destravar('slots', i)">✕</a></span>
+          <span v-for="(g, i) in travas.suportes" :key="'g' + g.id" class="chip">🔒 {{ g.nome }}<a href="#" title="destravar" @click.prevent="destravar('suportes', i)">✕</a></span>
+        </div>
+      </div>
 
       <div class="card">
         <h3>Árvore passiva</h3>
@@ -264,7 +284,7 @@ const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JS
             </tr>
           </template>
         </table>
-        <ArvoreAuto v-if="tree" :tree="tree" :skills="props.skills" :metas-ref="metasRef" @build="applied" />
+        <ArvoreAuto v-if="tree" :tree="tree" :skills="props.skills" :metas-ref="metasRef" :lock="travas.nos.map((n) => n.id)" @build="applied" />
         <details v-if="tree" class="pegos">
           <summary>Nós pegos ({{ pegos.length }})</summary>
           <div class="gems">
@@ -285,7 +305,7 @@ const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JS
         </details>
       </div>
 
-      <SuportesItensAuto :skills="props.skills" :items="items" :groups="groups" :level="props.level" :metas-ref="metasRef" @build="applied" />
+      <SuportesItensAuto :skills="props.skills" :items="items" :groups="groups" :level="props.level" :metas-ref="metasRef" :travas="travas" @build="applied" />
 
       <div class="card">
         <h3>Gemas</h3>

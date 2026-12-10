@@ -13,7 +13,7 @@ import { pctTxt } from '@shared/nota'
 import { gameNum } from '@shared/numFormat'
 import { gemPt } from '@shared/gemNames'
 
-const props = defineProps<{ tree: TreeState; skills: SkillRef[]; metasRef?: { metas: TreeMetas; n: number } }>()
+const props = defineProps<{ tree: TreeState; skills: SkillRef[]; metasRef?: { metas: TreeMetas; n: number }; lock?: number[] }>()
 const emit = defineEmits<{ (e: 'build', r: ImportResult): void }>()
 
 const livres = computed(() => Math.max(0, props.tree.points.levelMax - props.tree.points.used))
@@ -66,7 +66,7 @@ async function calcular(): Promise<void> {
   result.value = undefined
   prog.value = undefined
   try {
-    const r = await window.app.arvoreAuto(budget.value, props.skills.map((s) => ({ group: s.group, active: s.active })), plain(), maxDist.value, { ascBudget: ascLivres.value, maxSwaps: trocar.value ? MAX_TROCAS : 0 })
+    const r = await window.app.arvoreAuto(budget.value, props.skills.map((s) => ({ group: s.group, active: s.active })), plain(), maxDist.value, { ascBudget: ascLivres.value, maxSwaps: trocar.value ? MAX_TROCAS : 0, lock: [...(props.lock ?? [])] })
     if (r.ok) result.value = r.value
     else erro.value = r.error
   } catch (e) { erro.value = (e as Error).message } finally { busy.value = false }
@@ -121,6 +121,7 @@ const linhas = computed(() => {
     </div>
     <div class="opts">
       <label><input v-model="trocar" type="checkbox" :disabled="busy" /> Depois, trocar nós fracos (até {{ MAX_TROCAS }} trocas: tira um nó que vale pouco e pega outro melhor com os pontos devolvidos)</label>
+      <span v-if="props.lock?.length" class="muted mini">🔒 {{ props.lock.length }} nó(s) travado(s): as trocas não tiram.</span>
     </div>
     <p v-if="daRef" class="muted mini">Metas preenchidas pela build de referência.</p>
     <div class="opts">

@@ -700,7 +700,7 @@ if (firstInstance) app.whenReady().then(() => {
     if (!builds || !buildLoaded || !builds.lastXml || !enginePaths) return { ok: false, error: 'importe a build primeiro' }
     if (treeRun) return { ok: false, error: 'já está calculando' }
     const b = typeof budget === 'number' ? Math.floor(budget) : 0
-    const ex = (extra && typeof extra === 'object' ? extra : {}) as { ascBudget?: unknown; maxSwaps?: unknown }
+    const ex = (extra && typeof extra === 'object' ? extra : {}) as { ascBudget?: unknown; maxSwaps?: unknown; lock?: unknown }
     if (b < 0 || b > 130) return { ok: false, error: 'pontos para gastar de 0 a 130' }
     if (b === 0 && !Number(ex.ascBudget) && !Number(ex.maxSwaps)) return { ok: false, error: 'nada para fazer: sem pontos, sem ascensão e sem trocas' }
     const m = (metas && typeof metas === 'object' ? metas : {}) as Record<string, unknown>
@@ -724,7 +724,8 @@ if (firstInstance) app.whenReady().then(() => {
       const before = await worker.request('tree_gains', { ids: [], tracks })
       const r = await runTreeAuto((c, p) => worker.request(c, p), {
         budget: b, maxDist: typeof maxDist === 'number' ? maxDist : 3, tracks, pesos: pesosDe(st.notaObjetivo, st.notaPesoDano), metas: metasOk,
-        ascBudget: Math.min(8, Math.max(0, Math.floor(Number(ex.ascBudget) || 0))), maxSwaps: Math.min(20, Math.max(0, Math.floor(Number(ex.maxSwaps) || 0)))
+        ascBudget: Math.min(8, Math.max(0, Math.floor(Number(ex.ascBudget) || 0))), maxSwaps: Math.min(20, Math.max(0, Math.floor(Number(ex.maxSwaps) || 0))),
+        lock: (Array.isArray(ex.lock) ? ex.lock : []).filter((x): x is number => typeof x === 'number')
       }, send, () => run.cancel)
       log(`árvore automática: ${r.passos.length} passo(s), ${r.gastos}/${b} pontos, ascensão ${r.ascGastos}/${r.ascBudget} em ${Date.now() - t0} ms (${r.motivo}; ${r.motivoAsc ?? '-'}; ${r.motivoTrocas ?? '-'})`)
       return { ok: true, value: { ...r, before: before.before, beforeDps: Array.isArray(before.beforeDps) ? before.beforeDps : [], metas: metasOk } }
@@ -771,7 +772,7 @@ if (firstInstance) app.whenReady().then(() => {
       const before = await worker.request('tree_gains', { ids: [], tracks })
       const r = await runAuto((c, p) => worker.request(c as 'item_molds', p as Record<string, never>) as never, {
         tracks, pesos: pesosDe(st.notaObjetivo, st.notaPesoDano), metas: metasOk,
-        supports: supSlots ? { slots: supSlots, keep: sp.keep === true } : undefined,
+        supports: supSlots ? { slots: supSlots, keep: sp.keep === true, keepIds: (Array.isArray(sp.keepIds) ? sp.keepIds : []).filter((x): x is string => typeof x === 'string') } : undefined,
         items: itemSlots.length ? { slots: itemSlots, level, range } : undefined
       }, send, () => run.cancel)
       // linhas dos mods em português (trade oficial); sem par = inglês com "(en)"
@@ -821,6 +822,53 @@ if (firstInstance) app.whenReady().then(() => {
     return r
   })
   ipcMain.handle('ref:etapa', (_e, sel: unknown) => comRef((w) => w.request('ref_profile', selRef(sel))))
+  // Fase 15e: peças-chave da referência (etapa escolhida; a habilidade X é achada pelo nome)
+  ipcMain.handle('ref:pecas', (_e, sel: unknown, skillName: unknown) => comRef(async (w) => {
+    const prof = await w.request('ref_profile', selRef(sel))
+    const groups = Array.isArray(prof.skills.groups) ? prof.skills.groups : []
+    let track: { group: number; active: number } | undefined
+    for (const g of groups) for (const a of Array.isArray(g.actives) ? g.actives : []) if (!track && typeof skillName === 'string' && a.name === skillName) track = { group: g.index, active: a.index }
+    if (!track && prof.skills.mainGroup) {
+      const g = groups.find((x) => x.index === prof.skills.mainGroup)
+      track = { group: prof.skills.mainGroup, active: g?.mainActive ?? 1 }
+    }
+    const skill = track ? groups.find((x) => x.index === track!.group)?.actives.find((x) => x.index === track!.active)?.name : undefined
+    const st = settings.get()
+    const t0 = Date.now()
+    const r = await w.request('pecas_chave', { tracks: track ? [track] : [], pesos: pesosDe(st.notaObjetivo, st.notaPesoDano), condData: COND_TEXT })
+    const toPt = (l: string) => evaluator?.dict.toPt(l) ?? `${l} (en)`
+    for (const pc of Array.isArray(r.pecas) ? r.pecas : []) if (Array.isArray(pc.semDado)) pc.semDado = pc.semDado.map(toPt)
+    log(`peças-chave da referência: ${Array.isArray(r.pecas) ? r.pecas.length : 0} peça(s), ${r.candidatos} par(es) candidatos em ${Date.now() - t0} ms`)
+    return { ...r, skill }
+  }))
+  // Trazer peças da referência para a build do app: item (texto do PoB), suporte (no grupo da X), grupo de habilidade
+  // (grupo novo) e nó (pega com o caminho). Cada uma é um passo da montagem; o que falha diz por quê e o resto segue.
+  ipcMain.handle('pecas:trazer', (_e, pecas: unknown, xGroup: unknown) => tenta(async () => {
+    const list = (Array.isArray(pecas) ? pecas : []).filter((x) => x && typeof x.id === 'string') as import('@shared/pecas').Peca[]
+    const feitas: { id: string; ok: boolean; erro?: string }[] = []
+    let build: ImportResult | undefined
+    for (const pc of list) {
+      try {
+        if (pc.tipo === 'item' && pc.raw && pc.slot) build = await builds!.montar('equip', { raw: pc.raw, slot: pc.slot })
+        else if (pc.tipo === 'suporte' && pc.gemId && typeof xGroup === 'number') {
+          const gg = await engine!.request('gem_groups', {})
+          const g = gg.groups.find((x) => x.index === xGroup)
+          if (!g || g.source) throw new Error('a habilidade X da sua build vem de item ou não existe')
+          const atuais = g.gems.filter((x) => x.support && x.id).map((x) => ({ id: x.id!, level: x.level }))
+          if (atuais.some((x) => x.id === pc.gemId)) throw new Error('já está na sua build')
+          build = await builds!.montar('support_set', { group: xGroup, supports: [...atuais, { id: pc.gemId, level: pc.nivel }] })
+        } else if (pc.tipo === 'habilidade') {
+          const gems = Array.isArray(pc.gems) ? pc.gems : []
+          if (pc.daItem || !gems.length) throw new Error('a habilidade vem de um item: traga o item')
+          build = await builds!.montar('gem_group_set', { gems: gems.map((x) => ({ id: x.id, level: x.level ?? 1, quality: x.quality ?? 0 })) })
+        } else if (pc.noId !== undefined) build = await builds!.montar('tree_alloc', { id: pc.noId })
+        else throw new Error('peça sem dado para trazer')
+        feitas.push({ id: pc.id, ok: true })
+      } catch (err) { feitas.push({ id: pc.id, ok: false, erro: (err as Error).message }) }
+    }
+    log(`peças trazidas da referência: ${feitas.filter((f) => f.ok).length} de ${feitas.length}`)
+    return { build: build ? await montarFeito(build) : undefined, feitas }
+  }))
   // a build do app no mesmo formato (no motor principal, sem mudar nada)
   ipcMain.handle('ref:minha', async () => {
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }

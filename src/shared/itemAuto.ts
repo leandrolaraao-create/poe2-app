@@ -28,7 +28,7 @@ export interface AutoParams {
   pesos: { dano: number; defesa: number }
   metas: AutoMetas
   /** suportes: quantos (0 = não mexe), do zero ou completando, tier máximo */
-  supports?: { slots: number; keep?: boolean; supportLevel?: number }
+  supports?: { slots: number; keep?: boolean; supportLevel?: number; /** 15e: suportes travados, ficam mesmo do zero */ keepIds?: string[] }
   /** itens: partes para moldar (vazio = não mexe), teto do nível dos mods, faixa (0,5 = meio; 1 = topo) */
   items?: { slots: string[]; level?: number; range?: number }
 }
@@ -41,7 +41,7 @@ export interface AutoResult {
   cancelled?: boolean
 }
 export interface Req {
-  (cmd: 'support_auto_prepare', p: { tracks: AutoParams['tracks']; keep?: boolean }): Promise<SupportPrepare>
+  (cmd: 'support_auto_prepare', p: { tracks: AutoParams['tracks']; keep?: boolean; keepIds?: string[] }): Promise<SupportPrepare>
   (cmd: 'support_auto_step', p: { tracks: AutoParams['tracks']; metas: AutoMetas; pesos: AutoParams['pesos']; slots: number; supportLevel?: number }): Promise<SupportStep>
   (cmd: 'item_auto_prepare', p: { tracks: AutoParams['tracks']; slots: string[] }): Promise<ItemPrepare>
   (cmd: 'item_auto_step', p: { tracks: AutoParams['tracks']; metas: AutoMetas; pesos: AutoParams['pesos']; level?: number; range?: number; maxEval?: number }): Promise<ItemStep>
@@ -57,7 +57,7 @@ export async function runAuto(req: Req, p: AutoParams, onProgress?: (r: { fase: 
   const base = { tracks: p.tracks, metas: p.metas, pesos: p.pesos }
   const slots = Math.max(0, Math.min(5, Math.floor(p.supports?.slots ?? 0)))
   if (slots > 0 && p.tracks.length) {
-    const prep = await req('support_auto_prepare', { tracks: p.tracks, keep: p.supports?.keep })
+    const prep = await req('support_auto_prepare', { tracks: p.tracks, keep: p.supports?.keep, keepIds: p.supports?.keepIds })
     const s = (res.suportes = { removed: arr(prep.removed), passos: [] as AutoSupPasso[], motivo: prep.fromItem ? 'a habilidade vem de um item' : 'fez o número pedido', slots })
     for (let n = prep.supports; n < slots && !prep.fromItem; n++) {
       if (parar()) { s.motivo = 'cancelado'; break }

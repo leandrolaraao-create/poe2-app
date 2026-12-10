@@ -13,8 +13,9 @@ import { pctTxt } from '@shared/nota'
 import { gameNum } from '@shared/numFormat'
 import { gemPt } from '@shared/gemNames'
 import { SLOT_PT } from '@shared/sealFormat'
+import type { Travas } from './PecasChave.vue'
 
-const props = defineProps<{ skills: SkillRef[]; items: EquippedSlot[]; groups?: GemGroups; level?: number; metasRef?: { metas: TreeMetas; n: number } }>()
+const props = defineProps<{ skills: SkillRef[]; items: EquippedSlot[]; groups?: GemGroups; level?: number; metasRef?: { metas: TreeMetas; n: number }; travas?: Travas }>()
 const emit = defineEmits<{ (e: 'build', r: ImportResult): void }>()
 
 const X = computed(() => props.skills[0])
@@ -25,13 +26,15 @@ const fazSup = ref(true)
 const nSup = ref(Math.max(1, suportesHoje.value.length))
 watch(() => suportesHoje.value.length, (v) => (nSup.value = Math.max(1, v)))
 const manter = ref(false)
+// 15e: suportes travados ficam mesmo quando o app começa do zero
+const travadosX = computed(() => suportesHoje.value.filter((g) => g.id && props.travas?.suportes.some((t) => t.id === g.id)))
 
 const SLOTS = ['Weapon 1', 'Weapon 2', 'Helmet', 'Body Armour', 'Gloves', 'Boots', 'Amulet', 'Ring 1', 'Ring 2', 'Belt']
 const slotPt = (s: string) => SLOT_PT[s] ?? s
 const partes = computed(() => SLOTS.map((s) => {
   const e = props.items.find((i) => i.slot === s)
   const it = e?.item
-  const motivo = !it ? 'vazio' : it.rarity === 'UNIQUE' || it.rarity === 'RELIC' ? 'único: fica como está' : undefined
+  const motivo = !it ? 'vazio' : props.travas?.slots.some((t) => t.slot === s) ? '🔒 travada' : it.rarity === 'UNIQUE' || it.rarity === 'RELIC' ? 'único: fica como está' : undefined
   return { slot: s, nome: it?.name ?? '', motivo }
 }).filter((p) => p.motivo !== 'vazio'))
 const marcadas = ref<string[]>([])
@@ -71,7 +74,7 @@ async function calcular(): Promise<void> {
     const r = await window.app.autoItens({
       tracks: props.skills.map((s) => ({ group: s.group, active: s.active })),
       metas: { res: [...res.value] as TreeMetas['res'], life: life.value || undefined, mana: mana.value || undefined, es: es.value || undefined, dps: dps.value || undefined },
-      supports: fazSup.value && !grupoX.value?.source ? { slots: nSup.value, keep: manter.value } : undefined,
+      supports: fazSup.value && !grupoX.value?.source ? { slots: nSup.value, keep: manter.value, keepIds: travadosX.value.map((g) => g.id!) } : undefined,
       items: marcadas.value.length ? { slots: [...marcadas.value], level: nivel.value, range: faixa.value } : undefined
     })
     if (r.ok) result.value = r.value
@@ -86,7 +89,7 @@ async function aplicar(): Promise<void> {
   erro.value = ''
   try {
     const sup = r0.suportes
-    const keep = sup && manter.value ? suportesHoje.value.filter((g) => g.id).map((g) => ({ id: g.id!, level: g.level })) : []
+    const keep = sup ? (manter.value ? suportesHoje.value : travadosX.value).filter((g) => g.id).map((g) => ({ id: g.id!, level: g.level })) : []
     const r = await window.app.aplicarAutoItens({
       ...(sup ? { group: X.value!.group, supports: [...keep, ...sup.passos.map((p) => ({ id: p.id, level: p.level }))] } : {}),
       ...(r0.itens?.molds.length ? { molds: r0.itens.molds.map((m) => ({ slot: m.slot, mods: m.mods.map((x) => ({ list: x.list, modId: x.modId, range: x.range })) })) } : {})
@@ -147,6 +150,7 @@ const lista = (l: 'prefixes' | 'suffixes') => (l === 'prefixes' ? 'prefixo' : 's
         <label><input v-model="fazSup" type="checkbox" :disabled="busy" /> Escolher</label>
         <label>Quantos <select v-model.number="nSup" :disabled="busy || !fazSup"><option v-for="n in [1, 2, 3, 4, 5]" :key="n" :value="n">{{ n }}</option></select></label>
         <label><input v-model="manter" type="checkbox" :disabled="busy || !fazSup" /> Manter os de hoje e só completar</label>
+        <span v-if="travadosX.length" class="mini">🔒 ficam: {{ travadosX.map((g) => gemPt(g.name) ?? g.name).join(', ') }}.</span>
         <span class="muted mini">hoje: {{ suportesHoje.map((g) => gemPt(g.name) ?? g.name).join(', ') || 'nenhum' }}. O jogo não diz quantos encaixes de suporte a sua gema tem: quem diz é você (padrão: os de hoje).
           Candidatos: as gemas de suporte comuns liberadas no seu nível e atributos que o PoB deixa apoiar a habilidade (linhagem fica de fora); uma de cada família.</span>
       </div>
