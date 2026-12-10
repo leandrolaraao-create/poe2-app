@@ -1,6 +1,6 @@
 {
   "name": "poe2-app",
-  "version": "0.1.62",
+  "version": "0.1.63",
   "private": true,
   "description": "App desktop PoE2: avaliação de item contra a sua build com o motor do Path of Building",
   "main": "out/main/index.js",
@@ -29,6 +29,7 @@
   },
   "dependencies": {
     "electron-overlay-window": "^5.0.1",
+    "highs": "^1.16.0",
     "tar": "^8.1.5",
     "uiohook-napi": "^1.5.5"
   }

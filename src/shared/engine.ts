@@ -195,6 +195,9 @@ export interface EngineCommands {
   item_mold_apply: { params: { molds: { slot: string; mods: { list: 'prefixes' | 'suffixes'; modId: string; range?: number }[] }[] }; result: BuildSummary }
   support_set: { params: { group: number; supports: { id: string; level?: number }[] }; result: BuildSummary }
   /** fase 15e: peças-chave (teste de remoção de cada peça e de pares candidatos) */
+  tree_model: { params: { tracks?: { group: number; active: number }[]; pesos: { dano: number; defesa: number }; maxDist?: number; fixos?: number[]; fixosPegos?: boolean }; result: import('./treeSolver').TreeModel }
+  tree_set: { params: { nodes: { id: number; attr?: number }[]; soltosOk?: number[] }; result: BuildSummary }
+  tree_measure: { params: { tracks?: { group: number; active: number }[]; pesos: { dano: number; defesa: number }; metas: import('./treeSolver').SolverOpts['metas']; ref?: Record<string, number | undefined> }; result: import('./treeSolver').Medida }
   pecas_chave: { params: { tracks?: { group: number; active: number }[]; pesos: { dano: number; defesa: number }; condData?: string; dataPath?: string; maxPares?: number }; result: import('./pecas').PecasResult }
   /** fase 10: nós da ascensão atual (pegar, tirar, trocar), com o dano de cada skill pedida */
   ascend_gains: { params: { tracks?: { group: number; active: number }[] }; result: import('./ascRank').AscGains }

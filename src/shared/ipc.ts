@@ -245,6 +245,11 @@ export interface AppApi {
   arvoreAuto(budget: number, tracks: { group: number; active: number }[], metas: import('./montar').TreeMetas, maxDist?: number, extra?: { ascBudget?: number; maxSwaps?: number; lock?: number[] }): Promise<Result<import('./treeAuto').TreeAutoResult & { before: Record<string, number>; beforeDps: (number | false)[]; metas: import('./montar').TreeMetas }>>
   cancelArvoreAuto(): Promise<void>
   onArvoreAutoProgress(cb: (p: { gastos: number; budget: number; passos: number; fase: string }) => void): void
+  /** fase 15 (solver): a árvore inteira pelo HiGHS + o guloso com os mesmos pontos; aplicar = a árvore exata na build */
+  arvoreSolver(params: { modo: 'livres' | 'zero'; livres: number; tracks: { group: number; active: number }[]; metas: import('./montar').TreeMetas; lock?: number[]; comparar?: boolean }): Promise<Result<ArvoreSolverResult>>
+  cancelArvoreSolver(): Promise<void>
+  onArvoreSolverProgress(cb: (p: { fase: string; rodada: number; rodadas: number }) => void): void
+  aplicarArvoreSolver(nodes: { id: number; attr?: number }[]): Promise<Result<ImportResult>>
   /** fase 15d: suportes e mods de item automáticos (motor separado) e aplicar o resultado na build */
   autoItens(params: { tracks: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; supports?: { slots: number; keep?: boolean; keepIds?: string[] }; items?: { slots: string[]; level?: number; range?: number } }): Promise<Result<import('./itemAuto').AutoResult & { before: Record<string, number>; beforeDps: (number | false)[]; metas: import('./itemAuto').AutoMetas }>>
   cancelAutoItens(): Promise<void>
@@ -321,4 +326,9 @@ export interface OverlayApi {
   clear(): void
   /** fechar itens da lista (pelas chaves) */
   removeItems(keys: string[]): void
+}
+
+export type ArvoreSolverResult = import('./treeSolver').SolverResult & {
+  guloso?: { depois: import('./treeSolver').Medida; passos: number; gastos: number; trocas: number; motivo: string }
+  metas: import('./treeSolver').SolverOpts['metas']
 }

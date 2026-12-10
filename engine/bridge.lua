@@ -1865,6 +1865,9 @@ function commands.tree_swap_step(p)
 					set[d] = true
 					if d.type ~= "ClassStart" and d.isFreeAllocate == nil and not d.ascendancyName then n = n + 1 end
 					if d.ascendancyName then n = 99 end
+					-- nó de conjunto de arma: o PoB conta esses pontos à parte; tirar e pegar outro no lugar gastaria
+					-- ponto da árvore normal (achado na comparação com o solver, 10/12)
+					if d.allocMode and d.allocMode > 0 then n = 99 end
 				end
 			end
 			local travado = false
@@ -2481,6 +2484,175 @@ function commands.pecas_chave(p)
 	end
 	for _, pc in ipairs(pecas) do pc.semDado = (pc.semDado and #pc.semDado > 0) and pc.semDado or nil end
 	return { base = base, pecas = pecas, pares = out, candidatos = #pares }
+end
+
+-- =============================================================================================
+-- Solver da árvore (fase 15, modo pesado): dados para o modelo. Cada nó da árvore normal (sem ascensão) com os
+-- vizinhos e o que ele muda sozinho no PoB: nó não pego = a build com ele a mais; nó pego = a build sem ele
+-- (quanto ele vale hoje). Nó de atributo não pego: as 3 escolhas. O solver junta os nós ligados dentro dos pontos.
+local MED_KEYS = { "CombinedDPS", "TotalNumberOfHits", "Life", "Mana", "EnergyShield", "FireResist", "ColdResist", "LightningResist", "ChaosResist",
+	"FireResistTotal", "ColdResistTotal", "LightningResistTotal", "ChaosResistTotal",
+	"MissingFireResist", "MissingColdResist", "MissingLightningResist", "MissingChaosResist", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt" }
+local function medArvore(out, ref, pesos)
+	local t = { nota = notaOf(pctOf(ref.CombinedDPS, out.CombinedDPS), pctOf(ref.TotalNumberOfHits, out.TotalNumberOfHits), pesos) }
+	for _, k in ipairs(MED_KEYS) do t[k] = finito(out[k]) end
+	return t
+end
+-- nós pegos ligados ao início da classe, como o PoB anda (CanPathThroughAllocMode): nó normal só por nós normais; nó de
+-- conjunto de arma por nós normais e do mesmo conjunto. Nó pego "sem ligação" (joia/ascensão) não é caminho.
+local function ligadosAoInicio(spec)
+	local visto = {}
+	local function andar(modo)
+		local fila, viu = {}, {}
+		for _, node in pairs(spec.nodes) do
+			if node.type == "ClassStart" and node.alloc then viu[node.id] = true; fila[#fila + 1] = node end
+		end
+		local i = 1
+		while fila[i] do
+			for _, l in ipairs(fila[i].linked or {}) do
+				local m = l.allocMode or 0
+				if l.alloc and not l.ascendancyName and not viu[l.id] and (m == 0 or m == modo) then viu[l.id] = true; fila[#fila + 1] = l end
+			end
+			i = i + 1
+		end
+		for id in pairs(viu) do
+			local m = spec.nodes[id].allocMode or 0
+			if m == modo then visto[id] = true end
+		end
+	end
+	andar(0); andar(1); andar(2)
+	return visto
+end
+-- quem deixa pegar o nó sem ligação ("Passives in radius ... can be Allocated without being connected"): ids das fontes
+local function fontesSalto(node)
+	local t = {}
+	for _, s in ipairs(node.intuitiveLeapLikesAffecting or {}) do t[#t + 1] = s.id end
+	return #t > 0 and t or nil
+end
+function commands.tree_model(p)
+	requireBuild()
+	local spec = build.spec
+	local tracks = validTracks(p)
+	local pesos = p.pesos or {}
+	local maxDist = math.floor(tonumber(p.maxDist) or 999)
+	-- p.fixos: nós pegos que o solver não vai tirar (não precisa medir "sem")
+	local fixos = {}
+	for _, id in ipairs(p.fixos or {}) do fixos[tonumber(id) or -1] = true end
+	if p.fixosPegos then for id in pairs(spec.allocNodes) do fixos[id] = true end end
+	local out0 = calcComX(tracks).player.output
+	local function med(out) return medArvore(out, out0, pesos) end
+	local nodes = {}
+	local granted = runCalc().grantedPassives or {}
+	local ligado = ligadosAoInicio(spec)
+	for id, node in pairs(spec.nodes) do
+		if not node.ascendancyName and node.type ~= "AscendClassStart" and (node.type ~= "ClassStart" or node.alloc) then
+			local linked = {}
+			for _, l in ipairs(node.linked or {}) do
+				if not l.ascendancyName and (l.type ~= "ClassStart" or l.alloc) then linked[#linked + 1] = l.id end
+			end
+			table.sort(linked)
+			local e = { id = id, alloc = node.alloc and true or nil, start = node.type == "ClassStart" or nil, linked = linked, attribute = node.isAttribute or nil,
+				dist = node.pathDist, free = (node.isFreeAllocate or granted[id]) and true or nil,
+				-- nó pego num conjunto de arma (o PoB conta esses pontos à parte): o solver não mexe
+				ws = (node.alloc and node.allocMode and node.allocMode > 0) and node.allocMode or nil,
+				-- pode ser pego sem ligação (joia/ascensão): as fontes; nó pego só fica assim se não se liga ao início
+				salto = (not node.alloc or not ligado[id]) and fontesSalto(node) or nil }
+			-- pego e solto: não se liga ao início nem entra "sem ligação" (ex.: build de outra versão da árvore). O PoB
+			-- conta os números dele; o solver deixa ficar ou sair, mas não usa de caminho
+			if node.alloc and node.type ~= "ClassStart" and not ligado[id] and not e.salto then e.solto = true end
+			if node.alloc and node.isAttribute then
+				for i, o in ipairs(node.options or {}) do if o.dn == node.dn then e.attr = i end end
+			end
+			if node.type ~= "ClassStart" and (node.alloc or (node.pathDist and node.pathDist <= maxDist)) then
+				if node.alloc then
+					if not fixos[id] and not e.ws then e.sem = med(calcComX(tracks, { removeNodes = { [node] = true } }).player.output) end
+				elseif node.isAttribute and node.options then
+					e.opcoes = {}
+					for idx = 1, 3 do e.opcoes[idx] = med(calcComX(tracks, { addNodes = { [attrCopy(node, idx)] = true } }).player.output) end
+				elseif node.sd and #node.sd > 0 then
+					e.com = med(calcComX(tracks, { addNodes = { [node] = true } }).player.output)
+				end
+			end
+			nodes[#nodes + 1] = e
+		end
+	end
+	table.sort(nodes, function(a, b) return a.id < b.id end)
+	local used = spec:CountAllocNodes()
+	return { base = med(out0), nodes = nodes, used = used }
+end
+
+-- Liga ou desliga nós da árvore normal até ficar exatamente o conjunto pedido (a ascensão e o início da classe
+-- não mudam). Mesmo caminho do PoB ao carregar uma árvore (alloc + BuildAllDependsAndPaths). Se algum nó ficar sem
+-- ligação com o início da classe, volta ao que era e dá erro.
+function commands.tree_set(p)
+	requireBuild()
+	local spec = build.spec
+	local want = {}
+	for _, e in ipairs(p.nodes or {}) do
+		local id = tonumber(e.id)
+		local node = id and spec.nodes[id]
+		assert(node and not node.ascendancyName and node.type ~= "ClassStart" and node.type ~= "AscendClassStart", "nó desconhecido: " .. tostring(e.id))
+		want[id] = tonumber(e.attr) or true
+	end
+	local antes = {}
+	for id, node in pairs(spec.allocNodes) do
+		if not node.ascendancyName and node.type ~= "ClassStart" then
+			local attr
+			if node.isAttribute then for i, o in ipairs(node.options or {}) do if o.dn == node.dn then attr = i end end end
+			antes[id] = { mode = node.allocMode, attr = attr }
+		end
+	end
+	local function aplicar(alvo)
+		for id in pairs(antes) do
+			local node = spec.nodes[id]
+			if node.alloc and alvo[id] == nil then
+				if node.isAttribute then spec.hashOverrides[id] = nil end
+				spec:DeallocSingleNode(node)
+			end
+		end
+		for id, v in pairs(alvo) do
+			local node = spec.nodes[id]
+			if node.isAttribute then
+				local idx = type(v) == "table" and v.attr or (type(v) == "number" and v) or nil
+				if idx or not node.alloc then spec:SwitchAttributeNode(id, idx or spec.attributeIndex or 1) end
+			end
+			if not node.alloc then
+				node.alloc = true
+				node.allocMode = type(v) == "table" and v.mode or 0
+				spec.allocNodes[id] = node
+			end
+		end
+		spec:BuildAllDependsAndPaths()
+	end
+	aplicar(want)
+	-- todos os nós pegos ligados ao início da classe pela árvore normal, ou que o PoB deixa pegar sem ligação
+	local visto = ligadosAoInicio(spec)
+	local soltos = {}
+	-- nó que já estava pego e solto (build de outra versão da árvore) pode ficar; nó novo tem que se ligar
+	-- (p.soltosOk: os que estavam soltos na build de partida, para voltar a ela depois de uma tentativa)
+	local ok = {}
+	for _, id in ipairs(p.soltosOk or {}) do ok[tonumber(id) or -1] = true end
+	for id in pairs(want) do if not visto[id] and not fontesSalto(spec.nodes[id]) and not antes[id] and not ok[id] then soltos[#soltos + 1] = id end end
+	if #soltos > 0 then
+		for id in pairs(want) do if not antes[id] then spec.nodes[id].alloc = false; spec.nodes[id].allocMode = 0; spec.allocNodes[id] = nil end end
+		aplicar(antes)
+		refresh()
+		table.sort(soltos)
+		error("árvore sem ligação com o início da classe (nós " .. table.concat(soltos, ", ", 1, math.min(5, #soltos)) .. ")")
+	end
+	return refresh()
+end
+
+-- A árvore de agora medida contra uma referência (a build de antes do solver): nota, falta das metas e números.
+function commands.tree_measure(p)
+	requireBuild()
+	local tracks = validTracks(p)
+	local out = calcComX(tracks).player.output
+	local metas = p.metas or {}
+	local m = medArvore(out, p.ref or out, p.pesos or {})
+	m.falta = faltaMetas(out, metas) + (metas.req and faltaReq(out) or 0)
+	m.used = treePoints().used
+	return m
 end
 
 -- Fase 15c: build de referência. As etapas são as do próprio PoB (árvores, conjuntos de itens, de gemas e de

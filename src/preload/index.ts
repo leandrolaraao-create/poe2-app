@@ -41,6 +41,12 @@ const api: AppApi = {
   onArvoreAutoProgress: (cb) => {
     ipcRenderer.on('arvoreAuto:progress', (_e, p) => cb(p))
   },
+  arvoreSolver: (params) => ipcRenderer.invoke('arvoreSolver:run', JSON.parse(JSON.stringify(params))),
+  cancelArvoreSolver: () => ipcRenderer.invoke('arvoreSolver:cancel'),
+  onArvoreSolverProgress: (cb) => {
+    ipcRenderer.on('arvoreSolver:progress', (_e, p) => cb(p))
+  },
+  aplicarArvoreSolver: (nodes) => ipcRenderer.invoke('arvoreSolver:aplicar', JSON.parse(JSON.stringify(nodes))),
   autoItens: (params) => ipcRenderer.invoke('autoItens:run', JSON.parse(JSON.stringify(params))),
   cancelAutoItens: () => ipcRenderer.invoke('autoItens:cancel'),
   onAutoItensProgress: (cb) => {
