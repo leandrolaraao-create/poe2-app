@@ -116,3 +116,23 @@ describe.skipIf(!hasTestEngine())('fase 12b (motor)', () => {
     expect((await engine.request('tree_state', {})).points.used).toBe(usedBefore - rem.refund!)
   }, 300000)
 })
+
+describe('fase 15 (ordem da árvore automática)', async () => {
+  const { runTreeAuto } = await import('../src/shared/treeAuto')
+  it('ascensão, depois árvore, depois trocas; para quando o motor diz que acabou', async () => {
+    const calls: string[] = []
+    let n = 0
+    const req = (async (cmd: string, p: { asc?: boolean; budget?: number; free?: number }) => {
+      calls.push(`${cmd}${p.asc ? ':asc' : ''}:${p.budget ?? p.free}`)
+      if (cmd === 'tree_swap_step') return n++ < 1 ? { done: false, remove: 5, removed: [6], refund: 3, add: 7, cost: 2, path: [], nota: 1, after: {}, dps: [] } : { done: true, reason: 'nenhuma troca melhora' }
+      if (!p.asc && p.budget === 1) return { done: false, id: 8, cost: 1, path: [], after: {}, dps: [] }
+      if (p.asc) return p.budget === 2 ? { done: false, id: 1, cost: 2, path: [], after: {}, dps: [] } : { done: false, id: 2, cost: 2, path: [], after: {}, dps: [] }
+      return p.budget! >= 3 ? { done: false, id: 3, cost: 3, path: [], after: {}, dps: [] } : { done: true, reason: 'nenhum nó melhora a nota' }
+    }) as never
+    const r = await runTreeAuto(req, { budget: 5, ascBudget: 4, maxSwaps: 3, tracks: [], pesos: { dano: 0.5, defesa: 0.5 }, metas: {} })
+    expect(calls).toEqual(['tree_auto_step:asc:4', 'tree_auto_step:asc:2', 'tree_auto_step:5', 'tree_auto_step:2', 'tree_swap_step:2', 'tree_swap_step:2', 'tree_auto_step:1'])
+    expect(r.passos.map((p) => p.tipo)).toEqual(['ascensao', 'ascensao', 'arvore', 'troca', 'arvore'])
+    expect([r.devolvidos, r.devolvidosGastos]).toEqual([1, 1])
+    expect([r.gastos, r.ascGastos, r.motivo, r.motivoTrocas]).toEqual([3, 4, 'nenhum nó melhora a nota', 'nenhuma troca melhora'])
+  })
+})

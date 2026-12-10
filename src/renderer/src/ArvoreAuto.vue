@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// Fase 15a (escopo do Leandro, 10/12/2026: parte dos pontos livres da build; metas de resistência, vida, mana, escudo e
-// dano). Roda num motor separado; os passos só entram na build quando a pessoa aperta "Aplicar".
+// Fase 15a/15b (escopo do Leandro, 10/12/2026: parte dos pontos livres; metas de resistência, vida, mana, escudo e
+// dano; 15b: trocar nós fracos e a ascensão com os pontos que a pessoa diz ter, porque os dados do PoB não trazem o
+// nível de cada provação). Roda num motor separado; os passos só entram na build quando a pessoa aperta "Aplicar".
 import { computed, ref, watch } from 'vue'
 import type { TreeMetas, TreeState } from '@shared/montar'
 import type { SkillRef } from '@shared/ascRank'
@@ -25,9 +26,16 @@ const mana = ref<number>()
 const es = ref<number>()
 const dps = ref<number>()
 const maxDist = ref(3)
+// pontos de ascensão que a pessoa tem (padrão: os que a build já usa); o app não sabe em que nível cada provação libera
+const temAsc = computed(() => props.tree.nodes.some((n) => n.ascendancy))
+const ascTem = ref(props.tree.points.ascUsed)
+watch(() => props.tree.points.ascUsed, (v) => { if (ascTem.value < v) ascTem.value = v })
+const ascLivres = computed(() => Math.max(0, ascTem.value - props.tree.points.ascUsed))
+const trocar = ref(true)
+const MAX_TROCAS = 10
 const busy = ref(false)
 const erro = ref('')
-const prog = ref<{ gastos: number; budget: number; passos: number }>()
+const prog = ref<{ gastos: number; budget: number; passos: number; fase: string }>()
 const result = ref<TreeAutoResult & { before: Record<string, number>; beforeDps: (number | false)[]; metas: TreeMetas }>()
 window.app.onArvoreAutoProgress((p) => (prog.value = p))
 
@@ -49,7 +57,7 @@ async function calcular(): Promise<void> {
   result.value = undefined
   prog.value = undefined
   try {
-    const r = await window.app.arvoreAuto(budget.value, props.skills.map((s) => ({ group: s.group, active: s.active })), plain(), maxDist.value)
+    const r = await window.app.arvoreAuto(budget.value, props.skills.map((s) => ({ group: s.group, active: s.active })), plain(), maxDist.value, { ascBudget: ascLivres.value, maxSwaps: trocar.value ? MAX_TROCAS : 0 })
     if (r.ok) result.value = r.value
     else erro.value = r.error
   } catch (e) { erro.value = (e as Error).message } finally { busy.value = false }
@@ -60,12 +68,13 @@ async function aplicar(): Promise<void> {
   busy.value = true
   erro.value = ''
   try {
-    const r = await window.app.montarAplicarPassos(result.value.passos.map((p) => ({ id: p.id, ...(p.attr ? { attr: p.attr } : {}) })))
+    const r = await window.app.montarAplicarPassos(result.value.passos.map((p) => ({ id: p.id, ...(p.attr ? { attr: p.attr } : {}), ...(p.remove !== undefined ? { remove: p.remove } : {}) })))
     if (r.ok) { emit('build', r.value); result.value = undefined }
     else erro.value = r.error
   } catch (e) { erro.value = (e as Error).message } finally { busy.value = false }
 }
 const fim = computed(() => result.value?.passos.at(-1))
+const nTrocas = computed(() => result.value?.passos.filter((p) => p.tipo === 'troca').length ?? 0)
 const linhas = computed(() => {
   const r = result.value, f = fim.value
   if (!r || !f) return []
@@ -93,8 +102,16 @@ const linhas = computed(() => {
       vez não garante a melhor árvore possível.
     </p>
     <div class="opts">
-      <label>Pontos para gastar <input v-model.number="budget" type="number" min="1" max="130" class="num" :disabled="busy" /></label>
+      <label>Pontos para gastar <input v-model.number="budget" type="number" min="0" max="130" class="num" :disabled="busy" /></label>
       <span class="muted mini">pelo nível: {{ props.tree.points.levelMax }} pontos (conta do PoB, com as missões até o ato {{ props.tree.points.act }} de {{ props.tree.points.maxActs }}); usados {{ props.tree.points.used }}</span>
+    </div>
+    <div v-if="temAsc" class="opts">
+      <label>Pontos de ascensão que você tem
+        <select v-model.number="ascTem" :disabled="busy"><option v-for="n in [0, 2, 4, 6, 8]" :key="n" :value="n" :disabled="n < props.tree.points.ascUsed">{{ n }}</option></select></label>
+      <span class="muted mini">a build usa {{ props.tree.points.ascUsed }}; o app escolhe {{ ascLivres }} nó(s) de ascensão. Os dados do PoB não dizem em que nível cada provação libera os pontos, então quem diz é você.</span>
+    </div>
+    <div class="opts">
+      <label><input v-model="trocar" type="checkbox" :disabled="busy" /> Depois, trocar nós fracos (até {{ MAX_TROCAS }} trocas: tira um nó que vale pouco e pega outro melhor com os pontos devolvidos)</label>
     </div>
     <div class="opts">
       <span>Resistência no limite:</span>
@@ -110,15 +127,15 @@ const linhas = computed(() => {
       <label>Olhar até
         <select v-model.number="maxDist" :disabled="busy"><option :value="2">2 pontos</option><option :value="3">3 pontos</option><option :value="4">4 pontos (mais lento)</option></select>
         de distância a cada passo</label>
-      <button :disabled="busy || budget < 1" @click="calcular">{{ busy && !result ? 'Calculando…' : 'Calcular' }}</button>
+      <button :disabled="busy || (budget < 1 && !ascLivres && !trocar)" @click="calcular">{{ busy && !result ? 'Calculando…' : 'Calcular' }}</button>
       <button v-if="busy && !result" @click="cancelar">Cancelar</button>
-      <span v-if="busy && prog" class="muted mini">passo {{ prog.passos + 1 }}: {{ prog.gastos }} de {{ prog.budget }} pontos gastos</span>
+      <span v-if="busy && prog" class="muted mini">{{ prog.fase }}, passo {{ prog.passos + 1 }}: {{ prog.gastos }} de {{ prog.budget }} {{ prog.fase === 'trocas' ? 'trocas' : 'pontos' }}</span>
     </div>
     <p v-if="erro" class="erro">{{ erro }}</p>
     <template v-if="result">
       <p>
-        <b>{{ result.passos.length }} passo(s), {{ result.gastos }} de {{ result.budget }} pontos.</b>
-        <span class="muted"> Parou: {{ result.motivo }}.</span>
+        <b>{{ result.passos.length }} passo(s): {{ result.gastos }} de {{ result.budget }} pontos da árvore<template v-if="result.ascBudget">, {{ result.ascGastos }} de {{ result.ascBudget }} de ascensão</template><template v-if="nTrocas">, {{ nTrocas }} troca(s)</template><template v-if="result.devolvidos">, {{ result.devolvidosGastos }} de {{ result.devolvidos }} ponto(s) que as trocas devolveram</template>.</b>
+        <span class="muted"> Árvore parou: {{ result.motivo }}.<template v-if="result.motivoAsc"> Ascensão: {{ result.motivoAsc }}.</template><template v-if="result.motivoTrocas"> Trocas: {{ result.motivoTrocas }}.</template></span>
         <span v-if="result.metaFalta" class="perda"> Alguma meta não foi batida só com a árvore.</span>
       </p>
       <table v-if="linhas.length" class="res">
@@ -127,7 +144,9 @@ const linhas = computed(() => {
       </table>
       <ol class="passos">
         <li v-for="(p, i) in result.passos" :key="i">
-          <b>{{ nome(p.id, p.attr) }}</b> · {{ p.cost }} ponto(s) · {{ p.modo === 'meta' ? (p.longe ? 'pela meta (olhou mais longe)' : 'pela meta') : p.semMetaPerto ? 'pela nota (nenhum nó até 6 pontos ajuda na meta)' : 'pela nota' }}
+          <template v-if="p.tipo === 'troca'"><span class="perda">tira</span> {{ nome(p.remove!) }}<template v-if="p.removed?.length"> (e {{ p.removed.map((id) => nome(id)).join('; ') }})</template>, devolve {{ p.refund }} · <span class="ganho">pega</span> <b>{{ nome(p.id, p.attr) }}</b> · {{ p.cost }} ponto(s) · nota {{ p.nota !== undefined ? pctTxt(p.nota) : 'sem dado' }}</template>
+          <template v-else><span v-if="p.tipo === 'ascensao'" class="tag">ascensão</span>
+          <b>{{ nome(p.id, p.attr) }}</b> · {{ p.cost }} ponto(s) · {{ p.modo === 'meta' ? (p.longe ? 'pela meta (olhou mais longe)' : 'pela meta') : p.semMetaPerto ? 'pela nota (nenhum nó ao alcance ajuda na meta)' : 'pela nota' }}</template>
           <div v-if="p.path.length" class="muted mini">caminho: {{ p.path.map((id) => nome(id, p.attr)).join('; ') }}</div>
         </li>
       </ol>
@@ -148,6 +167,7 @@ h4 { margin: 4px 0; color: #e8cd8e; }
 .mini { font-size: .85em; }
 .res td, .res th { padding: 2px 12px 2px 0; text-align: left; }
 .passos li { margin: 3px 0; }
+.tag { border: 1px solid #6b5a3e; color: #e8cd8e; font-size: .75em; padding: 1px 6px; border-radius: 4px; text-transform: uppercase; letter-spacing: .06em; margin-right: 4px; }
 .ganho { color: #5fd3b5; }
 .perda { color: #f2884b; }
 </style>
