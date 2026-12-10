@@ -1,5 +1,7 @@
 # Avisos de terceiros
 
+This product isn't affiliated with or endorsed by Grinding Gear Games in any way. Path of Exile e Path of Exile 2 são marcas da Grinding Gear Games.
+
 Este app usa ou vai usar código de terceiros. Cada um mantém sua licença e seu aviso de copyright.
 
 - **Path of Building Community (PoE2)**: MIT. Motor de cálculo, rodado sem modificação. https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2

@@ -36,7 +36,6 @@ import { Overlay } from './overlay/Overlay'
 import { attachToGame } from './overlay/attach'
 import { combosFor, startGameInput } from './input/GameInput'
 import { ChildHook } from './input/ChildHook'
-import { looksLikeItem } from './input/ItemCapture'
 import { gameElevation } from './instance'
 import { panelCombos } from './input/panelKey'
 import { Settings, sanitizeRect } from './settings/Settings'
@@ -175,7 +174,7 @@ function showAndRemember(text: string, seal: SealContent): void {
   overlay.showSeal(seal)
 }
 
-// A mesma cópia pode chegar por dois caminhos (tecla vista pela escuta e área de transferência): vale a primeira.
+// Evita avaliar duas vezes a mesma cópia em menos de 2 s.
 let lastCopy = { text: '', at: 0 }
 function onGameCopy(text: string, fresh: boolean, cursor: { x: number; y: number }): void {
   if (fresh && lastCopy.text === text && Date.now() - lastCopy.at < 2000) return
@@ -398,28 +397,6 @@ async function refreshFromKey(): Promise<void> {
     : { verdict: 'erro', lines: [r.error], ttlMs: sealTtl() })
 }
 
-/**
- * Ctrl+C sem depender da escuta do teclado: com o jogo em foco, quando a área de transferência passa a ter o texto
- * de um item, avalia. É o mesmo texto que o jogo copia quando a PESSOA aperta Ctrl+C; o app não simula tecla nenhuma.
- * Limite: copiar o MESMO item de novo não muda a área de transferência; isso só a escuta vê.
- */
-function watchClipboard(hasFocus: () => boolean): void {
-  let last: string | undefined
-  void Promise.resolve(clipboard.readText()).then((t) => { last = t })
-  let reading = false
-  setInterval(async () => {
-    if (reading) return
-    reading = true
-    const t = await Promise.resolve(clipboard.readText()).finally(() => { reading = false })
-    if (last === undefined || t === last) { last = t; return }
-    last = t
-    if (!hasFocus() || !looksLikeItem(t)) return
-    if (lastCopy.text === t && Date.now() - lastCopy.at < 2000) return
-    log('item copiado visto pela área de transferência')
-    onGameCopy(t, true, screen.getCursorScreenPoint())
-  }, 150).unref()
-}
-
 async function startOverlay(): Promise<void> {
   const win = overlay.create(process.env['ELECTRON_RENDERER_URL'], join(__dirname, '../renderer'))
   overlay.setPanelRect(settings.get().panelRect)
@@ -427,7 +404,6 @@ async function startOverlay(): Promise<void> {
     let gates: { reset(): void }[] = []
     const game = await attachToGame(win, (b) => overlay.setGameBounds(b), () => gates.forEach((g) => g.reset()), settings.get().gameWindowTitle, () => onGameFocus?.(), () => onGameAttach?.())
     const s = settings.get()
-    watchClipboard(() => game.hasFocus())
     const input = await startGameInput(
       { gameHasFocus: () => game.hasFocus(), onItemText: onGameCopy, log, hook: new ChildHook(log) },
       combosFor(s.copyKeys),
@@ -472,7 +448,7 @@ async function startOverlay(): Promise<void> {
             ? 'o jogo está rodando como administrador: o Windows não deixa o app ver as teclas. Feche o jogo e abra de novo normalmente (sem "Executar como administrador"), ou abra o app como administrador.'
             : 'a escuta do teclado parou e não voltou ao religar; os atalhos do app passam a ir pelo Windows (plano B).'
           log(`escuta morta; jogo como administrador: ${e}`)
-          overlay.showSeal({ verdict: 'erro', title: 'Teclas do app sem resposta', lines: [hookProblem, 'Ctrl+C continua funcionando (pela área de transferência).'], ttlMs: 12_000 })
+          overlay.showSeal({ verdict: 'erro', title: 'Teclas do app sem resposta', lines: [hookProblem, 'O Ctrl+C também fica sem resposta até a escuta voltar (regra da GGG: o app só lê a área de transferência depois de uma tecla).'], ttlMs: 12_000 })
         })
       }
     }, 2000).unref()
@@ -492,7 +468,7 @@ async function startOverlay(): Promise<void> {
         if (e === 'elevado') {
           elevationChecked = true
           hookProblem = elevationMsg
-          overlay.showSeal({ verdict: 'erro', title: 'Teclas do app sem resposta', lines: [elevationMsg, 'Ctrl+C continua funcionando (pela área de transferência).'], ttlMs: 15_000 })
+          overlay.showSeal({ verdict: 'erro', title: 'Teclas do app sem resposta', lines: [elevationMsg, 'O Ctrl+C também fica sem resposta até a escuta voltar (regra da GGG: o app só lê a área de transferência depois de uma tecla).'], ttlMs: 15_000 })
         }
       })
     }
