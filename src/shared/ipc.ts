@@ -143,6 +143,8 @@ export interface EvaluationRecord {
   mismatches: { prop: string; game: number; pob?: number }[]
   /** mods do item que dependem de um estado: ativo ou parado na build (aba Condições) */
   conditions?: import('./conditions').ConditionRow[]
+  /** texto do item no formato do PoB ("Por que esse número?" com o item trocado) */
+  pobRaw?: string
 }
 
 /** Medições para o teste no PC (etapa 9). */
@@ -217,6 +219,8 @@ export interface AppApi {
   setResistPenalty(value: number | null): Promise<Result<BuildSummary>>
   /** ganho de cada nó da árvore até maxDist pontos de distância */
   nodeGains(maxDist: number): Promise<Result<NodeGainRow[]>>
+  /** "Por que esse número?": a conta do PoB e de onde vem cada parte; com item = com ele no slot */
+  explain(stat: import('./engine').ExplainStat, item?: { raw: string; slot: string }): Promise<Result<import('./explain').ExplainView>>
   /** linhas da build que dependem de um estado (inativo, pode ligar, sem dado...) */
   conditions(): Promise<Result<import('./conditions').ConditionView>>
   /** liga/desliga as caixas que o app liga sozinho; devolve a lista nova e o resumo da build */

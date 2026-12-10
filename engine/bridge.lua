@@ -1098,6 +1098,133 @@ function commands.conditions_apply(p)
 	return { ligadas = ligadas, summary = commands.summary() }
 end
 
+-- =============================================================================================
+-- Fase 2: "Por que esse número?". A conta do PoB (breakdown, o mesmo da aba Calcs) e de onde vem cada parte
+-- (modDB:Tabulate guarda a origem de cada mod: item, nó, gema, missão, atributo). Nada é calculado aqui.
+local EXPLAIN_MODS = {
+	Life = { "Life" }, EnergyShield = { "EnergyShield" }, Mana = { "Mana" }, Spirit = { "Spirit" },
+	ManaRegenRecovery = { "ManaRegen", "ManaRecoveryRate" },
+	FireResist = { "FireResist", "ElementalResist" }, ColdResist = { "ColdResist", "ElementalResist" },
+	LightningResist = { "LightningResist", "ElementalResist" }, ChaosResist = { "ChaosResist" },
+	CombinedDPS = { "Damage", "PhysicalDamage", "FireDamage", "ColdDamage", "LightningDamage", "ChaosDamage", "ElementalDamage",
+		"Speed", "CritChance", "CritMultiplier" },
+}
+local function cleanLine(l)
+	if type(l) ~= "string" then return nil end
+	return (l:gsub("%^x%x%x%x%x%x%x", ""):gsub("%^%d", ""))
+end
+local function breakdownLines(b)
+	local out = {}
+	if type(b) ~= "table" then return out end
+	for _, l in ipairs(b) do
+		local c = cleanLine(l)
+		if c and c ~= "" then out[#out + 1] = c end
+	end
+	return out
+end
+-- origem do mod em texto do PoB ("Tree:123", "Skill:Id", "Item:3:Nome") -> com o nome do nó ou da gema
+local function fonte(t, name, row)
+	local src = cleanLine(tostring(row.mod.source or "?"))
+	local f = { tipo = t, mod = name, valor = row.value, origem = src }
+	local nodeId = src:match("^Tree:(%d+)")
+	if nodeId then
+		local n = build.spec.nodes[tonumber(nodeId)]
+		f.no = tonumber(nodeId)
+		f.nome = n and (n.dn or n.name)
+	end
+	local skillId = src:match("^Skill:(.+)$")
+	if skillId then
+		local ge = data.skills and data.skills[skillId]
+		f.nome = ge and ge.name
+	end
+	return f
+end
+
+local function explainEnv(p)
+	local override = nil
+	if type(p.raw) == "string" and #p.raw > 0 and type(p.slot) == "string" then
+		local item = new("Item"):Item(p.raw)
+		if not item.quality then item.quality = 0 end
+		override = { repSlotName = p.slot, repItem = item }
+	end
+	local calcs = build.calcsTab.calcs
+	local env = calcs.initEnv(build, "CALCS", override or {})
+	env.override = override or {}
+	calcs.perform(env)
+	return env
+end
+
+function commands.explain(p)
+	requireBuild()
+	local stat = p.stat
+	assert(EXPLAIN_MODS[stat], "número sem explicação: " .. tostring(stat))
+	local env = explainEnv(p)
+	local o, bd = env.player.output, env.player.breakdown or {}
+	local res = { stat = stat, value = o[stat], pobVersion = readPobVersion(), conta = {}, partes = {}, fontes = {} }
+	if stat == "CombinedDPS" then
+		local ms = env.player.mainSkill
+		res.skill = mainSkillInfo(env)
+		local base = o.TotalDPS
+		res.conta = breakdownLines(bd.TotalDPS)
+		local function parte(nome, v, op) if type(v) == "number" and v == v and v ~= 0 then res.partes[#res.partes + 1] = { nome = nome, valor = v, op = op } end end
+		parte("TotalDPS", base, "=")
+		parte("TotalDotDPS", o.TotalDotDPS, "+")
+		parte("ImpaleDPS", o.ImpaleDPS, "+")
+		if type(o.CullMultiplier) == "number" and o.CullMultiplier > 1 then parte("CullMultiplier", o.CullMultiplier, "x") end
+		if type(o.ReservationDpsMultiplier) == "number" and o.ReservationDpsMultiplier ~= 1 then parte("ReservationDpsMultiplier", o.ReservationDpsMultiplier, "x") end
+		res.mods = {}
+		local cfg = ms and ms.skillCfg
+		local list = ms and ms.skillModList or env.player.modDB
+		for _, t in ipairs({ "BASE", "INC", "MORE" }) do
+			for _, name in ipairs(EXPLAIN_MODS[stat]) do
+				for _, row in ipairs(list:Tabulate(t, cfg, name)) do
+					if type(row.value) == "number" and row.value ~= 0 then
+						res.fontes[#res.fontes + 1] = fonte(t, name, row)
+					end
+				end
+			end
+		end
+	else
+		res.conta = breakdownLines(bd[stat])
+		for _, t in ipairs({ "BASE", "INC", "MORE" }) do
+			for _, name in ipairs(EXPLAIN_MODS[stat]) do
+				for _, row in ipairs(env.player.modDB:Tabulate(t, nil, name)) do
+					if type(row.value) == "number" and row.value ~= 0 then
+						res.fontes[#res.fontes + 1] = fonte(t, name, row)
+					end
+				end
+			end
+		end
+	end
+	-- caixas da Configuração do PoB com valor (o que mexe na conta sem estar nos itens)
+	local cfgList = {}
+	local okList, varList = pcall(require, "Modules.ConfigOptions")
+	local input = build.configTab.input
+	if okList then
+		for _, v in ipairs(varList) do
+			-- só o que a tela de Configuração do PoB mostra para esta build, e diferente do padrão do PoB
+			local ctrl = build.configTab.varControls and build.configTab.varControls[v.var]
+			local okShown, shown = false, false
+			if ctrl and ctrl.IsShown then okShown, shown = pcall(ctrl.IsShown, ctrl) end
+			local val = input[v.var]
+			local default = v.defaultState
+			if v.type == "list" and v.list and v.defaultIndex then default = v.list[v.defaultIndex] and v.list[v.defaultIndex].val end
+			if okShown and shown and v.label and val ~= nil and val ~= false and val ~= "" and val ~= default then
+				cfgList[#cfgList + 1] = { var = v.var, rotulo = cleanLine(v.label), valor = tostring(input[v.var]) }
+			end
+		end
+	end
+	res.config = cfgList
+	-- linhas dos itens equipados que o PoB não entendeu
+	local nao = {}
+	for _, slot in ipairs(equipmentSlots()) do
+		local item = build.itemsTab.items[slot.selItemId]
+		if item then for _, l in ipairs(unsupportedLines(item)) do nao[#nao + 1] = { slot = slot.slotName, item = item.name, linha = l } end end
+	end
+	res.naoEntendidas = nao
+	return res
+end
+
 local function encode(t)
 	return json.encode(t, { exception = function() return "null" end })
 end

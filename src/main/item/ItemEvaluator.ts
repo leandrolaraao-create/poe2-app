@@ -23,6 +23,8 @@ export interface EvaluationOutcome {
   warnings: string[]
   /** mods do item que dependem de um estado (congelado, inflamado...): ativo ou parado na build */
   conditions?: ConditionRow[]
+  /** texto do item no formato do PoB (para o "Por que esse número?" com o item trocado) */
+  pobRaw?: string
   /** nome do item como veio do jogo */
   itemName?: string
 }
@@ -102,6 +104,7 @@ export class ItemEvaluator {
         if (items.length) conditions = conditionView({ linhas: items, caixasSemFonte: [] }, [], false, (l) => ptOf.get(l) ?? this.dict.toPt(l), COND_ESTADOS).rows
       } catch { /* sem o grafo de condições: o resto da avaliação vale */ }
       return {
+        pobRaw: raw,
         conditions,
         ok: true, evaluation, skippedLines: skipped, pobUnsupported: result.item.unsupportedLines,
         mismatches: crossCheck(parsed.shown, props), warnings: parsed.warnings, itemName: parsed.name ?? parsed.basePt

@@ -4,8 +4,17 @@ import { gemPt } from '@shared/gemNames'
 import type { EvaluationRecord } from '@shared/ipc'
 import { describeBreak, ELEMENT_PT, useNote, type Delta } from '@shared/evaluate'
 import { SLOT_PT } from '@shared/sealFormat'
+import { inject } from 'vue'
+import type { ExplainStat } from '@shared/engine'
 
-defineProps<{ record: EvaluationRecord }>()
+const props = defineProps<{ record: EvaluationRecord }>()
+type Ask = (stat: ExplainStat, item?: { raw: string; slot: string }, contexto?: string) => void
+const ask = inject<Ask>('ask', () => undefined)
+const EXPLAINABLE = new Set<string>(['CombinedDPS', 'Life', 'EnergyShield', 'Mana', 'Spirit', 'ManaRegenRecovery', 'FireResist', 'ColdResist', 'LightningResist', 'ChaosResist'])
+function why(stat: string, slot: string): void {
+  if (!props.record.pobRaw || !EXPLAINABLE.has(stat)) return
+  ask(stat as ExplainStat, { raw: props.record.pobRaw, slot }, `com ${props.record.itemName ?? 'o item'} no lugar de ${SLOT_PT[slot] ?? slot}`)
+}
 
 const nf = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 })
 function fmt(d: Delta, suffix = ''): string {
@@ -38,16 +47,16 @@ const PROP_PT: Record<string, string> = {
         <h4>contra {{ SLOT_PT[s.slot] ?? s.slot }}<span v-if="s.current?.name" class="muted"> ({{ s.current.name }})</span></h4>
         <p v-for="b in s.breaks" :key="b.kind" class="erro">{{ describeBreak(b) }}</p>
         <table>
-          <tr><th>Dano por segundo ({{ gemPt(record.evaluation.mainSkill) ?? 'habilidade principal' }})</th><td>{{ fmt(s.dps) }}</td></tr>
-          <tr v-if="changed(s.life)"><th>Vida</th><td>{{ fmt(s.life) }}</td></tr>
-          <tr v-if="changed(s.es)"><th>Escudo de energia</th><td>{{ fmt(s.es) }}</td></tr>
-          <tr v-for="x in s.extras ?? []" :key="x.key"><th>{{ x.label }}</th><td>{{ fmt(x, x.unit === '%' ? '%' : '') }}</td></tr>
+          <tr><th>Dano por segundo ({{ gemPt(record.evaluation.mainSkill) ?? 'habilidade principal' }})</th><td :class="{ why: record.pobRaw }" @click="why('CombinedDPS', s.slot)">{{ fmt(s.dps) }}</td></tr>
+          <tr v-if="changed(s.life)"><th>Vida</th><td :class="{ why: record.pobRaw }" @click="why('Life', s.slot)">{{ fmt(s.life) }}</td></tr>
+          <tr v-if="changed(s.es)"><th>Escudo de energia</th><td :class="{ why: record.pobRaw }" @click="why('EnergyShield', s.slot)">{{ fmt(s.es) }}</td></tr>
+          <tr v-for="x in s.extras ?? []" :key="x.key"><th>{{ x.label }}</th><td :class="{ why: record.pobRaw && EXPLAINABLE.has(x.key) }" @click="why(x.key, s.slot)">{{ fmt(x, x.unit === '%' ? '%' : '') }}</td></tr>
           <tr v-for="r in s.resists.filter(changed)" :key="r.element">
             <th>{{ ELEMENT_PT[r.element] }}</th>
-            <td>{{ fmt(r, '%') }}<span v-if="r.missingAfter !== undefined">{{ r.missingAfter === 0 ? ' · no limite' : ` · faltam ${r.missingAfter}% para o limite` }}</span></td>
+            <td :class="{ why: record.pobRaw }" @click="why(r.element + 'Resist', s.slot)">{{ fmt(r, '%') }}<span v-if="r.missingAfter !== undefined">{{ r.missingAfter === 0 ? ' · no limite' : ` · faltam ${r.missingAfter}% para o limite` }}</span></td>
           </tr>
         </table>
-        <p class="muted small">Linhas que não mudam ficam escondidas.</p>
+        <p class="muted small">Linhas que não mudam ficam escondidas. Clique num número para ver a conta do PoB com este item.</p>
         <p v-if="s.usability.canUse === false" class="aviso">🔒 Ainda não pode usar: {{ useNote(s.usability) }} (os números acima são "se pudesse usar")</p>
       </div>
     </template>
@@ -75,6 +84,8 @@ const PROP_PT: Record<string, string> = {
 </template>
 
 <style>
+.why { cursor: pointer; border-bottom: 1px dotted var(--cinza); }
+.why:hover { color: var(--ouro-claro); }
 .cond { margin: 0.4rem 0; font-size: 13px; }
 .cond ul { margin: 0.2rem 0; padding-left: 1.1rem; }
 .cond .parado { color: var(--perda); }
