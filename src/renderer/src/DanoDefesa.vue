@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // Fase 3: todo o dano e a defesa que o PoB calcula, contra o alvo escolhido (vale para o app inteiro).
-import { computed, inject } from 'vue'
+import { computed, inject, ref, watch } from 'vue'
 import { ENEMY_TYPES, type BuildSummary, type EnemyType, type ExplainStat } from '@shared/engine'
-import { ALVO_LABEL, alvoView, danoDefesaView } from '@shared/danoDefesa'
+import { ALVO_LABEL, alvoView, danoDefesaView, golpesView, type GolpesView } from '@shared/danoDefesa'
 import { gemPt } from '@shared/gemNames'
 
 const props = defineProps<{ summary: BuildSummary; escolhido: EnemyType | null; busy?: boolean; pobVersion?: string }>()
@@ -13,6 +13,15 @@ const ask = inject<Ask>('ask', () => undefined)
 const secoes = computed(() => danoDefesaView(props.summary.stats))
 const alvo = computed(() => alvoView(props.summary.alvo, props.summary.stats))
 const skill = computed(() => props.summary.mainSkill?.name ? gemPt(props.summary.mainSkill.name) ?? `${props.summary.mainSkill.name} (en)` : undefined)
+
+// fase 4a: golpes aguentados por tipo (o motor recalcula um tipo de cada vez); refaz quando a build ou o alvo mudam
+const golpes = ref<GolpesView>()
+const golpesErro = ref('')
+async function carregarGolpes(): Promise<void> {
+  const r = await window.app.golpes()
+  if (r.ok) { golpes.value = golpesView(r.value); golpesErro.value = '' } else golpesErro.value = r.error
+}
+watch(() => props.summary, () => void carregarGolpes(), { immediate: true })
 
 function onAlvo(v: string): void {
   emit('alvo', v === 'codigo' ? null : (v as EnemyType))
@@ -52,6 +61,30 @@ function onAlvo(v: string): void {
       </div>
     </div>
 
+    <div class="card golpes">
+      <h3>Golpes do alvo que você aguenta</h3>
+      <p class="muted mini">
+        Quantos golpes do alvo acima você aguenta até cair, sem recuperação no meio. Conta do PoB (a mesma da vida efetiva).
+        Por tipo: o app zera o dano dos outros tipos na Configuração do PoB e recalcula, como você faria no PoB.
+        É um alerta, não garantia: mods de raros, habilidades de chefe e vários monstros juntos ficam de fora.
+      </p>
+      <p v-if="golpesErro" class="erro">{{ golpesErro }}</p>
+      <table v-if="golpes">
+        <tr class="cab"><th>Golpe</th><td>Aguenta</td><td>sem evitar nenhum</td><td>Dano do alvo por golpe</td><td>Você toma por golpe</td></tr>
+        <tr>
+          <th>Todos os tipos juntos</th>
+          <td :class="{ perda: golpes.misto.umGolpe }"><span class="why" title="por que esse número?" @click="ask('TotalNumberOfHits')">{{ golpes.misto.golpes }}</span><span v-if="golpes.misto.umGolpe"> ⚠ um golpe derruba</span></td>
+          <td>{{ golpes.misto.semEvitar }}</td><td class="muted">um golpe com todos os tipos abaixo</td><td></td>
+        </tr>
+        <tr v-for="t in golpes.tipos" :key="t.tipo">
+          <th>{{ t.tipo }}</th>
+          <td :class="{ perda: t.umGolpe }">{{ t.golpes }}<span v-if="t.umGolpe"> ⚠ um golpe derruba</span></td>
+          <td>{{ t.semEvitar }}</td><td>{{ t.dano }}</td><td>{{ t.tomado }}</td>
+        </tr>
+      </table>
+      <p class="muted mini">"Aguenta" já conta evasão, bloqueio e deflexão (média); "sem evitar nenhum" é se todo golpe pegar. Tempo até cair contra o alvo: {{ golpes?.misto.tempo ?? 'sem dado' }}.</p>
+    </div>
+
     <div class="cols">
       <div v-for="s in secoes" :key="s.titulo" class="card">
         <h3>{{ s.titulo }}<span v-if="s.titulo.startsWith('Dano da') && skill" class="muted">: {{ skill }}</span></h3>
@@ -84,4 +117,7 @@ td { text-align: right; padding: 3px 4px; border-bottom: 1px solid var(--pedra-2
 .danoin { font-size: 13px; margin-top: 4px; }
 .par { margin-left: 10px; }
 .mini { font-size: 12px; }
+.golpes td { text-align: right; }
+.golpes tr.cab td { color: var(--cinza); font-size: 12px; }
+.perda { color: var(--perda); }
 </style>

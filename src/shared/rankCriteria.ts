@@ -12,6 +12,8 @@ export type CriterionId =
   | 'critico' | 'multi-critico' | 'acerto' | 'area' | 'projeteis'
   | 'res-fogo' | 'res-frio' | 'res-raio' | 'res-caos'
   | 'golpe-fisico' | 'golpe-fogo' | 'golpe-frio' | 'golpe-raio' | 'golpe-caos'
+  // fase 4a
+  | 'golpes'
   | 'bloqueio-magia' | 'deflexao' | 'evasao-corpo' | 'evasao-projetil'
   | 'regen-es' | 'recarga-es' | 'atraso-recarga-es' | 'regen-mana' | 'roubo-vida' | 'roubo-mana'
   | 'vida-livre' | 'mana-livre' | 'espirito-total' | 'custo-mana'
@@ -65,6 +67,7 @@ export const CRITERIA: Criterion[] = [
   { id: 'res-raio', label: 'Resistência a raio', help: 'LightningResist do PoB (já com o limite)', group: 'Resistências' },
   { id: 'res-caos', label: 'Resistência a caos', help: 'ChaosResist do PoB (já com o limite)', group: 'Resistências' },
   { id: 'golpe', label: 'Maior golpe aguentado (o pior tipo)', help: 'menor "maior golpe aguentado" entre os tipos de dano, no PoB', group: 'Maior golpe aguentado', stat: 'MinMaximumHitTaken' },
+  { id: 'golpes', label: 'Golpes do alvo aguentados', help: 'quantos golpes do alvo escolhido você aguenta, todos os tipos de dano juntos (TotalNumberOfHits do PoB, a base da vida efetiva)', group: 'Maior golpe aguentado', stat: 'TotalNumberOfHits' },
   { id: 'golpe-fisico', label: 'Maior golpe físico aguentado', help: 'PhysicalMaximumHitTaken do PoB', group: 'Maior golpe aguentado', stat: 'PhysicalMaximumHitTaken' },
   { id: 'golpe-fogo', label: 'Maior golpe de fogo aguentado', help: 'FireMaximumHitTaken do PoB', group: 'Maior golpe aguentado', stat: 'FireMaximumHitTaken' },
   { id: 'golpe-frio', label: 'Maior golpe de frio aguentado', help: 'ColdMaximumHitTaken do PoB', group: 'Maior golpe aguentado', stat: 'ColdMaximumHitTaken' },

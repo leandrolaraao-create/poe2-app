@@ -1,5 +1,5 @@
 // Contrato entre o processo principal e a interface.
-import type { BuildSummary, EnemyType, SkillList } from './engine'
+import type { BuildSummary, EnemyType, Golpes, SkillList } from './engine'
 import type { ItemEvaluation } from './evaluate'
 
 export interface EngineStatus {
@@ -58,6 +58,8 @@ export interface AppSettings {
   editKey: HotKey | null
   /** tecla que relê o arquivo da build salvo pelo PoB (atualizar personagem) */
   refreshKey: HotKey | null
+  /** fase 4a: "Acabei de equipar" (o último item avaliado vira o equipado no app) */
+  equipKey: HotKey | null
   /** arquivo .xml da build salvo pelo Path of Building; '' = nenhum */
   pobBuildFile: string
   /** skills que a pessoa acompanha nas análises (pelo nome): cada uma ganha a sua linha de DPS em cada item */
@@ -222,6 +224,8 @@ export interface AppApi {
   /** null = usar a do código do PoB */
   setResistPenalty(value: number | null): Promise<Result<BuildSummary>>
   setEnemyType(value: EnemyType | null): Promise<Result<BuildSummary>>
+  /** fase 4a: golpes do alvo aguentados, por tipo de dano */
+  golpes(): Promise<Result<Golpes>>
   /** ganho de cada nó da árvore até maxDist pontos de distância */
   nodeGains(maxDist: number): Promise<Result<NodeGainRow[]>>
   /** "Por que esse número?": a conta do PoB e de onde vem cada parte; com item = com ele no slot */

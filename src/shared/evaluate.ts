@@ -289,15 +289,19 @@ export interface ExtraDelta extends Delta {
   lowerIsBetter?: boolean
   /** unidade para mostrar: '%' ou '/s' */
   unit?: '%' | '/s'
+  /** uma casa decimal (ex.: golpes aguentados) */
+  dec?: boolean
 }
 
 /** Números a mais, todos do PoB. ESCOLHA DO APP: quais mostrar e a ordem. */
-export const EXTRA_STATS: { key: StatKey; label: string; lowerIsBetter?: boolean; unit?: '%' | '/s'; scale?: number }[] = [
+export const EXTRA_STATS: { key: StatKey; label: string; lowerIsBetter?: boolean; unit?: '%' | '/s'; scale?: number; dec?: boolean }[] = [
   { key: 'TotalEHP', label: 'vida efetiva' },
   { key: 'EffectiveMovementSpeedMod', label: 'velocidade de movimento', unit: '%', scale: 100 },
   { key: 'LifeRegenRecovery', label: 'regeneração de vida', unit: '/s' },
   { key: 'StunThreshold', label: 'limite de atordoamento' },
   { key: 'MinMaximumHitTaken', label: 'maior golpe aguentado' },
+  // fase 4a: mesma conta da vida efetiva em golpes do alvo (por isso fica depois dela no selo)
+  { key: 'TotalNumberOfHits', label: 'golpes do alvo aguentados', dec: true },
   { key: 'SpiritUnreserved', label: 'espírito livre' },
   { key: 'Mana', label: 'mana máxima' },
   { key: 'Armour', label: 'armadura' },
@@ -317,7 +321,7 @@ function extraDeltas(before: Stats, after: Stats): ExtraDelta[] {
       const d = delta(x.key, before, after)
       // multiplicador do PoB (1,10 = +10%) vira pontos percentuais
       if (x.scale && typeof d.diff === 'number') d.diff *= x.scale
-      return { ...d, label: x.label, lowerIsBetter: x.lowerIsBetter, unit: x.unit }
+      return { ...d, label: x.label, lowerIsBetter: x.lowerIsBetter, unit: x.unit, dec: x.dec }
     })
     .filter((d) => typeof d.diff === 'number' && Math.abs(d.diff) > EPS)
 }
@@ -325,7 +329,7 @@ function extraDeltas(before: Stats, after: Stats): ExtraDelta[] {
 /** "+120 armadura", "−0,5% crítico"; custo de mana menor vem com ▲ (a seta diz que é bom) */
 export function formatExtra(d: ExtraDelta): string {
   const good = d.lowerIsBetter ? d.diff! < 0 : d.diff! > 0
-  const n = d.unit === '%' || d.unit === '/s' ? signed(d.diff!, nf1) : signed(d.diff!)
+  const n = d.unit === '%' || d.unit === '/s' || d.dec ? signed(d.diff!, nf1) : signed(d.diff!)
   return `${d.lowerIsBetter ? (good ? '▲ ' : '▼ ') : ''}${n}${d.unit === '%' ? '%' : d.unit === '/s' ? '/s' : ''} ${d.label}`
 }
 

@@ -77,6 +77,8 @@ local STAT_KEYS = {
 	"ImpaleDPS", "CullMultiplier", "AverageDamage", "PhysicalHitAverage", "FireHitAverage", "ColdHitAverage", "LightningHitAverage", "ChaosHitAverage",
 	"SpellEvadeChance", "SpellProjectileEvadeChance", "EffectiveProjectileBlockChance", "EffectiveSpellProjectileBlockChance",
 	"AilmentThreshold", "StunAvoidChance", "EHPSurvivalTime", "LifeRecharge",
+	-- fase 4a: golpes do alvo que você aguenta (todos os tipos juntos, como o PoB conta a vida efetiva)
+	"TotalNumberOfHits", "NumberOfDamagingHits",
 	"PhysicalEnemyDamage", "FireEnemyDamage", "ColdEnemyDamage", "LightningEnemyDamage", "ChaosEnemyDamage", "EnemyCritChance",
 }
 
@@ -322,6 +324,39 @@ function commands.set_config(p)
 	return commands.summary()
 end
 
+-- Fase 4a: golpes aguentados por tipo de dano. O PoB conta a vida efetiva com um golpe do alvo que tem todos os tipos
+-- juntos. Para um tipo só, o app faz o que a pessoa faria na aba Configuration do PoB: zera o dano dos outros tipos
+-- ("Enemy Skill X Damage" = 0), recalcula e lê os mesmos números; depois volta tudo como estava.
+local TIPOS_DANO = { "Physical", "Fire", "Cold", "Lightning", "Chaos" }
+local function finito(v) if type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge then return v end end
+function commands.golpes()
+	requireBuild()
+	local input = build.configTab.input
+	local o = runCalc().player.output
+	local res = { misto = { golpes = finito(o.TotalNumberOfHits), semEvitar = finito(o.NumberOfDamagingHits), tempo = finito(o.EHPSurvivalTime) }, tipos = {} }
+	local saved = {}
+	for _, u in ipairs(TIPOS_DANO) do saved[u] = input["enemy" .. u .. "Damage"] end
+	local ok, err = pcall(function()
+		for _, t in ipairs(TIPOS_DANO) do
+			for _, u in ipairs(TIPOS_DANO) do
+				if u == t then input["enemy" .. u .. "Damage"] = saved[u] else input["enemy" .. u .. "Damage"] = 0 end
+			end
+			build.configTab:BuildModList()
+			local ot = runCalc().player.output
+			res.tipos[#res.tipos + 1] = {
+				tipo = t, golpes = finito(ot.TotalNumberOfHits), semEvitar = finito(ot.NumberOfDamagingHits),
+				danoPorGolpe = finito(ot[t .. "EnemyDamage"]), tomadoPorGolpe = finito(ot[t .. "TakenHit"]),
+			}
+		end
+	end)
+	for _, u in ipairs(TIPOS_DANO) do input["enemy" .. u .. "Damage"] = saved[u] end
+	build.configTab:BuildModList()
+	build.buildFlag = true
+	runCallback("OnFrame")
+	if not ok then error(err) end
+	return res
+end
+
 -- Ganho de cada nó da árvore ainda não pego, até maxDist pontos de distância (como o "mapa de calor" do PoB).
 -- O ganho conta o caminho inteiro até o nó (node.path do PoB). Nomes e textos vêm em inglês (dados da árvore do PoB).
 function commands.node_gains(p)
@@ -489,6 +524,26 @@ function commands.compare(p)
 		end
 	end
 	return res
+end
+
+-- Fase 4a, "Acabei de equipar": põe o item (texto do Ctrl+C já no formato do PoB) no slot, como o botão de equipar
+-- do PoB. Vale até a próxima importação do personagem, que confirma ou desfaz.
+function commands.equip(p)
+	requireBuild()
+	assert(type(p.raw) == "string" and #p.raw > 0, "texto do item vazio")
+	local slot = build.itemsTab.slots[p.slot]
+	assert(slot, "slot desconhecido: " .. tostring(p.slot))
+	local item = new("Item"):Item(p.raw)
+	if not item.base then error("o PoB não reconheceu a base do item") end
+	if not item.quality then item.quality = 0 end
+	assert(build.itemsTab:IsItemValidForSlot(item, p.slot), "o item não cabe nesse slot")
+	build.itemsTab:AddItem(item, true)
+	slot:SetSelItemId(item.id)
+	build.itemsTab:PopulateSlots()
+	build.itemsTab:AddUndoState()
+	build.buildFlag = true
+	runCallback("OnFrame")
+	return commands.summary()
 end
 
 -- Ranking de skills e suportes: só com as gemas que JÁ estão na build (o PoB não sabe quais outras a pessoa tem).
@@ -1149,7 +1204,7 @@ local EXPLAIN_MODS = {
 	MeleeEvadeChance = {}, ProjectileEvadeChance = {}, SpellEvadeChance = {},
 	EffectiveBlockChance = { "BlockChance" }, EffectiveSpellBlockChance = { "SpellBlockChance" },
 	DeflectChance = { "DeflectionRating", "EvasionGainAsDeflection", "ArmourGainAsDeflection" },
-	TotalEHP = {}, PhysicalMaximumHitTaken = {}, FireMaximumHitTaken = {}, ColdMaximumHitTaken = {}, LightningMaximumHitTaken = {}, ChaosMaximumHitTaken = {},
+	TotalEHP = {}, TotalNumberOfHits = {}, PhysicalMaximumHitTaken = {}, FireMaximumHitTaken = {}, ColdMaximumHitTaken = {}, LightningMaximumHitTaken = {}, ChaosMaximumHitTaken = {},
 	LifeRegenRecovery = { "LifeRegen", "LifeRegenPercent", "LifeRecoveryRate" },
 	EnergyShieldRegenRecovery = { "EnergyShieldRegen", "EnergyShieldRegenPercent", "EnergyShieldRecoveryRate" },
 	EnergyShieldRecharge = { "EnergyShieldRecharge" }, StunThreshold = { "StunThreshold" },

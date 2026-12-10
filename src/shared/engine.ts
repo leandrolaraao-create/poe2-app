@@ -19,6 +19,8 @@ export type StatKey =
   | 'SpellEvadeChance' | 'SpellProjectileEvadeChance' | 'EffectiveProjectileBlockChance' | 'EffectiveSpellProjectileBlockChance'
   | 'AilmentThreshold' | 'StunAvoidChance' | 'EHPSurvivalTime' | 'LifeRecharge'
   | 'PhysicalEnemyDamage' | 'FireEnemyDamage' | 'ColdEnemyDamage' | 'LightningEnemyDamage' | 'ChaosEnemyDamage' | 'EnemyCritChance'
+  // fase 4a
+  | 'TotalNumberOfHits' | 'NumberOfDamagingHits'
 
 export type Stats = Partial<Record<StatKey, number>>
 
@@ -170,6 +172,9 @@ export interface EngineCommands {
   conditions_gain: { params: { dataPath?: string; data?: string }; result: ConditionsReport & { ganhos: ConditionGain[] | Record<string, never> } }
   /** "Por que esse número?": a conta do PoB e a origem de cada parte; raw + slot = com o item trocado */
   explain: { params: { stat: ExplainStat; raw?: string; slot?: string }; result: Explanation }
+  /** fase 4a: golpes do alvo que você aguenta, todos os tipos juntos e um tipo de cada vez */
+  golpes: { params: Record<string, never>; result: Golpes }
+  equip: { params: { raw: string; slot: string }; result: BuildSummary }
   node_gains: { params: { maxDist: number }; result: NodeGains }
   base_info: { params: { names: string[] }; result: BaseInfo[] | Record<string, never> }
 }
@@ -348,7 +353,7 @@ export type ExplainStat = 'CombinedDPS' | 'Life' | 'EnergyShield' | 'Mana' | 'Sp
   // fase 3 (aba Dano e defesa)
   | 'TotalDPS' | 'AverageHit' | 'AverageDamage' | 'Speed' | 'CritChance' | 'CritMultiplier' | 'HitChance' | 'TotalDotDPS' | 'IgniteDPS' | 'BleedDPS' | 'PoisonDPS'
   | 'Armour' | 'Evasion' | 'MeleeEvadeChance' | 'ProjectileEvadeChance' | 'SpellEvadeChance' | 'EffectiveBlockChance' | 'EffectiveSpellBlockChance' | 'DeflectChance'
-  | 'TotalEHP' | 'PhysicalMaximumHitTaken' | 'FireMaximumHitTaken' | 'ColdMaximumHitTaken' | 'LightningMaximumHitTaken' | 'ChaosMaximumHitTaken'
+  | 'TotalEHP' | 'TotalNumberOfHits' | 'PhysicalMaximumHitTaken' | 'FireMaximumHitTaken' | 'ColdMaximumHitTaken' | 'LightningMaximumHitTaken' | 'ChaosMaximumHitTaken'
   | 'LifeRegenRecovery' | 'EnergyShieldRegenRecovery' | 'EnergyShieldRecharge' | 'StunThreshold' | 'EffectiveMovementSpeedMod'
 /** Resposta do explain: tudo vem do PoB (breakdown da aba Calcs e a origem que o PoB guarda em cada mod). */
 export interface Explanation {
@@ -363,4 +368,12 @@ export interface Explanation {
   fontes: { tipo: 'BASE' | 'INC' | 'MORE'; mod: string; valor: number; origem: string; no?: number; nome?: string }[] | Record<string, never>
   config: { var: string; rotulo: string; valor: string }[] | Record<string, never>
   naoEntendidas: { slot: string; item: string; linha: string }[] | Record<string, never>
+}
+
+export type TipoDano = 'Physical' | 'Fire' | 'Cold' | 'Lightning' | 'Chaos'
+/** Golpes aguentados (TotalNumberOfHits do PoB: com evasão, bloqueio etc.; semEvitar = NumberOfDamagingHits).
+ * Ausente = o PoB deu infinito (o alvo não tem esse dano) ou não calculou. */
+export interface Golpes {
+  misto: { golpes?: number; semEvitar?: number; tempo?: number }
+  tipos: { tipo: TipoDano; golpes?: number; semEvitar?: number; danoPorGolpe?: number; tomadoPorGolpe?: number }[] | Record<string, never>
 }

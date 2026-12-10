@@ -1,7 +1,7 @@
 // Fase 3: aba "Dano e defesa". Todos os números saem prontos do PoB (output da conta), contra o alvo escolhido.
 // Aqui só ficam a ordem, o rótulo (glossário do app, não é texto do jogo) e a unidade. Número que o PoB não
 // calculou para a build some da lista (não vira 0).
-import type { AlvoInfo, EnemyType, ExplainStat, StatKey, Stats } from './engine'
+import type { AlvoInfo, EnemyType, ExplainStat, Golpes, StatKey, Stats, TipoDano } from './engine'
 import { gameNum } from './numFormat'
 
 export type Unidade = 'num' | 'pct' | 'mult' | 'seg' | 'porSeg'
@@ -53,6 +53,7 @@ export const SECOES_DD: SecaoDD[] = [
       { stat: 'Life', rotulo: 'Vida', un: 'num', explica: true },
       { stat: 'EnergyShield', rotulo: 'Escudo de energia', un: 'num', explica: true },
       { stat: 'TotalEHP', rotulo: 'Vida efetiva (EHP)', un: 'num', explica: true },
+      { stat: 'TotalNumberOfHits', rotulo: 'Golpes do alvo aguentados', un: 'num', explica: true },
       { stat: 'EHPSurvivalTime', rotulo: 'Tempo vivo contra o alvo, sem recuperação', un: 'seg' },
       { stat: 'Armour', rotulo: 'Armadura', un: 'num', explica: true },
       { stat: 'Evasion', rotulo: 'Evasão', un: 'num', explica: true },
@@ -61,7 +62,7 @@ export const SECOES_DD: SecaoDD[] = [
       { stat: 'SpellEvadeChance', rotulo: 'Chance de evitar feitiço', un: 'pct', explica: true },
       { stat: 'EffectiveBlockChance', rotulo: 'Chance de bloquear ataque', un: 'pct', explica: true },
       { stat: 'EffectiveSpellBlockChance', rotulo: 'Chance de bloquear feitiço', un: 'pct', explica: true },
-      { stat: 'DeflectChance', rotulo: 'Chance de desviar', un: 'pct', explica: true },
+      { stat: 'DeflectChance', rotulo: 'Chance de deflexão', un: 'pct', explica: true },
       { stat: 'StunThreshold', rotulo: 'Limite de atordoamento', un: 'num', explica: true },
       { stat: 'AilmentThreshold', rotulo: 'Limite de estados negativos', un: 'num' }
     ]
@@ -178,3 +179,29 @@ export function alvoView(a: AlvoInfo | undefined, stats: Stats): AlvoView {
 export const DD_EXPLAIN_LABEL: Partial<Record<ExplainStat, string>> = Object.fromEntries(
   SECOES_DD.flatMap((s) => s.linhas.filter((l) => l.explica).map((l) => [l.stat, s.titulo === 'Maior golpe aguentado' ? `Maior golpe aguentado: ${l.rotulo.toLowerCase()}` : s.titulo === 'Resistências' ? `Resistência a ${l.rotulo.toLowerCase()}` : l.rotulo]))
 )
+
+const TIPO_PT: Record<TipoDano, string> = { Physical: 'Físico', Fire: 'Fogo', Cold: 'Frio', Lightning: 'Raio', Chaos: 'Caos' }
+
+export interface GolpeLinha { tipo: string; golpes: string; semEvitar: string; dano: string; tomado: string; umGolpe: boolean }
+export interface GolpesView { misto: { golpes: string; semEvitar: string; tempo: string; umGolpe: boolean }; tipos: GolpeLinha[] }
+
+/** Fase 4a. "infinito" = o alvo não tem esse tipo de dano (o PoB dá infinito). umGolpe = um golpe derruba (menos de 1 golpe aguentado). */
+export function golpesView(g: Golpes): GolpesView {
+  const n = (v: number | undefined, semDano: boolean): string => (v === undefined ? (semDano ? 'o alvo não tem esse dano' : 'sem dado') : gameNum(v))
+  const tipos = Array.isArray(g.tipos) ? g.tipos : []
+  return {
+    misto: {
+      golpes: n(g.misto.golpes, false), semEvitar: n(g.misto.semEvitar, false), tempo: fmtUn(g.misto.tempo, 'seg'),
+      umGolpe: typeof g.misto.semEvitar === 'number' && g.misto.semEvitar < 1
+    },
+    tipos: tipos.map((t) => {
+      const semDano = t.danoPorGolpe === 0
+      return {
+        tipo: TIPO_PT[t.tipo] ?? `${t.tipo} (en)`,
+        golpes: n(t.golpes, semDano), semEvitar: n(t.semEvitar, semDano),
+        dano: gameNum(t.danoPorGolpe), tomado: gameNum(t.tomadoPorGolpe),
+        umGolpe: typeof t.semEvitar === 'number' && t.semEvitar < 1
+      }
+    })
+  }
+}
