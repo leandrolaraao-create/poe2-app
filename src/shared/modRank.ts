@@ -37,7 +37,10 @@ export const MOD_EXTRAS: { key: keyof Stats & string; label: string; pts?: boole
   { key: 'Spirit', label: 'espírito' }, { key: 'Armour', label: 'armadura' }, { key: 'Evasion', label: 'evasão' },
   { key: 'FireResist', label: 'res. fogo', pts: true }, { key: 'ColdResist', label: 'res. frio', pts: true },
   { key: 'LightningResist', label: 'res. raio', pts: true }, { key: 'ChaosResist', label: 'res. caos', pts: true },
-  { key: 'EffectiveMovementSpeedMod', label: 'velocidade de movimento' }
+  { key: 'EffectiveMovementSpeedMod', label: 'velocidade de movimento' },
+  // resistência já no limite: o PoB guarda o que passa dele (serve para penalidade e maldição, não muda os golpes)
+  { key: 'FireResistOverCap', label: 'res. fogo acima do limite', pts: true }, { key: 'ColdResistOverCap', label: 'res. frio acima do limite', pts: true },
+  { key: 'LightningResistOverCap', label: 'res. raio acima do limite', pts: true }, { key: 'ChaosResistOverCap', label: 'res. caos acima do limite', pts: true }
 ]
 
 export interface ModRow {
@@ -108,6 +111,10 @@ export function modRows(slot: string, mods: ModCatalogMod[], g: ModGainsResult, 
         const d = fin(a[e.key]) && fin(before[e.key]) ? a[e.key]! - before[e.key]! : 0
         if (Math.abs(d) > 1e-6) extras.push(extraTxt(e, d))
       }
+      // outros números do PoB que mudaram (ex.: regeneração de vida): contados, para não cair em "sem mudança"
+      const vistos = new Set<string>([...MOD_EXTRAS.map((e) => e.key), 'CombinedDPS', 'TotalNumberOfHits'])
+      const outros = Object.keys({ ...before, ...a }).filter((k) => !vistos.has(k) && (before as Record<string, number>)[k] !== (a as Record<string, number>)[k]).length
+      if (outros && dps === undefined || outros && Math.abs(dps ?? 0) < SEM_EFEITO && Math.abs(golpes ?? 0) < SEM_EFEITO && !extras.length) extras.push(`muda ${outros} outro(s) número(s) do PoB`)
     }
     return {
       slot, id: m.id, group: m.group, type: m.type, level: m.level, lines: m.lines, test: m.test,

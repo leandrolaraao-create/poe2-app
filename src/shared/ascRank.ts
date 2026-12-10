@@ -22,6 +22,8 @@ export interface AscNode {
   fits?: boolean
   /** tirar: pontos devolvidos e nós que saem junto */
   refund?: number
+  /** pontos da árvore normal devolvidos junto (nós que só se ligam por este) */
+  refundTree?: number
   dependents?: string[]
 }
 export interface AscSwap { remove: number; add: number; after: Stats; dps: (number | false)[] }
@@ -46,6 +48,8 @@ export interface AscRow {
   outStats?: string[]
   /** pegar: pontos gastos; tirar: pontos devolvidos; trocar: saldo (gasta − devolve) */
   points: number
+  /** tirar/trocar: pontos da árvore normal que saem junto */
+  treePoints?: number
   fits?: boolean
   path?: string[]
   dependents?: string[]
@@ -72,10 +76,10 @@ export function ascRows(g: AscGains, pesos: Pesos, by = 0): { pegar: AscRow[]; t
   const byId = new Map([...add, ...rem].map((n) => [n.id, n]))
   const st = (n?: AscNode) => arr(n?.stats)
   const pegar = add.map((n) => row('pegar', g, n.after, n.dps, pesos, { name: n.name, stats: st(n), points: n.cost ?? 0, fits: n.fits, path: arr(n.path) }))
-  const tirar = rem.map((n) => row('tirar', g, n.after, n.dps, pesos, { name: n.name, stats: st(n), points: n.refund ?? 0, dependents: arr(n.dependents) }))
+  const tirar = rem.map((n) => row('tirar', g, n.after, n.dps, pesos, { name: n.name, stats: st(n), points: n.refund ?? 0, treePoints: n.refundTree || undefined, dependents: arr(n.dependents) }))
   const trocar = arr(g.swaps).map((s) => {
     const a = byId.get(s.add), r = byId.get(s.remove)
-    return row('trocar', g, s.after, s.dps, pesos, { name: a?.name ?? '?', out: r?.name ?? '?', stats: st(a), outStats: st(r), points: (a?.cost ?? 0) - (r?.refund ?? 0), path: arr(a?.path), dependents: arr(r?.dependents) })
+    return row('trocar', g, s.after, s.dps, pesos, { name: a?.name ?? '?', out: r?.name ?? '?', stats: st(a), outStats: st(r), points: (a?.cost ?? 0) - (r?.refund ?? 0), treePoints: r?.refundTree || undefined, path: arr(a?.path), dependents: arr(r?.dependents) })
   })
   const val = (r: AscRow) => r.nota[by]?.valor
   const ord = (list: AscRow[], asc = false) => [...list].sort((a, b) => {

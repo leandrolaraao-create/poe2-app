@@ -54,12 +54,19 @@ async function run(): Promise<void> {
   cancelling.value = false
   error.value = ''
   prog.value = undefined
-  usadas.value = [...(props.skills ?? [])]
+  // cópia simples: objeto reativo do Vue não passa para o app (contextBridge)
+  const plain = (props.skills ?? []).map((s) => ({ group: s.group, active: s.active, name: s.name }))
+  usadas.value = plain
   by.value = 0
-  const r = await window.app.rankMods(level.value || undefined, usadas.value.length ? usadas.value : undefined)
-  busy.value = false
-  if (r.ok) result.value = r.value
-  else error.value = r.error
+  try {
+    const r = await window.app.rankMods(level.value || undefined, plain.length ? plain : undefined)
+    if (r.ok) result.value = r.value
+    else error.value = r.error
+  } catch (e) {
+    error.value = (e as Error).message
+  } finally {
+    busy.value = false
+  }
 }
 async function cancel(): Promise<void> {
   cancelling.value = true
@@ -146,7 +153,8 @@ async function cancel(): Promise<void> {
       </table>
       <p v-if="!rows.length" class="muted">Nenhum mod desta parte muda os números do PoB.</p>
       <div v-if="none.length" class="none">
-        <a href="#" @click.prevent="showNone = !showNone">{{ showNone ? '▾' : '▸' }} Sem efeito no cálculo do PoB ({{ none.length }})</a>
+        <a href="#" @click.prevent="showNone = !showNone">{{ showNone ? '▾' : '▸' }} Calculados, mas sem mudança em nenhum número do PoB ({{ none.length }})</a>
+        <p v-if="showNone" class="muted mini">O PoB calculou cada um e nada mudou na sua build: por exemplo, dano adicional a ataques numa build de magia, ou algo que o PoB não usa na conta. Não quer dizer inútil.</p>
         <ul v-if="showNone"><li v-for="r in none" :key="r.id">{{ (r.testPt ?? r.test).join(' · ') }} <span class="muted">· mod nível {{ r.level }}</span></li></ul>
       </div>
     </template>

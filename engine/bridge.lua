@@ -1320,15 +1320,19 @@ function commands.ascend_gains(p)
 		if node.ascendancyName == name and node.type ~= "AscendClassStart" then
 			local info = { id = id, name = node.dn or node.name, type = node.type, stats = node.sd }
 			if node.alloc then
-				local rem, n = {}, 0
+				local rem, n, nTree = {}, 0, 0
 				for _, d in ipairs(node.depends or {}) do
 					if d.alloc and d.type ~= "AscendClassStart" then
 						rem[d] = true
-						-- ponto conta como no PoB (CountAllocNodes): nó grátis e opção de escolha múltipla não gastam ponto
-						if d.isFreeAllocate == nil and not d.isMultipleChoiceOption then n = n + 1 end
+						-- ponto conta como no PoB (CountAllocNodes): nó grátis e opção de escolha múltipla não gastam ponto;
+						-- nó da árvore normal que só se liga por este (ex.: The Unseen Path) devolve ponto da árvore, não da ascensão
+						if d.isFreeAllocate == nil and not d.isMultipleChoiceOption then
+							if d.ascendancyName == name then n = n + 1 elseif not d.ascendancyName then nTree = nTree + 1 end
+						end
 					end
 				end
 				info.refund = n
+				info.refundTree = nTree
 				local dep = {}
 				for d in pairs(rem) do if d ~= node then dep[#dep + 1] = d.dn or d.name end end
 				table.sort(dep)

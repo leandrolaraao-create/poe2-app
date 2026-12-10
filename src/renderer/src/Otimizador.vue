@@ -45,13 +45,25 @@ const noPt = (name: string) => nodePt(ids.value.get(name) ?? '', name) ?? `${nam
 async function run(): Promise<void> {
   busy.value = true
   error.value = ''
-  usadas.value = [...props.modelValue]
-  const r = await window.app.ascendGains(usadas.value)
-  busy.value = false
-  if (r.ok) { result.value = r.value; by.value = 0 }
-  else error.value = r.error
+  // cópia simples: objeto reativo do Vue não passa para o app (contextBridge)
+  const plain = props.modelValue.map((s) => ({ group: s.group, active: s.active, name: s.name }))
+  usadas.value = plain
+  try {
+    const r = await window.app.ascendGains(plain.map((x) => ({ ...x })))
+    if (r.ok) { result.value = r.value; by.value = 0 }
+    else error.value = r.error
+  } catch (e) {
+    error.value = (e as Error).message
+  } finally {
+    busy.value = false
+  }
 }
-const pts = (r: AscRow) => r.kind === 'trocar' ? (r.points === 0 ? 'mesmos pontos' : r.points > 0 ? `+${r.points} ponto(s)` : `${r.points} ponto(s)`) : r.kind === 'tirar' ? `devolve ${r.points}` : `${r.points} ponto(s)`
+function pts(r: AscRow): string {
+  const arv = r.treePoints ? ` + ${r.treePoints} da árvore` : ''
+  if (r.kind === 'trocar') return (r.points === 0 ? 'mesmos pontos' : r.points > 0 ? `gasta mais ${r.points}` : `sobram ${-r.points}`) + (arv ? ` (devolve ${r.treePoints} da árvore)` : '')
+  if (r.kind === 'tirar') return `devolve ${r.points}${arv}`
+  return `${r.points} ponto(s)`
+}
 </script>
 
 <template>
@@ -82,6 +94,7 @@ const pts = (r: AscRow) => r.kind === 'trocar' ? (r.points === 0 ? 'mesmos ponto
       <ul>
         <li><b>Pegar</b>: o nó com o caminho até ele (pontos = nós do caminho). <b>Tirar</b>: o nó e o que só se liga por ele (pontos devolvidos). A conta é a mesma da dica da árvore do PoB.</li>
         <li><b>Trocar</b>: tirar um nó e pegar outro de uma vez, só quando os pontos cabem e o caminho do novo continua ligado a um nó que fica. Aparecem só as trocas que aumentam a nota.</li>
+        <li>Tirar um nó que segura nós da árvore normal (ex.: The Unseen Path) tira esses nós junto e devolve os pontos deles ("da árvore").</li>
         <li>O limite de 8 pontos é o do aviso do PoB. Cada habilidade é calculada como a principal. A nota é a mesma conta do selo.</li>
         <li>Nó que dá uma habilidade nova ou um efeito que o PoB não calcula pode mostrar ±0%: quer dizer "sem efeito no cálculo do PoB", não inútil.</li>
       </ul>
