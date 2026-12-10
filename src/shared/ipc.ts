@@ -19,6 +19,8 @@ export type BuildSource =
   | { kind: 'codigo-pob'; importedAt: string }
   | { kind: 'api-ggg'; characterName: string; importedAt: string }
   | { kind: 'arquivo-pob'; file: string; importedAt: string }
+  /** fase 12a: montada no app (do zero ou editando a build importada) */
+  | { kind: 'montada'; base: string; importedAt: string }
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string }
 
@@ -219,6 +221,21 @@ export interface AppApi {
   onGemsProgress(cb: (p: import('./gemRank').GemRankProgress) => void): void
   /** fase 9: ranking de atributos pelo tier do mod (motor separado); level = teto do nível do mod */
   rankMods(level?: number, tracks?: import('./ascRank').SkillRef[]): Promise<Result<import('./modRank').ModRankResult>>
+  /** fase 12a: montagem manual. Cada chamada muda a build do app e devolve o resultado novo */
+  montarClasses(): Promise<Result<import('./montar').ClassList>>
+  montarNova(classId: number, ascendClassId: number, level: number): Promise<Result<ImportResult>>
+  montarNivel(level: number): Promise<Result<ImportResult>>
+  montarGemas(): Promise<Result<import('./montar').GemGroups>>
+  montarGrupo(group: number | null, gems: import('./montar').GemEdit[]): Promise<Result<ImportResult>>
+  montarTirarGrupo(group: number): Promise<Result<ImportResult>>
+  montarEquipar(text: string, slot: string): Promise<Result<ImportResult>>
+  montarTirarItem(slot: string): Promise<Result<ImportResult>>
+  montarItens(): Promise<Result<import('./engine').EquippedSlot[]>>
+  /** código de exportação do PoB da build atual; também vai para a área de transferência */
+  montarExportar(): Promise<Result<string>>
+  /** volta à última build importada (desfaz a montagem) */
+  montarVoltar(): Promise<Result<ImportResult>>
+  gemCatalog(): Promise<Result<import('./engine').GemCatalog>>
   /** fase 10: nós da ascensão atual para as skills X e Y (motor separado) */
   ascendGains(tracks: import('./ascRank').SkillRef[]): Promise<Result<import('./ascRank').AscGains>>
   cancelMods(): Promise<void>

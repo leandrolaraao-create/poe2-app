@@ -13,6 +13,7 @@ import SupportRanking from './SupportRanking.vue'
 import GemRanking from './GemRanking.vue'
 import ModRanking from './ModRanking.vue'
 import Otimizador from './Otimizador.vue'
+import Montar from './Montar.vue'
 import { skillsPadrao, type SkillRef } from '@shared/ascRank'
 import RankOrder from './RankOrder.vue'
 import SlotCriteria from './SlotCriteria.vue'
@@ -36,10 +37,10 @@ const settings = ref<AppSettings>()
 const savedMsg = ref('')
 const itemText = ref('')
 const diag = ref<Diagnostics>()
-type Tab = 'personagem' | 'danodefesa' | 'itens' | 'gemas' | 'atributos' | 'otimizador' | 'arvore' | 'condicoes' | 'criterios' | 'config' | 'diag'
+type Tab = 'personagem' | 'danodefesa' | 'itens' | 'gemas' | 'atributos' | 'otimizador' | 'montar' | 'arvore' | 'condicoes' | 'criterios' | 'config' | 'diag'
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'personagem', label: 'Personagem', icon: '👤' }, { id: 'danodefesa', label: 'Dano e defesa', icon: '⚔' }, { id: 'itens', label: 'Itens avaliados', icon: '🛡' },
-  { id: 'gemas', label: 'Gemas', icon: '💎' }, { id: 'atributos', label: 'Atributos', icon: '📊' }, { id: 'otimizador', label: 'Otimizador', icon: '🧭' }, { id: 'arvore', label: 'Árvore', icon: '✦' }, { id: 'condicoes', label: 'Condições', icon: '🔗' }, { id: 'criterios', label: 'Critérios', icon: '⚖' },
+  { id: 'gemas', label: 'Gemas', icon: '💎' }, { id: 'atributos', label: 'Atributos', icon: '📊' }, { id: 'otimizador', label: 'Otimizador', icon: '🧭' }, { id: 'montar', label: 'Montar build', icon: '🛠' }, { id: 'arvore', label: 'Árvore', icon: '✦' }, { id: 'condicoes', label: 'Condições', icon: '🔗' }, { id: 'criterios', label: 'Critérios', icon: '⚖' },
   { id: 'config', label: 'Configurações', icon: '⚙' }, { id: 'diag', label: 'Diagnóstico', icon: '🩺' }
 ]
 const tab = ref<Tab>('personagem')
@@ -300,6 +301,9 @@ onMounted(async () => {
       <div v-show="tab === 'otimizador'" class="pane">
         <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
         <Otimizador v-if="build" v-model="otimSkills" :options="skillOptions" :objetivo="objetivoTxt" :pesos="pesosAgora" :alvo="alvoNome(build.summary.alvo?.tipo)" @tab="(t) => (tab = t as Tab)" />
+      </div>
+      <div v-show="tab === 'montar'" class="pane">
+        <Montar :has-build="!!build" :level="build?.summary.level" :source="build ? formatSource(build.source) : undefined" @build="(r) => applyImport({ ok: true, value: r })" />
       </div>
       <div v-show="tab === 'arvore'" class="pane">
         <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>

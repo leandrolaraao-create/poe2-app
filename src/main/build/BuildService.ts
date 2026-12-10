@@ -1,4 +1,4 @@
-import type { BuildSummary, EnemyType, SkillList } from '@shared/engine'
+import type { BuildSummary, EngineCommands, EnemyType, SkillList } from '@shared/engine'
 import type { BuildSource } from '@shared/ipc'
 import type { EngineProcess } from '../engine/EngineProcess'
 import { decodePobCode } from './pobCode'
@@ -8,6 +8,9 @@ export class BuildService {
   private source?: BuildSource
   /** XML da última build importada (para carregar num motor separado, ex.: ranking de gemas) */
   lastXml?: string
+  /** XML da última importação (para "voltar à build importada" depois de montar) */
+  importedXml?: string
+  private importedSource?: BuildSource
 
   constructor(private readonly engine: EngineProcess) {}
 
@@ -15,23 +18,24 @@ export class BuildService {
   async importPobCode(code: string): Promise<{ summary: BuildSummary; source: BuildSource }> {
     const xml = decodePobCode(code)
     const summary = await this.engine.request('load_xml', { xml, name: 'importada' })
-    this.lastXml = xml
-    this.source = { kind: 'codigo-pob', importedAt: new Date().toISOString() }
+    this.lastXml = this.importedXml = xml
+    this.source = this.importedSource = { kind: 'codigo-pob', importedAt: new Date().toISOString() }
     return { summary, source: this.source }
   }
 
   /** Arquivo .xml que o próprio PoB salvou (Ctrl+S): mesmo conteúdo do código, sem copiar e colar. */
   async importPobFile(xml: string, file: string): Promise<{ summary: BuildSummary; source: BuildSource }> {
     const summary = await this.engine.request('load_xml', { xml, name: 'arquivo' })
-    this.lastXml = xml
-    this.source = { kind: 'arquivo-pob', file, importedAt: new Date().toISOString() }
+    this.lastXml = this.importedXml = xml
+    this.source = this.importedSource = { kind: 'arquivo-pob', file, importedAt: new Date().toISOString() }
     return { summary, source: this.source }
   }
 
   /** Caminho principal: JSON do personagem vindo da API oficial (GET /character/poe2/<nome>). */
   async importCharacterJson(json: string, characterName: string, kind: 'api-ggg' = 'api-ggg'): Promise<{ summary: BuildSummary; source: BuildSource }> {
     const summary = await this.engine.request('load_character_json', { json })
-    this.source = { kind, characterName, importedAt: new Date().toISOString() }
+    this.source = this.importedSource = { kind, characterName, importedAt: new Date().toISOString() }
+    this.lastXml = this.importedXml = (await this.engine.request('export_xml', {})).xml
     return { summary, source: this.source }
   }
 
@@ -56,6 +60,34 @@ export class BuildService {
 
   setMainSkill(group: number, active: number): Promise<BuildSummary> {
     return this.engine.request('set_main_skill', { group, active })
+  }
+
+  /** fase 12a: build vazia (classe, ascensão, nível) */
+  async montarNova(classId: number, ascendClassId: number, level: number, base: string): Promise<{ summary: BuildSummary; source: BuildSource }> {
+    const summary = await this.engine.request('new_build', { classId, ascendClassId, level })
+    return this.depoisDeMontar(summary, base)
+  }
+
+  /** fase 12a: uma mudança na build (gemas, itens, nível): guarda o XML novo para os motores separados */
+  async montar<K extends 'set_level' | 'gem_group_set' | 'gem_group_remove' | 'unequip' | 'equip'>(cmd: K, params: EngineCommands[K]['params']): Promise<{ summary: BuildSummary; source: BuildSource }> {
+    const summary = (await this.engine.request(cmd, params)) as BuildSummary
+    const base = this.source?.kind === 'montada' ? this.source.base : 'editando a build importada'
+    return this.depoisDeMontar(summary, base)
+  }
+
+  private async depoisDeMontar(summary: BuildSummary, base: string): Promise<{ summary: BuildSummary; source: BuildSource }> {
+    this.lastXml = (await this.engine.request('export_xml', {})).xml
+    this.source = { kind: 'montada', base, importedAt: new Date().toISOString() }
+    return { summary, source: this.source }
+  }
+
+  /** volta à última build importada */
+  async voltar(): Promise<{ summary: BuildSummary; source: BuildSource }> {
+    if (!this.importedXml || !this.importedSource) throw new Error('não há build importada para voltar')
+    const summary = await this.engine.request('load_xml', { xml: this.importedXml, name: 'importada' })
+    this.lastXml = this.importedXml
+    this.source = this.importedSource
+    return { summary, source: this.source }
   }
 
   get currentSource(): BuildSource | undefined {
