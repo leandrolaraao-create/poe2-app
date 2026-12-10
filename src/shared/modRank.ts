@@ -86,7 +86,7 @@ export function pctDe(before?: number, after?: number): number | undefined {
 
 const nf = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 })
 const nf1 = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 })
-function extraTxt(e: (typeof MOD_EXTRAS)[number], d: number): string {
+export function extraTxt(e: (typeof MOD_EXTRAS)[number], d: number): string {
   const s = d > 0 ? '+' : '−'
   if (e.key === 'EffectiveMovementSpeedMod') return `${s}${nf1.format(Math.abs(d) * 100)}% ${e.label}`
   return `${s}${(e.pts ? nf1 : nf).format(Math.abs(d))}${e.pts ? ' pts' : ''} ${e.label}`

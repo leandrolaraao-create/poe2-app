@@ -235,6 +235,12 @@ export interface AppApi {
   montarExportar(): Promise<Result<string>>
   /** volta à última build importada (desfaz a montagem) */
   montarVoltar(): Promise<Result<ImportResult>>
+  /** fase 12b: árvore passiva */
+  montarArvore(): Promise<Result<import('./montar').TreeState>>
+  montarArvoreGanhos(ids: number[], tracks: { group: number; active: number }[]): Promise<Result<import('./montar').TreeGains>>
+  montarPegar(id: number, attr?: number): Promise<Result<ImportResult>>
+  montarTirarNo(id: number): Promise<Result<ImportResult>>
+  montarAtributo(id: number, attr: number): Promise<Result<ImportResult>>
   gemCatalog(): Promise<Result<import('./engine').GemCatalog>>
   /** fase 10: nós da ascensão atual para as skills X e Y (motor separado) */
   ascendGains(tracks: import('./ascRank').SkillRef[]): Promise<Result<import('./ascRank').AscGains>>

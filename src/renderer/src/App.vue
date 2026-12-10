@@ -303,7 +303,7 @@ onMounted(async () => {
         <Otimizador v-if="build" v-model="otimSkills" :options="skillOptions" :objetivo="objetivoTxt" :pesos="pesosAgora" :alvo="alvoNome(build.summary.alvo?.tipo)" @tab="(t) => (tab = t as Tab)" />
       </div>
       <div v-show="tab === 'montar'" class="pane">
-        <Montar :has-build="!!build" :level="build?.summary.level" :source="build ? formatSource(build.source) : undefined" @build="(r) => applyImport({ ok: true, value: r })" />
+        <Montar :skills="otimSkills" :pesos="pesosAgora" :has-build="!!build" :level="build?.summary.level" :source="build ? formatSource(build.source) : undefined" @build="(r) => applyImport({ ok: true, value: r })" />
       </div>
       <div v-show="tab === 'arvore'" class="pane">
         <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>

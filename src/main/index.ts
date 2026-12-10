@@ -14,6 +14,7 @@ import { SLOT_PT, sealContent } from '@shared/sealFormat'
 import { bestSlot } from '@shared/ranking'
 import { pesosDe } from '@shared/nota'
 import { classPtFrom } from '@shared/montar'
+import { nodePt } from '@shared/nodeNames'
 import type { SlotEvaluation } from '@shared/evaluate'
 import { nodeGainRows, withConditions } from '@shared/nodeGains'
 import { conditionView } from '@shared/conditions'
@@ -892,6 +893,34 @@ if (firstInstance) app.whenReady().then(() => {
     return montarFeito(await afterImport(r))
   }))
   ipcMain.handle('gems:catalog', () => tenta(() => engine!.request('gem_catalog', {})))
+  // ---- Fase 12b: árvore passiva. Nomes em pt só dos notáveis (lista oficial do trade); efeitos pelo dicionário do trade, sem par = "(en)".
+  const ptStat = (l: string) => evaluator?.dict.toPt(l) ?? `${l} (en)`
+  ipcMain.handle('montar:arvore', () => tenta(async () => {
+    const st = await engine!.request('tree_state', {})
+    const nodes = (Array.isArray(st.nodes) ? st.nodes : []).map((n) => {
+      const stats = Array.isArray(n.stats) ? n.stats : []
+      return { ...n, stats, namePt: nodePt(n.id, n.name), statsPt: stats.map(ptStat) }
+    })
+    const attributes = (Array.isArray(st.attributes) ? st.attributes : []).map((a) => ({ ...a, stats: (Array.isArray(a.stats) ? a.stats : []).map(ptStat) }))
+    return { ...st, nodes, attributes }
+  }))
+  ipcMain.handle('montar:arvoreGanhos', (_e, ids: unknown, trk: unknown) => tenta(async () => {
+    const list = (Array.isArray(ids) ? ids : []).filter((i): i is number => typeof i === 'number').slice(0, 60)
+    const g = await engine!.request('tree_gains', { ids: list, tracks: tracksOf(trk) })
+    return { ...g, nodes: (Array.isArray(g.nodes) ? g.nodes : []).map((n) => ({ ...n, path: (Array.isArray(n.path) ? n.path : []), dependents: Array.isArray(n.dependents) ? n.dependents : [], dps: Array.isArray(n.dps) ? n.dps : [] })) }
+  }))
+  ipcMain.handle('montar:pegar', (_e, id: unknown, attr: unknown) => tenta(async () => {
+    if (typeof id !== 'number') throw new Error('nó inválido')
+    return montarFeito(await builds!.montar('tree_alloc', { id, ...(typeof attr === 'number' ? { attr } : {}) }))
+  }))
+  ipcMain.handle('montar:tirarNo', (_e, id: unknown) => tenta(async () => {
+    if (typeof id !== 'number') throw new Error('nó inválido')
+    return montarFeito(await builds!.montar('tree_dealloc', { id }))
+  }))
+  ipcMain.handle('montar:atributo', (_e, id: unknown, attr: unknown) => tenta(async () => {
+    if (typeof id !== 'number' || typeof attr !== 'number') throw new Error('nó ou atributo inválido')
+    return montarFeito(await builds!.montar('tree_attr', { id, attr }))
+  }))
   ipcMain.handle('build:importPobCode', async (_e, code: unknown): Promise<Result<ImportResult>> => {
     if (!builds) return { ok: false, error: engineStatus.message ?? 'motor não está pronto' }
     if (typeof code !== 'string') return { ok: false, error: 'código inválido' }

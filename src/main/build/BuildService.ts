@@ -69,7 +69,7 @@ export class BuildService {
   }
 
   /** fase 12a: uma mudança na build (gemas, itens, nível): guarda o XML novo para os motores separados */
-  async montar<K extends 'set_level' | 'gem_group_set' | 'gem_group_remove' | 'unequip' | 'equip'>(cmd: K, params: EngineCommands[K]['params']): Promise<{ summary: BuildSummary; source: BuildSource }> {
+  async montar<K extends 'set_level' | 'gem_group_set' | 'gem_group_remove' | 'unequip' | 'equip' | 'tree_alloc' | 'tree_dealloc' | 'tree_attr'>(cmd: K, params: EngineCommands[K]['params']): Promise<{ summary: BuildSummary; source: BuildSource }> {
     const summary = (await this.engine.request(cmd, params)) as BuildSummary
     const base = this.source?.kind === 'montada' ? this.source.base : 'editando a build importada'
     return this.depoisDeMontar(summary, base)
