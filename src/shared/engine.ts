@@ -164,6 +164,15 @@ export interface EngineCommands {
   mod_catalog: { params: { level?: number }; result: import('./modRank').ModCatalog }
   /** fase 9: o item do slot com cada mod a mais, calculado no lugar; base = devolve também os números de antes */
   mod_gains: { params: { slot: string; base?: boolean; mods: { id: string; lines: string[] }[]; tracks?: { group: number; active: number }[] }; result: import('./modRank').ModGainsResult }
+  /** fase 12a: montagem manual */
+  classes: { params: Record<string, never>; result: import('./montar').ClassList }
+  new_build: { params: { classId: number; ascendClassId: number; level: number }; result: BuildSummary }
+  set_level: { params: { level: number }; result: BuildSummary }
+  gem_groups: { params: Record<string, never>; result: import('./montar').GemGroups }
+  gem_group_set: { params: { group?: number; gems: import('./montar').GemEdit[] }; result: BuildSummary }
+  gem_group_remove: { params: { group: number }; result: BuildSummary }
+  unequip: { params: { slot: string }; result: BuildSummary }
+  export_xml: { params: Record<string, never>; result: { xml: string } }
   /** fase 10: nós da ascensão atual (pegar, tirar, trocar), com o dano de cada skill pedida */
   ascend_gains: { params: { tracks?: { group: number; active: number }[] }; result: import('./ascRank').AscGains }
   compare: { params: { raw: string; slots?: Record<string, true>; track?: { group: number; active: number }[] }; result: CompareResult }

@@ -13,6 +13,7 @@ import type { GameWindowState } from './overlay/attach'
 import { SLOT_PT, sealContent } from '@shared/sealFormat'
 import { bestSlot } from '@shared/ranking'
 import { pesosDe } from '@shared/nota'
+import { classPtFrom } from '@shared/montar'
 import type { SlotEvaluation } from '@shared/evaluate'
 import { nodeGainRows, withConditions } from '@shared/nodeGains'
 import { conditionView } from '@shared/conditions'
@@ -24,6 +25,7 @@ import { supportView } from '@shared/supportRanking'
 import { electronAccelerator } from '@shared/hotkeys'
 import { rankGems } from './build/GemRanker'
 import { rankMods } from './build/ModRanker'
+import { encodePobCode } from './build/pobCode'
 import type { GemRankMode } from '@shared/gemRank'
 import { EngineProcess } from './engine/EngineProcess'
 import { resolveEnginePaths } from './engine/paths'
@@ -824,6 +826,72 @@ if (firstInstance) app.whenReady().then(() => {
       return { ok: true, value: { view: await conditionsNow(), summary } }
     } catch (err) { return { ok: false, error: (err as Error).message } }
   })
+  // ---- Fase 12a: montagem manual. Cada mudança vale para o app inteiro (selo, rankings), até a próxima importação.
+  const montarFeito = async (r: ImportResult, nova = false): Promise<ImportResult> => {
+    buildLoaded = true
+    // build nova: a Configuração do PoB volta ao padrão, então o alvo e a penalidade escolhidos no app são aplicados de novo
+    if (nova) r = await applyAppConfig(r)
+    await refreshOverlaySkills()
+    await recalcRanked()
+    return r
+  }
+  const tenta = async <T>(fn: () => Promise<T>): Promise<Result<T>> => {
+    if (!builds || !engine) return { ok: false, error: engineStatus.message ?? 'motor não está pronto' }
+    try { return { ok: true, value: await fn() } } catch (err) { return { ok: false, error: (err as Error).message } }
+  }
+  ipcMain.handle('montar:classes', () => tenta(async () => {
+    const r = await engine!.request('classes', {})
+    const classes = (Array.isArray(r.classes) ? r.classes : []).map((c) => ({
+      ...c, ascendancies: Array.isArray(c.ascendancies) ? c.ascendancies : [],
+      // nome em pt só com fonte oficial: o stat do trade "Pode atribuir habilidades passivas do ponto inicial de X"
+      pt: classPtFrom(evaluator?.dict.toPt(`Can Allocate Passive Skills from the ${c.name}'s starting point`))
+    }))
+    return { ...r, classes }
+  }))
+  ipcMain.handle('montar:nova', (_e, classId: unknown, asc: unknown, level: unknown) => tenta(async () => {
+    if (typeof classId !== 'number' || typeof asc !== 'number' || typeof level !== 'number') throw new Error('escolha classe, ascensão e nível')
+    const r = await builds!.montarNova(classId, asc, level, 'do zero')
+    log(`build montada do zero (classe ${classId}, ascensão ${asc}, nível ${level})`)
+    return montarFeito(r, true)
+  }))
+  ipcMain.handle('montar:nivel', (_e, level: unknown) => tenta(async () => {
+    if (typeof level !== 'number') throw new Error('nível inválido')
+    return montarFeito(await builds!.montar('set_level', { level }))
+  }))
+  ipcMain.handle('montar:gemas', () => tenta(() => engine!.request('gem_groups', {})))
+  ipcMain.handle('montar:grupo', (_e, group: unknown, gems: unknown) => tenta(async () => {
+    const list = (Array.isArray(gems) ? gems : []).filter((g) => g && typeof g.id === 'string').map((g) => ({ id: g.id as string, level: Number(g.level) || 1, quality: Number(g.quality) || 0 }))
+    if (!list.length) throw new Error('o grupo precisa de pelo menos uma gema')
+    return montarFeito(await builds!.montar('gem_group_set', { ...(typeof group === 'number' ? { group } : {}), gems: list }))
+  }))
+  ipcMain.handle('montar:tirarGrupo', (_e, group: unknown) => tenta(async () => {
+    if (typeof group !== 'number') throw new Error('grupo inválido')
+    return montarFeito(await builds!.montar('gem_group_remove', { group }))
+  }))
+  ipcMain.handle('montar:equipar', (_e, text: unknown, slot: unknown) => tenta(async () => {
+    if (typeof text !== 'string' || !text.trim() || typeof slot !== 'string') throw new Error('cole o texto do item e escolha a parte do equipamento')
+    if (!evaluator) throw new Error('motor não está pronto')
+    // o mesmo leitor do Ctrl+C (pt-BR ou inglês) que o selo usa; nada de tecla: o texto foi colado na tela
+    const out = await evaluator.evaluateText(text.trim())
+    if (!out.ok || !out.pobRaw) throw new Error(out.error ?? 'não consegui ler o item')
+    return montarFeito(await builds!.montar('equip', { raw: out.pobRaw, slot }))
+  }))
+  ipcMain.handle('montar:tirarItem', (_e, slot: unknown) => tenta(async () => {
+    if (typeof slot !== 'string') throw new Error('parte do equipamento inválida')
+    return montarFeito(await builds!.montar('unequip', { slot }))
+  }))
+  ipcMain.handle('montar:itens', () => tenta(() => engine!.request('equipped', {})))
+  ipcMain.handle('montar:exportar', () => tenta(async () => {
+    const code = encodePobCode((await engine!.request('export_xml', {})).xml)
+    clipboard.writeText(code)
+    return code
+  }))
+  ipcMain.handle('montar:voltar', () => tenta(async () => {
+    const r = await builds!.voltar()
+    log('voltou à build importada')
+    return montarFeito(await afterImport(r))
+  }))
+  ipcMain.handle('gems:catalog', () => tenta(() => engine!.request('gem_catalog', {})))
   ipcMain.handle('build:importPobCode', async (_e, code: unknown): Promise<Result<ImportResult>> => {
     if (!builds) return { ok: false, error: engineStatus.message ?? 'motor não está pronto' }
     if (typeof code !== 'string') return { ok: false, error: 'código inválido' }

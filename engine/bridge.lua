@@ -1377,6 +1377,139 @@ function commands.ascend_gains(p)
 	return res
 end
 
+-- Fase 12a: montagem manual. Tudo muda a build do motor pelos mesmos caminhos do PoB (SelectClass, socketGroupList +
+-- ProcessSocketGroup, SetSelItemId) e a ponte devolve o resumo novo. O app guarda o XML (SaveDB) para os motores separados.
+local function refresh()
+	build.buildFlag = true
+	runCallback("OnFrame")
+	return commands.summary()
+end
+
+function commands.classes()
+	if not buildLoaded then
+		newBuild()
+		finishLoad()
+	end
+	local out = {}
+	for id, c in pairs(build.spec.tree.classes) do
+		local asc = {}
+		for aid, a in pairs(c.classes or {}) do
+			if aid ~= 0 then asc[#asc + 1] = { id = aid, name = a.name } end
+		end
+		table.sort(asc, function(a, b) return a.id < b.id end)
+		out[#out + 1] = { id = id, name = c.name, ascendancies = asc }
+	end
+	table.sort(out, function(a, b) return a.id < b.id end)
+	return { classes = out, current = { classId = build.spec.curClassId, ascendClassId = build.spec.curAscendClassId, level = build.characterLevel } }
+end
+
+-- Build vazia (classe, ascensão, nível), como "New" no PoB.
+function commands.new_build(p)
+	buildLoaded = false
+	newBuild()
+	finishLoad()
+	local spec = build.spec
+	local classId = tonumber(p.classId)
+	assert(classId and spec.tree.classes[classId], "classe desconhecida")
+	spec:SelectClass(classId)
+	local asc = tonumber(p.ascendClassId) or 0
+	assert(asc == 0 or spec.curClass.classes[asc], "ascensão desconhecida para essa classe")
+	spec:SelectAscendClass(asc)
+	commands.set_level(p)
+	return refresh()
+end
+
+function commands.set_level(p)
+	requireBuild()
+	local lvl = math.floor(tonumber(p.level) or 0)
+	assert(lvl >= 1 and lvl <= 100, "nível de 1 a 100")
+	build.characterLevel = lvl
+	build.characterLevelAutoMode = false
+	if build.controls and build.controls.characterLevel then build.controls.characterLevel:SetText(tostring(lvl)) end
+	build.configTab:BuildModList()
+	return refresh()
+end
+
+-- Grupos de gemas com cada gema (o que a tela de montagem mostra).
+function commands.gem_groups()
+	requireBuild()
+	local out = {}
+	for gi, g in ipairs(build.skillsTab.socketGroupList) do
+		local gems = {}
+		for _, gem in ipairs(g.gemList or {}) do
+			local gd = gem.gemData
+			gems[#gems + 1] = {
+				id = gem.gemId, name = (gd and gd.name) or gem.nameSpec, level = gem.level, quality = gem.quality,
+				enabled = gem.enabled ~= false, support = gd and gd.grantedEffect and gd.grantedEffect.support and true or false,
+				known = gd ~= nil,
+			}
+		end
+		out[#out + 1] = { index = gi, label = g.label, enabled = g.enabled ~= false, slot = g.slot, source = g.source, gems = gems }
+	end
+	return { groups = out, mainGroup = build.mainSocketGroup }
+end
+
+-- Troca as gemas de um grupo (ou cria um grupo novo, sem `group`). Gema = { id, level, quality }.
+function commands.gem_group_set(p)
+	requireBuild()
+	local groups = build.skillsTab.socketGroupList
+	local g
+	if p.group then
+		g = groups[p.group]
+		assert(g, "grupo inexistente")
+		assert(not g.source, "grupo de habilidade que vem de item: mude o item")
+	else
+		g = { label = "", enabled = true, gemList = {}, mainActiveSkill = 1, mainActiveSkillCalcs = 1 }
+		groups[#groups + 1] = g
+	end
+	local list = {}
+	for _, x in ipairs(p.gems or {}) do
+		local gd = data.gems[x.id]
+		assert(gd, "gema desconhecida: " .. tostring(x.id))
+		local maxL = gd.grantedEffect and gd.grantedEffect.levels and #gd.grantedEffect.levels or 1
+		local lvl = math.floor(tonumber(x.level) or 1)
+		assert(lvl >= 1 and lvl <= maxL, "nível da gema " .. gd.name .. " de 1 a " .. maxL)
+		local q = math.floor(tonumber(x.quality) or 0)
+		assert(q >= 0 and q <= 20, "qualidade de 0 a 20")
+		list[#list + 1] = { nameSpec = gd.name, gemId = x.id, skillId = gd.grantedEffectId, level = lvl, quality = q, enabled = x.enabled ~= false, enableGlobal1 = true, enableGlobal2 = true, count = 1 }
+	end
+	g.gemList = list
+	if p.enabled ~= nil then g.enabled = p.enabled and true or false end
+	build.skillsTab:ProcessSocketGroup(g)
+	-- a 1ª habilidade da build vira a principal (como no PoB, que escolhe um grupo quando não há nenhum)
+	if not build.mainSocketGroup or build.mainSocketGroup < 1 or build.mainSocketGroup > #groups then build.mainSocketGroup = #groups end
+	build.skillsTab:AddUndoState()
+	return refresh()
+end
+
+function commands.gem_group_remove(p)
+	requireBuild()
+	local groups = build.skillsTab.socketGroupList
+	assert(groups[p.group], "grupo inexistente")
+	assert(not groups[p.group].source, "grupo de habilidade que vem de item: mude o item")
+	table.remove(groups, p.group)
+	if build.mainSocketGroup > #groups then build.mainSocketGroup = math.max(1, #groups)
+	elseif build.mainSocketGroup > p.group then build.mainSocketGroup = build.mainSocketGroup - 1 end
+	build.skillsTab:AddUndoState()
+	return refresh()
+end
+
+function commands.unequip(p)
+	requireBuild()
+	local slot = build.itemsTab.slots[p.slot]
+	assert(slot, "slot desconhecido: " .. tostring(p.slot))
+	slot:SetSelItemId(0)
+	build.itemsTab:PopulateSlots()
+	build.itemsTab:AddUndoState()
+	return refresh()
+end
+
+-- XML da build como o PoB salva (o mesmo do código de exportação, antes de comprimir).
+function commands.export_xml()
+	requireBuild()
+	return { xml = build:SaveDB("code") }
+end
+
 -- Fase 2: "Por que esse número?". A conta do PoB (breakdown, o mesmo da aba Calcs) e de onde vem cada parte
 -- (modDB:Tabulate guarda a origem de cada mod: item, nó, gema, missão, atributo). Nada é calculado aqui.
 local EXPLAIN_MODS = {
