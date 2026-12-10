@@ -18,6 +18,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   clearKey: { code: 'F12', ctrl: false, alt: false, shift: false },
   editKey: { code: 'F8', ctrl: false, alt: false, shift: true },
   refreshKey: { code: 'F9', ctrl: false, alt: false, shift: false },
+  equipKey: { code: 'F9', ctrl: false, alt: false, shift: true },
   pobBuildFile: '',
   trackedSkills: [],
   resistPenalty: null,
@@ -74,13 +75,14 @@ export function sanitizeRect(r: Partial<PanelRect> | undefined): PanelRect {
   return { x: clamp(r?.x, 0, 100 - w, Math.min(d.x, 100 - w)), y: clamp(r?.y, 0, 100 - h, Math.min(d.y, 100 - h)), w, h }
 }
 
-function keys(s: AppSettings): Pick<AppSettings, 'panelKey' | 'clearKey' | 'editKey' | 'refreshKey'> {
+function keys(s: AppSettings): Pick<AppSettings, 'panelKey' | 'clearKey' | 'editKey' | 'refreshKey' | 'equipKey'> {
   // a mesma tecla não pode fazer duas coisas: a que repetir uma anterior fica desligada
   const panelKey = hotkey(s.panelKey, DEFAULT_SETTINGS.panelKey, [])
   const clearKey = hotkey(s.clearKey, DEFAULT_SETTINGS.clearKey, [panelKey])
   const editKey = hotkey(s.editKey, DEFAULT_SETTINGS.editKey, [panelKey, clearKey])
   const refreshKey = hotkey(s.refreshKey, DEFAULT_SETTINGS.refreshKey, [panelKey, clearKey, editKey])
-  return { panelKey, clearKey, editKey, refreshKey }
+  const equipKey = hotkey(s.equipKey, DEFAULT_SETTINGS.equipKey, [panelKey, clearKey, editKey, refreshKey])
+  return { panelKey, clearKey, editKey, refreshKey, equipKey }
 }
 
 export function sanitize(s: AppSettings): AppSettings {

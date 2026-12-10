@@ -49,6 +49,11 @@ export class BuildService {
     return this.engine.request('set_config', { name: 'enemyIsBoss', value })
   }
 
+  /** fase 4a: "Acabei de equipar" (vale até a próxima importação) */
+  equip(raw: string, slot: string): Promise<BuildSummary> {
+    return this.engine.request('equip', { raw, slot })
+  }
+
   setMainSkill(group: number, active: number): Promise<BuildSummary> {
     return this.engine.request('set_main_skill', { group, active })
   }

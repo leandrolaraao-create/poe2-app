@@ -138,3 +138,9 @@ export function panelRows(items: RankedItem[]): PanelRow[] {
   }
   return out
 }
+
+/** Fase 4a ("Acabei de equipar"): o slot em que o item fica melhor, pela mesma ordem de critérios da janela de análise.
+ * Com dois slots possíveis (anéis, armas), cada um é comparado com a ordem do seu próprio slot. */
+export function bestSlot(slots: SlotEvaluation[], order: CriterionId[] = DEFAULT_RANK_ORDER, bySlot: Record<string, CriterionId[]> = {}): SlotEvaluation | undefined {
+  return [...slots].sort((a, b) => compareSlot(a, b, slotOrder(order, bySlot[a.slot])))[0]
+}

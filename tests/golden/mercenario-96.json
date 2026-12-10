@@ -61,6 +61,7 @@
   "MissingColdResist": 0,
   "MissingFireResist": 0,
   "MissingLightningResist": 2,
+  "NumberOfDamagingHits": 2.4871534155829,
   "PhysicalEnemyDamage": 979.33025,
   "PhysicalHitAverage": 0,
   "PhysicalMaximumHitTaken": 4890,
@@ -79,7 +80,8 @@
   "TotalDPS": 0,
   "TotalDot": 0,
   "TotalDotDPS": 0,
-  "TotalEHP": 10667.124649056
+  "TotalEHP": 10667.124649056,
+  "TotalNumberOfHits": 2.5122761773565
  },
  "alvos": {
   "None": {
@@ -143,6 +145,7 @@
    "MissingColdResist": 0,
    "MissingFireResist": 0,
    "MissingLightningResist": 2,
+   "NumberOfDamagingHits": 25.586451482994,
    "PhysicalEnemyDamage": 132.94535,
    "PhysicalHitAverage": 0,
    "PhysicalMaximumHitTaken": 4890,
@@ -161,7 +164,8 @@
    "TotalDPS": 0,
    "TotalDot": 0,
    "TotalDotDPS": 0,
-   "TotalEHP": 14886.662681015
+   "TotalEHP": 14886.662681015,
+   "TotalNumberOfHits": 25.844900487873
   },
   "Boss": {
    "AilmentThreshold": 1014,
@@ -224,6 +228,7 @@
    "MissingColdResist": 0,
    "MissingFireResist": 0,
    "MissingLightningResist": 2,
+   "NumberOfDamagingHits": 5.1983227319064,
    "PhysicalEnemyDamage": 533.8111,
    "PhysicalHitAverage": 0,
    "PhysicalMaximumHitTaken": 4890,
@@ -242,7 +247,8 @@
    "TotalDPS": 0,
    "TotalDot": 0,
    "TotalDotDPS": 0,
-   "TotalEHP": 12150.423031951
+   "TotalEHP": 12150.423031951,
+   "TotalNumberOfHits": 5.2508310423297
   },
   "Uber": {
    "AilmentThreshold": 1014,
@@ -305,6 +311,7 @@
    "MissingColdResist": 0,
    "MissingFireResist": 0,
    "MissingLightningResist": 2,
+   "NumberOfDamagingHits": 1.8830199732302,
    "PhysicalEnemyDamage": 1266.5328,
    "PhysicalHitAverage": 0,
    "PhysicalMaximumHitTaken": 4890,
@@ -323,7 +330,52 @@
    "TotalDPS": 0,
    "TotalDot": 0,
    "TotalDotDPS": 0,
-   "TotalEHP": 10088.422159609
+   "TotalEHP": 10088.422159609,
+   "TotalNumberOfHits": 1.9020403770002
   }
+ },
+ "golpes": {
+  "misto": {
+   "golpes": 2.5122761773565,
+   "semEvitar": 2.4871534155829,
+   "tempo": 1.7585933241495
+  },
+  "tipos": [
+   {
+    "danoPorGolpe": 979.33025,
+    "golpes": 5.8443002867005,
+    "semEvitar": 5.7858572838335,
+    "tipo": "Physical",
+    "tomadoPorGolpe": 812.8441075
+   },
+   {
+    "danoPorGolpe": 979.33025,
+    "golpes": 20.211538491506,
+    "semEvitar": 20.009423106591,
+    "tipo": "Fire",
+    "tomadoPorGolpe": 235.03926
+   },
+   {
+    "danoPorGolpe": 979.33025,
+    "golpes": 20.211538491506,
+    "semEvitar": 20.009423106591,
+    "tipo": "Cold",
+    "tomadoPorGolpe": 235.03926
+   },
+   {
+    "danoPorGolpe": 979.33025,
+    "golpes": 18.65680476139,
+    "semEvitar": 18.470236713776,
+    "tipo": "Lightning",
+    "tomadoPorGolpe": 254.625865
+   },
+   {
+    "danoPorGolpe": 391.7321,
+    "golpes": 17.436158615296,
+    "semEvitar": 17.261797029143,
+    "tipo": "Chaos",
+    "tomadoPorGolpe": 195.86605
+   }
+  ]
  }
 }

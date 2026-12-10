@@ -22,8 +22,8 @@ const MOD_PT: Record<string, string> = {
   LightningResist: 'resistência a raio', ChaosResist: 'resistência a caos', ElementalResist: 'resistências elementais',
   // fase 3
   Accuracy: 'precisão', Armour: 'armadura', Evasion: 'evasão', ArmourAndEvasion: 'armadura e evasão', Defences: 'defesas',
-  BlockChance: 'chance de bloqueio', SpellBlockChance: 'chance de bloquear feitiço', DeflectionRating: 'índice de desvio',
-  EvasionGainAsDeflection: 'evasão ganha como desvio', ArmourGainAsDeflection: 'armadura ganha como desvio',
+  BlockChance: 'chance de bloqueio', SpellBlockChance: 'chance de bloquear feitiço', DeflectionRating: 'índice de deflexão',
+  EvasionGainAsDeflection: 'evasão ganha como deflexão', ArmourGainAsDeflection: 'armadura ganha como deflexão',
   LifeRegen: 'regeneração de vida', LifeRegenPercent: 'regeneração de vida (% da vida)', LifeRecoveryRate: 'recuperação de vida',
   EnergyShieldRegen: 'regeneração de escudo', EnergyShieldRegenPercent: 'regeneração de escudo (% do escudo)',
   EnergyShieldRecoveryRate: 'recuperação de escudo', EnergyShieldRecharge: 'recarga do escudo', StunThreshold: 'limite de atordoamento',

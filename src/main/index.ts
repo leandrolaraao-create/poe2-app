@@ -10,7 +10,9 @@ import { alvoNome } from '@shared/danoDefesa'
 import type { AppSettings, CopyKeyTrace, Diagnostics, EngineStatus, EvaluationRecord, ImportResult, Result, SealPayload } from '@shared/ipc'
 import { electronMemory, processMemoryMB, processPrivateMB } from './engine/diagnostics'
 import type { GameWindowState } from './overlay/attach'
-import { sealContent } from '@shared/sealFormat'
+import { SLOT_PT, sealContent } from '@shared/sealFormat'
+import { bestSlot } from '@shared/ranking'
+import type { SlotEvaluation } from '@shared/evaluate'
 import { nodeGainRows, withConditions } from '@shared/nodeGains'
 import { conditionView } from '@shared/conditions'
 import { EXPLAIN_LABEL, explainView } from '@shared/explain'
@@ -64,6 +66,7 @@ let panelGate: KeyGate | undefined
 let clearGate: KeyGate | undefined
 let editGate: KeyGate | undefined
 let refreshGate: KeyGate | undefined
+let equipGate: KeyGate | undefined
 /** chamado quando o jogo ganha o foco (vigia da escuta do teclado) */
 let onGameFocus: (() => void) | undefined
 let onGameAttach: (() => void) | undefined
@@ -209,9 +212,37 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
   const parados = (out.conditions ?? []).filter((r) => r.status === 'inativo').length
   if (parados > 0) c.lines.push(`⚠ ${parados} mod${parados > 1 ? 's' : ''} parado${parados > 1 ? 's' : ''} na sua build (nada aplica o estado)`)
   showAndRemember(text, { verdict: c.verdict, title: c.title, lines: c.lines, ttlMs: sealTtl() })
+  if (out.pobRaw) lastEquipable = { name: out.itemName ?? out.evaluation.item.name ?? 'item', raw: out.pobRaw, slots: out.evaluation.slots }
   // Janela de análise no overlay: ranking por slot da sessão.
   overlay.addRanked({ key: text, name: out.itemName ?? out.evaluation.item.name ?? 'item', at: record.at, slots: out.evaluation.slots }, cursor)
   return record
+}
+
+/** Fase 4a: último item avaliado, para a tecla "Acabei de equipar". */
+let lastEquipable: { name: string; raw: string; slots: SlotEvaluation[] } | undefined
+
+/**
+ * "Acabei de equipar": o último item avaliado passa a ser o equipado no motor, no slot em que ele fica melhor.
+ * A pessoa equipou no jogo; o app só registra (nada é enviado ao jogo). A próxima importação confirma ou desfaz.
+ */
+async function equipLast(): Promise<void> {
+  if (!builds || !buildLoaded) { overlay.showSeal({ verdict: 'erro', lines: ['importe a sua build primeiro'], ttlMs: sealTtl() }); return }
+  const it = lastEquipable
+  if (!it) { overlay.showSeal({ verdict: 'erro', lines: ['avalie um item primeiro (Ctrl+C nele)'], ttlMs: sealTtl() }); return }
+  const s = settings.get()
+  const best = bestSlot(it.slots, s.rankOrder, s.rankOrderBySlot)
+  if (!best) { overlay.showSeal({ verdict: 'erro', lines: ['o item não cabe em nenhuma parte do equipamento'], ttlMs: sealTtl() }); return }
+  try {
+    const summary = await builds.equip(it.raw, best.slot)
+    lastEquipable = undefined
+    log(`acabei de equipar: ${it.name} em ${best.slot}`)
+    overlay.showSeal({ verdict: 'igual', title: 'Equipado no app', lines: [`${it.name} · ${SLOT_PT[best.slot] ?? best.slot}`, 'as próximas avaliações comparam com ele; a próxima importação confirma'], ttlMs: sealTtl() })
+    await refreshOverlaySkills()
+    await recalcRanked()
+    mainWindow?.webContents.send('build:summary', summary)
+  } catch (err) {
+    overlay.showSeal({ verdict: 'erro', lines: [`não deu para equipar: ${(err as Error).message}`], ttlMs: sealTtl() })
+  }
 }
 
 /** Skills da build para a janela de análise (modo interativo); marcada = a principal agora. */
@@ -401,14 +432,15 @@ async function startOverlay(): Promise<void> {
         { name: 'janela de análise', combos: panelCombos(s.panelKey), onPress: () => fireHotkey('janela de análise', () => overlay.togglePanel()) },
         { name: 'limpar números', combos: panelCombos(s.clearKey), onPress: () => fireHotkey('limpar números', () => clearKeyPressed()) },
         { name: 'modo de ajuste', combos: panelCombos(s.editKey), onPress: () => fireHotkey('modo de ajuste', () => overlay.toggleEdit()) },
-        { name: 'atualizar personagem', combos: panelCombos(s.refreshKey), onPress: () => fireHotkey('atualizar personagem', () => void refreshFromKey()) }
+        { name: 'atualizar personagem', combos: panelCombos(s.refreshKey), onPress: () => fireHotkey('atualizar personagem', () => void refreshFromKey()) },
+        { name: 'acabei de equipar', combos: panelCombos(s.equipKey), onPress: () => fireHotkey('acabei de equipar', () => void equipLast()) }
       ]
     )
     gates = [input.gate, ...input.hotkeyGates]
     keyGate = input.gate
     lastCopyKey = input.lastCopyKey
     keysSeen = input.keysSeen
-    ;[panelGate, clearGate, editGate, refreshGate] = input.hotkeyGates
+    ;[panelGate, clearGate, editGate, refreshGate, equipGate] = input.hotkeyGates
     gameState = game
     app.on('before-quit', () => input.stop())
     // Vigia da escuta. A escuta roda num processo separado; religar = processo novo.
@@ -469,7 +501,8 @@ async function startOverlay(): Promise<void> {
       [() => settings.get().panelKey, 'janela de análise', () => overlay.togglePanel()],
       [() => settings.get().clearKey, 'limpar números', () => clearKeyPressed()],
       [() => settings.get().editKey, 'modo de ajuste', () => overlay.toggleEdit()],
-      [() => settings.get().refreshKey, 'atualizar personagem', () => void refreshFromKey()]
+      [() => settings.get().refreshKey, 'atualizar personagem', () => void refreshFromKey()],
+      [() => settings.get().equipKey, 'acabei de equipar', () => void equipLast()]
     ]
     /** o que está registrado agora (atalho -> nome); comparar com o desejado evita registro velho sobrando */
     let registered = new Map<string, string>()
@@ -585,7 +618,8 @@ if (firstInstance) app.whenReady().then(() => {
     clearGate?.setCombos(panelCombos(saved.clearKey))
     editGate?.setCombos(panelCombos(saved.editKey))
     refreshGate?.setCombos(panelCombos(saved.refreshKey))
-    log(`configurações salvas: copiar ${[saved.copyKeys.ctrlC && 'Ctrl+C', saved.copyKeys.ctrlAltC && 'Ctrl+Alt+C'].filter(Boolean).join(', ') || 'desligado'}; janela ${hotKeyLabel(saved.panelKey)}; limpar ${hotKeyLabel(saved.clearKey)}; ajuste ${hotKeyLabel(saved.editKey)}; atualizar ${hotKeyLabel(saved.refreshKey)}`)
+    equipGate?.setCombos(panelCombos(saved.equipKey))
+    log(`configurações salvas: copiar ${[saved.copyKeys.ctrlC && 'Ctrl+C', saved.copyKeys.ctrlAltC && 'Ctrl+Alt+C'].filter(Boolean).join(', ') || 'desligado'}; janela ${hotKeyLabel(saved.panelKey)}; limpar ${hotKeyLabel(saved.clearKey)}; ajuste ${hotKeyLabel(saved.editKey)}; atualizar ${hotKeyLabel(saved.refreshKey)}; equipar ${hotKeyLabel(saved.equipKey)}`)
     return saved
   })
   // Avaliar um texto de item colado no painel (mesmo caminho da tecla, sem o jogo).
@@ -661,6 +695,10 @@ if (firstInstance) app.whenReady().then(() => {
       await recalcRanked()
       return { ok: true, value: summary }
     } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  ipcMain.handle('build:golpes', async () => {
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try { return { ok: true, value: await engine.request('golpes', {}) } } catch (err) { return { ok: false, error: (err as Error).message } }
   })
   ipcMain.handle('build:setEnemyType', async (_e, value: unknown) => {
     if (!builds || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }

@@ -1,12 +1,14 @@
 -- Números de referência calculados pelo PoB sozinho, pelo mesmo caminho da tela do PoB
 -- (loadBuildFromXML + build.calcsTab.mainOutput), sem a ponte do app no meio.
--- Uso (cwd = pasta src/ do PoB): luajit pob-oficial.lua <arquivo.xml> [None|Boss|Pinnacle|Uber]
+-- Uso (cwd = pasta src/ do PoB): luajit pob-oficial.lua <arquivo.xml> [None|Boss|Pinnacle|Uber|""] [Physical|Fire|Cold|Lightning|Chaos]
 -- Saída: uma linha JSON no stdout com { version, output = { campo = número } }.
 local out = io.stdout
 print = function(...) io.stderr:write(table.concat({ ... }, "\t"), "\n") end
 io.write = function(...) return io.stderr:write(...) end
 local file = arg[1]
-local alvo = arg[2] -- o HeadlessWrapper sobrescreve arg
+local alvo = arg[2] ~= "" and arg[2] or nil -- o HeadlessWrapper sobrescreve arg
+-- 3º argumento opcional: um tipo de dano só (os outros "Enemy Skill X Damage" = 0 na Configuração), fase 4a
+local soTipo = arg[3]
 package.path = "../runtime/lua/?.lua;../runtime/lua/?/init.lua;lua/?.lua;lua/?/init.lua;./?.lua;" .. package.path
 -- alguns arquivos do PoB começam com uma linha "#@"
 local function loadStripped(name)
@@ -32,6 +34,14 @@ runCallback("OnFrame")
 -- 2º argumento opcional: o alvo (caixa "Is the enemy a Boss?"), escolhido como na tela de Configuração do PoB
 if alvo then
 	build.configTab.input.enemyIsBoss = alvo
+	build.configTab:BuildModList()
+	build.buildFlag = true
+	runCallback("OnFrame")
+end
+if soTipo then
+	for _, u in ipairs({ "Physical", "Fire", "Cold", "Lightning", "Chaos" }) do
+		if u ~= soTipo then build.configTab.input["enemy" .. u .. "Damage"] = 0 end
+	end
 	build.configTab:BuildModList()
 	build.buildFlag = true
 	runCallback("OnFrame")
