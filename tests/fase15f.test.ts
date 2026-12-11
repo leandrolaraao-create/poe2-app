@@ -61,4 +61,20 @@ describe.skipIf(!hasTestEngine())('fase 15f (motor)', () => {
       expect(diffs(fim, pobOficial((await b.request('export_xml', {})).xml))).toEqual([])
     }, 900000)
   }
+
+  it('mercenario-96: "manter os únicos que já tenho" não troca nenhum único da build (o Mageblood fica)', async () => {
+    const xml = readFileSync(join(dir, 'builds', 'mercenario-96.xml'), 'utf8')
+    await a.request('load_xml', { xml })
+    const gg = await a.request('gem_groups', {})
+    const eq0 = await a.request('equipped', {})
+    const unicos0 = eq0.filter((e) => e.item?.rarity === 'UNIQUE').map((e) => `${e.slot}|${e.item!.name}`)
+    expect(unicos0.some((x) => x.includes('Mageblood'))).toBe(true)
+    const r = await runAuto((c, p) => a.request(c as 'item_molds', p as Record<string, never>) as never, {
+      tracks: [{ group: gg.mainGroup!, active: 1 }], pesos: { dano: 0.5, defesa: 0.5 }, metas: { res: ['Fire', 'Cold', 'Lightning'], req: true },
+      uniques: { slots: eq0.map((e) => e.slot), jewels: true, level: 96, range: 0.5, keep: true }
+    })
+    const eq1 = await a.request('equipped', {})
+    for (const x of unicos0) expect(eq1.some((e) => `${e.slot}|${e.item?.name}` === x)).toBe(true)
+    for (const p of r.unicos!.passos) expect(unicos0.some((x) => x.startsWith(p.slot + '|'))).toBe(false)
+  }, 900000)
 })

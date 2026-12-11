@@ -704,7 +704,7 @@ if (firstInstance) app.whenReady().then(() => {
     if (!builds || !buildLoaded || !builds.lastXml || !enginePaths) return { ok: false, error: 'importe a build primeiro' }
     if (treeRun) return { ok: false, error: 'já está calculando' }
     const b = typeof budget === 'number' ? Math.floor(budget) : 0
-    const ex = (extra && typeof extra === 'object' ? extra : {}) as { ascBudget?: unknown; maxSwaps?: unknown; lock?: unknown }
+    const ex = (extra && typeof extra === 'object' ? extra : {}) as { ascBudget?: unknown; maxSwaps?: unknown; lock?: unknown; ascIds?: unknown }
     if (b < 0 || b > 130) return { ok: false, error: 'pontos para gastar de 0 a 130' }
     if (b === 0 && !Number(ex.ascBudget) && !Number(ex.maxSwaps)) return { ok: false, error: 'nada para fazer: sem pontos, sem ascensão e sem trocas' }
     const m = (metas && typeof metas === 'object' ? metas : {}) as Record<string, unknown>
@@ -727,10 +727,11 @@ if (firstInstance) app.whenReady().then(() => {
       const t0 = Date.now()
       const tracks = tracksOf(trk)
       const before = await worker.request('tree_gains', { ids: [], tracks })
-      const r = await runTreeAuto((c, p) => worker.request(c, p), {
+      const r = await runTreeAuto((c, p) => worker.request(c as never, p as never) as never, {
         budget: b, maxDist: typeof maxDist === 'number' ? maxDist : 3, tracks, pesos: pesosDe(st.notaObjetivo, st.notaPesoDano), metas: metasOk,
         ascBudget: Math.min(8, Math.max(0, Math.floor(Number(ex.ascBudget) || 0))), maxSwaps: Math.min(20, Math.max(0, Math.floor(Number(ex.maxSwaps) || 0))),
-        lock: (Array.isArray(ex.lock) ? ex.lock : []).filter((x): x is number => typeof x === 'number')
+        lock: (Array.isArray(ex.lock) ? ex.lock : []).filter((x): x is number => typeof x === 'number'),
+        ascEscolha: Array.isArray(ex.ascIds) && ex.ascIds.length ? { ids: ex.ascIds.filter((x): x is number => typeof x === 'number').slice(0, 6) } : undefined
       }, send, () => run.cancel)
       log(`árvore automática: ${r.passos.length} passo(s), ${r.gastos}/${b} pontos, ascensão ${r.ascGastos}/${r.ascBudget} em ${Date.now() - t0} ms (${r.motivo}; ${r.motivoAsc ?? '-'}; ${r.motivoTrocas ?? '-'})`)
       return { ok: true, value: { ...r, before: before.before, beforeDps: Array.isArray(before.beforeDps) ? before.beforeDps : [], metas: metasOk } }
@@ -788,7 +789,7 @@ if (firstInstance) app.whenReady().then(() => {
         send({ fase: 'a árvore automática (guloso) com os mesmos pontos, para comparar', rodada: 0, rodadas: 0 })
         await carregar()
         const ref = r.antes
-        const g = await runTreeAuto((c, p) => worker.request(c, p), {
+        const g = await runTreeAuto((c, p) => worker.request(c as never, p as never) as never, {
           budget: livres, maxDist: 3, tracks, pesos, metas: metasOk, ascBudget: 0, maxSwaps: modo === 'zero' ? 10 : 0, lock
         }, undefined, () => run.cancel)
         const d = await worker.request('tree_measure', { tracks, pesos, metas: metasOk, ref })
@@ -850,7 +851,7 @@ if (firstInstance) app.whenReady().then(() => {
         tracks, pesos: pesosDe(st.notaObjetivo, st.notaPesoDano), metas: metasOk,
         supports: supSlots ? { slots: supSlots, keep: sp.keep === true, keepIds: (Array.isArray(sp.keepIds) ? sp.keepIds : []).filter((x): x is string => typeof x === 'string') } : undefined,
         items: itemSlots.length ? { slots: itemSlots, level, range } : undefined,
-        uniques: uniSlots.length || uniJewels ? { slots: uniSlots, jewels: uniJewels, level, range } : undefined
+        uniques: uniSlots.length || uniJewels ? { slots: uniSlots, jewels: uniJewels, level, range, keep: up.keep === true } : undefined
       }, send, () => run.cancel)
       // linhas dos mods em português (trade oficial); sem par = inglês com "(en)"
       const toPt = (l: string) => evaluator?.dict.toPt(l) ?? `${l} (en)`
@@ -1181,11 +1182,17 @@ if (firstInstance) app.whenReady().then(() => {
     return montarFeito(await builds!.montar('tree_dealloc', { id }))
   }))
   // aplica os passos da árvore automática, um por vez, na build do app (mesmos caminhos do PoB)
-  ipcMain.handle('montar:aplicarPassos', (_e, passos: unknown) => tenta(async () => {
+  ipcMain.handle('montar:ascensoes', () => tenta(async () => {
+    const r = await engine!.request('asc_list', {})
+    return { current: r.current, ascendancies: Array.isArray(r.ascendancies) ? r.ascendancies : [] }
+  }))
+  ipcMain.handle('montar:aplicarPassos', (_e, passos: unknown, asc: unknown) => tenta(async () => {
     const list = (Array.isArray(passos) ? passos : []).filter((p) => p && typeof p.id === 'number')
       .map((p) => ({ id: p.id as number, attr: typeof p.attr === 'number' ? (p.attr as number) : undefined, remove: typeof p.remove === 'number' ? (p.remove as number) : undefined }))
-    if (!list.length) throw new Error('nenhum passo para aplicar')
+    if (!list.length && typeof asc !== 'number') throw new Error('nenhum passo para aplicar')
     let r: ImportResult | undefined
+    // 15g: ascensão escolhida do zero (tira os nós de ascensão de hoje) antes dos passos
+    if (typeof asc === 'number') r = await builds!.montar('asc_set', { ascendClassId: asc })
     // troca = tirar (com o que sai junto) e depois pegar, na mesma ordem em que o motor separado fez
     for (const p of list) {
       if (p.remove !== undefined) await builds!.montar('tree_dealloc', { id: p.remove })

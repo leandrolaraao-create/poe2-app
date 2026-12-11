@@ -168,6 +168,8 @@ export interface EngineCommands {
   classes: { params: Record<string, never>; result: import('./montar').ClassList }
   new_build: { params: { classId: number; ascendClassId: number; level: number }; result: BuildSummary }
   set_level: { params: { level: number }; result: BuildSummary }
+  asc_set: { params: { ascendClassId: number }; result: BuildSummary }
+  asc_list: { params: Record<string, never>; result: { current?: number; ascendancies: { id: number; name: string }[] | Record<string, never> } }
   gem_groups: { params: Record<string, never>; result: import('./montar').GemGroups }
   gem_group_set: { params: { group?: number; gems: import('./montar').GemEdit[] }; result: BuildSummary }
   gem_group_remove: { params: { group: number }; result: BuildSummary }
@@ -192,7 +194,7 @@ export interface EngineCommands {
   item_auto_prepare: { params: { tracks?: { group: number; active: number }[]; slots: string[] }; result: import('./itemAuto').ItemPrepare }
   item_auto_step: { params: { tracks?: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; pesos: { dano: number; defesa: number }; level?: number; range?: number; maxEval?: number }; result: import('./itemAuto').ItemStep }
   item_molds: { params: { slots?: string[] }; result: { molds: import('./itemAuto').Mold[] | Record<string, never> } }
-  unique_auto_prepare: { params: { slots: string[]; jewels?: boolean; range?: number }; result: import('./itemAuto').UniquePrepare }
+  unique_auto_prepare: { params: { slots: string[]; jewels?: boolean; range?: number; keepUniques?: boolean }; result: import('./itemAuto').UniquePrepare }
   unique_auto_step: { params: { tracks?: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; pesos: { dano: number; defesa: number }; level?: number; maxEval?: number }; result: import('./itemAuto').UniqueStep }
   unique_list: { params: Record<string, never>; result: { uniques: import('./itemAuto').UniquePosto[] | Record<string, never> } }
   item_mold_apply: { params: { molds: { slot: string; mods: { list: 'prefixes' | 'suffixes'; modId: string; range?: number }[] }[] }; result: BuildSummary }

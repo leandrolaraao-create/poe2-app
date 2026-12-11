@@ -37,7 +37,7 @@ export interface TreeGains { before: Record<string, number>; beforeDps: (number 
 // Fase 15a: árvore automática.
 export interface TreeMetas { res?: ('Fire' | 'Cold' | 'Lightning' | 'Chaos')[]; life?: number; mana?: number; es?: number; /** dano por segundo mínimo da skill X */ dps?: number }
 export interface TreeAutoStep {
-  done: boolean; reason?: string; id?: number; attr?: number; cost?: number; path?: number[] | Record<string, never>
+  done: boolean; reason?: string; id?: number; name?: string; attr?: number; cost?: number; path?: number[] | Record<string, never>
   modo?: 'meta' | 'nota'; nota?: number; candidates?: number; metaFalta?: boolean
   /** a meta pediu olhar além da distância escolhida */ longe?: boolean; /** pela nota porque nenhum nó até 6 pontos ajuda na meta */ semMetaPerto?: boolean
   after?: Record<string, number>; dps?: (number | false)[] | Record<string, never>

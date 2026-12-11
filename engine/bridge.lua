@@ -1459,6 +1459,87 @@ function commands.new_build(p)
 	return refresh()
 end
 
+-- 15g: troca a ascensão da build (ou a mesma: tira todos os nós dela), como escolher a ascensão no PoB. A árvore normal
+-- fica. Devolve a lista de ascensões da classe.
+function commands.asc_set(p)
+	requireBuild()
+	local spec = build.spec
+	local asc = tonumber(p.ascendClassId)
+	assert(asc and asc > 0 and spec.curClass.classes[asc], "ascensão desconhecida para essa classe")
+	local function normais()
+		local t = {}
+		for id, nd in pairs(spec.allocNodes) do if not nd.ascendancyName then t[id] = true end end
+		return t
+	end
+	local antes = normais()
+	local mantidos = {}
+	if asc == spec.curAscendClassId then
+		-- a mesma ascensão do zero: tira os nós dela, menos os que a árvore normal precisa para ficar ligada (ex.: um
+		-- notável que deixa começar de outro ponto da árvore). Tira das pontas para dentro, pelo DeallocNode do PoB.
+		local mudou = true
+		while mudou do
+			mudou = false
+			local ids = {}
+			for id, nd in pairs(spec.allocNodes) do if nd.ascendancyName and nd.type ~= "AscendClassStart" then ids[#ids + 1] = id end end
+			table.sort(ids)
+			for _, id in ipairs(ids) do
+				local nd = spec.allocNodes[id]
+				if nd then
+					-- tenta tirar; se a árvore normal perder nó (o PoB nem sempre marca essa dependência), põe tudo de volta
+					local antesT = {}
+					for i2, n2 in pairs(spec.allocNodes) do antesT[i2] = n2.allocMode or 0 end
+					spec:DeallocNode(nd)
+					spec:BuildAllDependsAndPaths()
+					local perdeu = false
+					for i2 in pairs(antesT) do
+						local n2 = spec.nodes[i2]
+						if not n2.ascendancyName and not spec.allocNodes[i2] then perdeu = true; break end
+					end
+					if perdeu then
+						for i2, mode in pairs(antesT) do
+							local n2 = spec.nodes[i2]
+							if not spec.allocNodes[i2] then n2.alloc = true; n2.allocMode = mode; spec.allocNodes[i2] = n2 end
+						end
+						spec:BuildAllDependsAndPaths()
+					else
+						mudou = true
+					end
+				end
+			end
+		end
+		for id, nd in pairs(spec.allocNodes) do if nd.ascendancyName and nd.type ~= "AscendClassStart" then mantidos[#mantidos + 1] = id end end
+	else
+		-- outra ascensão: o PoB tira o início da de antes; os nós dela (e os da árvore que dependiam deles) saem
+		for id, node in pairs(spec.allocNodes) do
+			if node.ascendancyName and node.type ~= "AscendClassStart" then
+				node.alloc = false
+				spec.allocNodes[id] = nil
+			end
+		end
+		spec:SelectAscendClass(asc)
+	end
+	local depois = normais()
+	local perdidos = {}
+	for id in pairs(antes) do if not depois[id] then perdidos[#perdidos + 1] = id end end
+	table.sort(perdidos)
+	table.sort(mantidos)
+	build.itemsTab:PopulateSlots()
+	local r = refresh()
+	r.ascMantidos = mantidos
+	r.ascPerdidos = perdidos
+	return r
+end
+function commands.asc_list()
+	requireBuild()
+	local spec = build.spec
+	local out = {}
+	for id, c in pairs(spec.curClass.classes) do
+		if id > 0 and c.startNodeId then out[#out + 1] = { id = id, name = c.name } end
+	end
+	table.sort(out, function(a, b) return a.id < b.id end)
+	return { current = spec.curAscendClassId, ascendancies = out }
+end
+
 function commands.set_level(p)
 	requireBuild()
 	local lvl = math.floor(tonumber(p.level) or 0)
@@ -1828,7 +1909,8 @@ function commands.tree_auto_step(p)
 	-- custo real pela conta do PoB (nó grátis ou opção de escolha não gasta ponto)
 	pick.cost = asc and (a1 - a0) or (u1 - u0)
 	local after = runCalc()
-	return { done = false, id = pick.id, attr = pick.attr, cost = pick.cost, path = path, modo = modo, nota = pick.nota, longe = longe or nil,
+	local pn = build.spec.nodes[pick.id]
+	return { done = false, id = pick.id, name = pn and pn.dn or nil, attr = pick.attr, cost = pick.cost, path = path, modo = modo, nota = pick.nota, longe = longe or nil,
 		semMetaPerto = (modo == "nota" and bFalta > 0) or nil,
 		candidates = nCand, metaFalta = faltaMetas(calc().player.output, metas) > 0, after = pickStats(after.player.output), dps = dpsPorSkill(tracks) }
 end
@@ -2406,6 +2488,15 @@ local function itemNaParte(name)
 	local slot = build.itemsTab.slots[name]
 	return slot and build.itemsTab.items[slot.selItemId] or nil
 end
+-- p.keepUniques: a pessoa quer manter os únicos que já tem (partes e encaixes com único ficam de fora)
+local function slotsUnicosLivres(p)
+	local list = {}
+	for _, n in ipairs(slotsUnicos(p)) do
+		local it = itemNaParte(n)
+		if not (p.keepUniques and it and (it.rarity == "UNIQUE" or it.rarity == "RELIC")) then list[#list + 1] = n end
+	end
+	return list
+end
 local function maosDe(item) return item and item.base and item.base.tags and item.base.tags.twohand and 2 or 1 end
 -- quantas cópias de um único (pelo nome) estão equipadas fora da parte `fora`
 local function copiasEquipadas(nome, fora)
@@ -2433,7 +2524,7 @@ local uniqAuto
 function commands.unique_auto_prepare(p)
 	requireBuild()
 	local range = math.min(1, math.max(0, tonumber(p.range) or 0.5))
-	local slots = slotsUnicos(p)
+	local slots = slotsUnicosLivres(p)
 	-- saiu: o que já saiu de cada parte não volta (a nota é % contra a build do passo, então A→B e B→A podem "melhorar"
 	-- os dois, por exemplo trocando dano por defesa: sem isso a troca anda em círculo)
 	uniqAuto = { slots = slots, stale = {}, ruins = {}, saiu = {}, postos = {}, range = range }

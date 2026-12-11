@@ -2,6 +2,7 @@
 // (2) nós da árvore com os pontos livres, (3) trocas de nós fracos. Cada passo do motor pega o nó que mais ajuda nas
 // metas e, com as metas batidas, o de maior nota por ponto. Estimativa gulosa: não é prova de que é a melhor árvore.
 import type { TreeAutoStep, TreeMetas, TreeSwapStep } from './montar'
+import type { Medida } from './treeSolver'
 
 export interface TreeAutoParams {
   budget: number
@@ -9,6 +10,9 @@ export interface TreeAutoParams {
   ascBudget?: number
   /** quantas trocas de nós fracos tentar depois (0 = nenhuma) */
   maxSwaps?: number
+  /** 15g: refazer a ascensão do zero, em cada uma destas ascensões da classe; fica a melhor medida (ascBudget = todos
+   * os pontos de ascensão que a pessoa diz ter) */
+  ascEscolha?: { ids: number[] }
   /** 15e: nós travados (peças-chave) que as trocas não tiram */
   lock?: number[]
   maxDist?: number
@@ -18,7 +22,7 @@ export interface TreeAutoParams {
 }
 export interface TreeAutoPasso {
   tipo: 'ascensao' | 'arvore' | 'troca'
-  id: number; attr?: number; cost: number; path: number[]; modo: 'meta' | 'nota'; nota?: number; longe?: boolean; semMetaPerto?: boolean
+  id: number; name?: string; attr?: number; cost: number; path: number[]; modo: 'meta' | 'nota'; nota?: number; longe?: boolean; semMetaPerto?: boolean
   /** troca: o nó tirado e o que saiu junto, com os pontos devolvidos */
   remove?: number; removed?: number[]; refund?: number
   after: Record<string, number>; dps: (number | false)[]
@@ -37,13 +41,21 @@ export interface TreeAutoResult {
   /** pontos que as trocas devolveram a mais e quantos deles voltaram para a árvore */
   devolvidos?: number
   devolvidosGastos?: number
+  /** 15g: cada ascensão testada do zero (medida pelo PoB contra a build de partida) e a escolhida */
+  ascEscolha?: { escolhida: number; nome?: string; tentativas: { id: number; nome: string; nota?: number; falta: number; nos: number; motivo?: string; /** nós da ascensão que a árvore normal precisa (ficaram) */ mantidos: number; /** nós da árvore normal que saem com a troca de ascensão */ perdidos: number }[] }
   cancelled?: boolean
 }
-type StepParams = Omit<TreeAutoParams, 'ascBudget' | 'maxSwaps' | 'lock'> & { asc?: boolean }
+type StepParams = Omit<TreeAutoParams, 'ascBudget' | 'maxSwaps' | 'lock' | 'ascEscolha'> & { asc?: boolean }
 type SwapParams = { free: number; maxDist?: number; skip?: string[]; lock?: number[]; tracks: TreeAutoParams['tracks']; pesos: TreeAutoParams['pesos']; metas: TreeMetas }
 export interface Req {
   (cmd: 'tree_auto_step', p: StepParams): Promise<TreeAutoStep>
   (cmd: 'tree_swap_step', p: SwapParams): Promise<TreeSwapStep>
+  (cmd: 'asc_set', p: { ascendClassId: number }): Promise<{ ascMantidos?: number[] | Record<string, never>; ascPerdidos?: number[] | Record<string, never> }>
+  (cmd: 'asc_list', p: Record<string, never>): Promise<{ current?: number; ascendancies: { id: number; name: string }[] | Record<string, never> }>
+  (cmd: 'tree_alloc', p: { id: number; attr?: number }): Promise<unknown>
+  (cmd: 'export_xml', p: Record<string, never>): Promise<{ xml: string }>
+  (cmd: 'load_xml', p: { xml: string }): Promise<unknown>
+  (cmd: 'tree_measure', p: { tracks: TreeAutoParams['tracks']; pesos: TreeAutoParams['pesos']; metas: TreeMetas; ref?: Record<string, number | undefined> }): Promise<Medida>
 }
 const arr = <T>(v: T[] | Record<string, never> | undefined): T[] => (Array.isArray(v) ? v : [])
 const MAX_PASSOS = 80
@@ -53,16 +65,61 @@ export async function runTreeAuto(req: Req, p: TreeAutoParams, onProgress?: (r: 
   const res: TreeAutoResult = { passos: [], gastos: 0, budget: p.budget, ascGastos: 0, ascBudget, motivo: 'sem pontos', metaFalta: false }
   const base = { maxDist: p.maxDist, tracks: p.tracks, pesos: p.pesos, metas: p.metas }
   const parar = () => { if (cancelled?.()) { res.cancelled = true; return true } return false }
-  // 1) ascensão
-  if (ascBudget > 0) res.motivoAsc = 'sem pontos'
-  while (res.ascGastos < ascBudget && res.passos.length < MAX_PASSOS) {
-    if (parar()) break
-    onProgress?.({ gastos: res.ascGastos, budget: ascBudget, passos: res.passos.length, fase: 'ascensão' })
-    const s = await req('tree_auto_step', { ...base, asc: true, budget: ascBudget - res.ascGastos })
-    if (s.done || s.id === undefined) { res.motivoAsc = s.reason ?? 'parou'; res.metaFalta = !!s.metaFalta; break }
-    res.passos.push(passo('ascensao', s))
-    res.ascGastos += s.cost ?? 0
-    res.metaFalta = !!s.metaFalta
+  // 1) ascensão (gulosa com os pontos livres; 15g: do zero em cada ascensão pedida, fica a melhor medida)
+  const ascGuloso = async (pontos = ascBudget): Promise<{ passos: TreeAutoPasso[]; gastos: number; motivo?: string; metaFalta: boolean }> => {
+    const o = { passos: [] as TreeAutoPasso[], gastos: 0, motivo: pontos > 0 ? 'sem pontos' : undefined as string | undefined, metaFalta: false }
+    while (o.gastos < pontos && o.passos.length < MAX_PASSOS) {
+      if (parar()) break
+      onProgress?.({ gastos: o.gastos, budget: ascBudget, passos: res.passos.length + o.passos.length, fase: 'ascensão' })
+      // ascensão: a árvore é pequena e o notável costuma ficar atrás de nós sem valor; olha até 8 pontos
+      const s = await req('tree_auto_step', { ...base, maxDist: Math.max(base.maxDist ?? 3, 8), asc: true, budget: pontos - o.gastos })
+      if (s.done || s.id === undefined) { o.motivo = s.reason ?? 'parou'; o.metaFalta = !!s.metaFalta; break }
+      o.passos.push(passo('ascensao', s))
+      o.gastos += s.cost ?? 0
+      o.metaFalta = !!s.metaFalta
+    }
+    return o
+  }
+  const ids = [...new Set(p.ascEscolha?.ids ?? [])]
+  if (ids.length && ascBudget > 0) {
+    const nomes = new Map(arr((await req('asc_list', {})).ascendancies).map((a) => [a.id, a.name]))
+    const ref = await req('tree_measure', { tracks: p.tracks, pesos: p.pesos, metas: p.metas })
+    const tent: { id: number; o: Awaited<ReturnType<typeof ascGuloso>>; m: Medida; mantidos: number[]; perdidos: number[] }[] = []
+    // trocar de ascensão pode tirar nós da árvore normal (os que dependiam dela): cada tentativa parte da build de
+    // partida (o XML guarda a Configuração; o foco fica no motor)
+    const xml0 = (await req('export_xml', {})).xml
+    for (const id of ids) {
+      if (parar()) break
+      if (tent.length) await req('load_xml', { xml: xml0 })
+      onProgress?.({ gastos: tent.length, budget: ids.length, passos: 0, fase: `ascensão ${nomes.get(id) ?? id} do zero` })
+      const st = await req('asc_set', { ascendClassId: id })
+      const mantidos = arr(st.ascMantidos), perdidos = arr(st.ascPerdidos)
+      // nós da ascensão que a árvore normal precisa ficam e gastam ponto
+      const o = await ascGuloso(Math.max(0, ascBudget - mantidos.length))
+      tent.push({ id, o, mantidos, perdidos, m: await req('tree_measure', { tracks: p.tracks, pesos: p.pesos, metas: p.metas, ref }) })
+    }
+    if (tent.length) {
+      const melhor = (a: Medida, b: Medida) => a.falta < b.falta - 1e-9 || (Math.abs(a.falta - b.falta) <= 1e-9 && (a.nota ?? -Infinity) > (b.nota ?? -Infinity) + 1e-9)
+      const best = tent.reduce((a, b) => (melhor(b.m, a.m) ? b : a))
+      // o motor fica com a escolhida (refeita do zero com os mesmos nós)
+      if (best !== tent.at(-1)) {
+        // volta à build de partida e refaz a escolhida com os mesmos passos
+        await req('load_xml', { xml: xml0 })
+        await req('asc_set', { ascendClassId: best.id })
+        for (const x of best.o.passos) await req('tree_alloc', { id: x.id, ...(x.attr ? { attr: x.attr } : {}) })
+      }
+      res.passos.push(...best.o.passos)
+      res.ascGastos = best.o.gastos + best.mantidos.length
+      res.motivoAsc = best.o.motivo
+      res.metaFalta = best.o.metaFalta
+      res.ascEscolha = { escolhida: best.id, nome: nomes.get(best.id), tentativas: tent.map((t) => ({ id: t.id, nome: nomes.get(t.id) ?? String(t.id), nota: t.m.nota, falta: t.m.falta, nos: t.o.passos.length, motivo: t.o.motivo, mantidos: t.mantidos.length, perdidos: t.perdidos.length })) }
+    }
+  } else if (ascBudget > 0) {
+    const o = await ascGuloso()
+    res.passos.push(...o.passos)
+    res.ascGastos = o.gastos
+    res.motivoAsc = o.motivo
+    res.metaFalta = o.metaFalta
   }
   // 2) árvore
   while (!res.cancelled && res.gastos < p.budget && res.passos.length < MAX_PASSOS) {
@@ -109,6 +166,6 @@ export async function runTreeAuto(req: Req, p: TreeAutoParams, onProgress?: (r: 
 }
 
 function passo(tipo: 'ascensao' | 'arvore', s: TreeAutoStep): TreeAutoPasso {
-  return { tipo, id: s.id!, attr: s.attr ?? undefined, cost: s.cost ?? 0, path: arr(s.path), modo: s.modo ?? 'nota', nota: s.nota,
+  return { tipo, id: s.id!, ...(s.name ? { name: s.name } : {}), attr: s.attr ?? undefined, cost: s.cost ?? 0, path: arr(s.path), modo: s.modo ?? 'nota', nota: s.nota,
     longe: s.longe || undefined, semMetaPerto: s.semMetaPerto || undefined, after: s.after ?? {}, dps: arr(s.dps) }
 }
