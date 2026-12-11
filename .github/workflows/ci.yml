@@ -34,6 +34,8 @@ jobs:
         with:
           name: motor-windows
           path: build/engine
+          # Só serve para o job windows desta mesma execução.
+          retention-days: 1
 
   windows:
     # Testes com o motor real no Windows (o mesmo que vai no instalador) e o instalador.
@@ -59,3 +61,5 @@ jobs:
         with:
           name: instalador-windows
           path: dist/*.exe
+          # Tempo para baixar o instalador; depois some e não ocupa a cota de armazenamento.
+          retention-days: 7
