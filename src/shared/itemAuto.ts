@@ -5,6 +5,8 @@
 // Estimativa gulosa: um por vez não garante o melhor conjunto possível.
 // 15f (11/12): entre os suportes e os moldes, os únicos (e joias únicas nos encaixes pegos da árvore), um por vez, contra
 // o item que está na parte. A parte que recebe um único não é moldada depois (único fica).
+// 15h (11/12): depois dos suportes da X, as skills de apoio (auras, heralds, maldições, marcas, buffs) e os suportes
+// delas, um por vez. Travas: spirit, mana, X ligada, até 5 suportes por grupo, requisito de atributo (meta).
 import type { TreeMetas } from './montar'
 
 export interface AutoMetas extends TreeMetas { /** requisitos de atributo das gemas e itens contam como meta */ req?: boolean }
@@ -28,6 +30,13 @@ export interface UniqueStep {
   modo?: 'meta' | 'nota'; nota?: number; prevista?: number; candidates?: number; evals?: number; metaFalta?: boolean
   after?: Record<string, number>; dps?: (number | false)[] | Record<string, never>
 }
+export interface BuffPrepare { desligados: { group: number; name: string }[] | Record<string, never>; mantidos: number; /** spirit livre depois de desligar os grupos (antes dos passos) */ spiritLivre?: number }
+export interface BuffStep {
+  done: boolean; reason?: string; tipo?: 'skill' | 'suporte'; id?: string; name?: string; level?: number; grupo?: string; persistente?: boolean
+  modo?: 'meta' | 'nota'; nota?: number; candidates?: number; evals?: number; metaFalta?: boolean
+  after?: Record<string, number>; dps?: (number | false)[] | Record<string, never>
+}
+export interface BuffGrupo { id?: string; name?: string; level?: number; persistente: boolean; tags?: string; supports: { id: string; name: string; level?: number }[] | Record<string, never> }
 export interface UniquePosto { slot: string; name: string; raw: string; lines: string[] | Record<string, never> }
 export interface MoldMod { list: 'prefixes' | 'suffixes'; modId: string; range?: number; affix?: string; level?: number; lines: string[]; linesPt?: string[] }
 export interface Mold { slot: string; baseName: string; raw: string; mods: MoldMod[] }
@@ -40,14 +49,18 @@ export interface AutoParams {
   supports?: { slots: number; keep?: boolean; supportLevel?: number; /** 15e: suportes travados, ficam mesmo do zero */ keepIds?: string[] }
   /** itens: partes para moldar (vazio = não mexe), teto do nível dos mods, faixa (0,5 = meio; 1 = topo) */
   items?: { slots: string[]; level?: number; range?: number }
+  /** 15h: skills de apoio; maxSkills vazio = sem teto (para quando nada mais ajuda) */
+  buffs?: { on: boolean; keep?: boolean; maxSkills?: number; supportLevel?: number }
   /** 15f: únicos nas partes (e joias únicas nos encaixes pegos), nível exigido até `level`, faixa como nos moldes */
   uniques?: { slots: string[]; jewels?: boolean; level?: number; range?: number; /** manter os únicos que a build já tem */ keep?: boolean }
 }
 export interface AutoUniPasso { slot: string; name: string; baseName?: string; lines: string[]; linesPt?: string[]; antes?: string; level?: number; modo: 'meta' | 'nota'; nota?: number; prevista?: number; after: Record<string, number>; dps: (number | false)[] }
 export interface AutoSupPasso { id: string; name: string; level?: number; modo: 'meta' | 'nota'; nota?: number; after: Record<string, number>; dps: (number | false)[] }
+export interface AutoBuffPasso { tipo: 'skill' | 'suporte'; id: string; name: string; level?: number; grupo?: string; persistente?: boolean; modo: 'meta' | 'nota'; nota?: number; after: Record<string, number>; dps: (number | false)[] }
 export interface AutoItemPasso { slot: string; modId: string; list: 'prefixes' | 'suffixes'; affix?: string; level?: number; lines: string[]; linesPt?: string[]; modo: 'meta' | 'nota'; nota?: number; after: Record<string, number>; dps: (number | false)[] }
 export interface AutoResult {
   suportes?: { removed: { id: string; name: string }[]; passos: AutoSupPasso[]; motivo: string; slots: number }
+  apoio?: { desligados: { group: number; name: string }[]; mantidos: number; passos: AutoBuffPasso[]; motivo: string; grupos: BuffGrupo[]; spiritAntes?: number; spiritLivre?: number; calculos: number }
   unicos?: { slots: string[]; candidatos: number; passos: AutoUniPasso[]; motivo: string; postos: UniquePosto[]; calculos: number }
   itens?: { skipped: { slot: string; reason: string; item?: string }[]; slots: string[]; vazio: { after: Record<string, number>; dps: (number | false)[] }; passos: AutoItemPasso[]; motivo: string; molds: Mold[]; calculos: number }
   metaFalta: boolean
@@ -61,6 +74,9 @@ export interface Req {
   (cmd: 'item_molds', p: Record<string, never>): Promise<{ molds: Mold[] | Record<string, never> }>
   (cmd: 'unique_auto_prepare', p: { slots: string[]; jewels?: boolean; range?: number; keepUniques?: boolean }): Promise<UniquePrepare>
   (cmd: 'unique_auto_step', p: { tracks: AutoParams['tracks']; metas: AutoMetas; pesos: AutoParams['pesos']; level?: number; maxEval?: number }): Promise<UniqueStep>
+  (cmd: 'buff_auto_prepare', p: { tracks: AutoParams['tracks']; keep?: boolean }): Promise<BuffPrepare>
+  (cmd: 'buff_auto_step', p: { tracks: AutoParams['tracks']; metas: AutoMetas; pesos: AutoParams['pesos']; maxSkills?: number; supportLevel?: number }): Promise<BuffStep>
+  (cmd: 'buff_list', p: Record<string, never>): Promise<{ grupos: BuffGrupo[] | Record<string, never>; spiritLivre?: number }>
   (cmd: 'unique_list', p: Record<string, never>): Promise<{ uniques: UniquePosto[] | Record<string, never> }>
 }
 const arr = <T>(v: T[] | Record<string, never> | undefined): T[] => (Array.isArray(v) ? v : [])
@@ -83,6 +99,25 @@ export async function runAuto(req: Req, p: AutoParams, onProgress?: (r: { fase: 
       s.passos.push({ id: st.id, name: st.name ?? st.id, level: st.level, modo: st.modo ?? 'nota', nota: st.nota, after: st.after ?? {}, dps: arr(st.dps) })
       res.metaFalta = !!st.metaFalta
     }
+  }
+  if (p.buffs?.on && p.tracks.length && !res.cancelled) {
+    const prep = await req('buff_auto_prepare', { tracks: p.tracks, keep: p.buffs.keep })
+    const b: NonNullable<AutoResult['apoio']> = (res.apoio = { desligados: arr(prep.desligados), mantidos: prep.mantidos, passos: [], motivo: 'parou', grupos: [], spiritAntes: prep.spiritLivre, calculos: 0 })
+    // cada grupo tem no máximo 1 skill + 5 suportes; o teto de passos só evita laço sem fim
+    const teto = 6 * Math.max(1, (p.buffs.maxSkills ?? 8) + prep.mantidos)
+    while (b.passos.length < teto) {
+      if (parar()) { b.motivo = 'cancelado'; break }
+      onProgress?.({ fase: 'skills de apoio', passos: b.passos.length, total: teto })
+      const st = await req('buff_auto_step', { ...base, maxSkills: p.buffs.maxSkills, supportLevel: p.buffs.supportLevel ?? p.supports?.supportLevel })
+      b.calculos += st.evals ?? 0
+      if (st.done || !st.id || !st.tipo) { b.motivo = st.reason ?? 'parou'; res.metaFalta = !!st.metaFalta; break }
+      b.passos.push({ tipo: st.tipo, id: st.id, name: st.name ?? st.id, level: st.level, grupo: st.grupo, persistente: st.persistente, modo: st.modo ?? 'nota', nota: st.nota, after: st.after ?? {}, dps: arr(st.dps) })
+      res.metaFalta = !!st.metaFalta
+    }
+    if (b.passos.length >= teto) b.motivo = 'chegou ao limite de passos'
+    const l = await req('buff_list', {})
+    b.grupos = arr(l.grupos).map((g) => ({ ...g, supports: arr(g.supports) }))
+    b.spiritLivre = l.spiritLivre
   }
   const uSlots = p.uniques?.slots ?? []
   if ((uSlots.length || p.uniques?.jewels) && !res.cancelled) {

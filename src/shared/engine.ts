@@ -197,6 +197,10 @@ export interface EngineCommands {
   unique_auto_prepare: { params: { slots: string[]; jewels?: boolean; range?: number; keepUniques?: boolean }; result: import('./itemAuto').UniquePrepare }
   unique_auto_step: { params: { tracks?: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; pesos: { dano: number; defesa: number }; level?: number; maxEval?: number }; result: import('./itemAuto').UniqueStep }
   unique_list: { params: Record<string, never>; result: { uniques: import('./itemAuto').UniquePosto[] | Record<string, never> } }
+  buff_auto_prepare: { params: { tracks?: { group: number; active: number }[]; keep?: boolean }; result: import('./itemAuto').BuffPrepare }
+  buff_auto_step: { params: { tracks?: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; pesos: { dano: number; defesa: number }; maxSkills?: number; supportLevel?: number }; result: import('./itemAuto').BuffStep }
+  buff_list: { params: Record<string, never>; result: { grupos: import('./itemAuto').BuffGrupo[] | Record<string, never>; spiritLivre?: number } }
+  buff_set: { params: { off?: number[]; add?: { id: string; level?: number; supports?: { id: string; level?: number }[] }[] }; result: BuildSummary }
   item_mold_apply: { params: { molds: { slot: string; mods: { list: 'prefixes' | 'suffixes'; modId: string; range?: number }[] }[] }; result: BuildSummary }
   support_set: { params: { group: number; supports: { id: string; level?: number }[] }; result: BuildSummary }
   /** fase 15e: peças-chave (teste de remoção de cada peça e de pares candidatos) */

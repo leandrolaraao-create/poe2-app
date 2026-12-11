@@ -828,9 +828,12 @@ if (firstInstance) app.whenReady().then(() => {
     const up = (o.uniques && typeof o.uniques === 'object' ? o.uniques : {}) as Record<string, unknown>
     const uniSlots = (Array.isArray(up.slots) ? up.slots : []).filter((x): x is string => typeof x === 'string').slice(0, 20)
     const uniJewels = up.jewels === true
+    const bp = (o.buffs && typeof o.buffs === 'object' ? o.buffs : {}) as Record<string, unknown>
+    const buffsOn = bp.on === true
+    const maxSkills = typeof bp.maxSkills === 'number' && bp.maxSkills >= 0 ? Math.floor(bp.maxSkills) : undefined
     const supSlots = Math.max(0, Math.min(5, Math.floor(Number(sp.slots) || 0)))
     const itemSlots = (Array.isArray(ip.slots) ? ip.slots : []).filter((x): x is string => typeof x === 'string').slice(0, 20)
-    if (!supSlots && !itemSlots.length && !uniSlots.length && !uniJewels) return { ok: false, error: 'nada para fazer: marque os suportes, os únicos ou alguma parte do equipamento' }
+    if (!supSlots && !itemSlots.length && !uniSlots.length && !uniJewels && !buffsOn) return { ok: false, error: 'nada para fazer: marque os suportes, as skills de apoio, os únicos ou alguma parte do equipamento' }
     const lv = typeof ip.level === 'number' ? ip.level : up.level
     const level = typeof lv === 'number' && lv >= 1 && lv <= 100 ? Math.floor(lv) : undefined
     const range = (ip.range ?? up.range) === 1 ? 1 : 0.5
@@ -851,6 +854,7 @@ if (firstInstance) app.whenReady().then(() => {
         tracks, pesos: pesosDe(st.notaObjetivo, st.notaPesoDano), metas: metasOk,
         supports: supSlots ? { slots: supSlots, keep: sp.keep === true, keepIds: (Array.isArray(sp.keepIds) ? sp.keepIds : []).filter((x): x is string => typeof x === 'string') } : undefined,
         items: itemSlots.length ? { slots: itemSlots, level, range } : undefined,
+        buffs: buffsOn ? { on: true, keep: bp.keep === true, maxSkills } : undefined,
         uniques: uniSlots.length || uniJewels ? { slots: uniSlots, jewels: uniJewels, level, range, keep: up.keep === true } : undefined
       }, send, () => run.cancel)
       // linhas dos mods em português (trade oficial); sem par = inglês com "(en)"
@@ -1213,6 +1217,15 @@ if (firstInstance) app.whenReady().then(() => {
     let r: ImportResult | undefined
     const sups = (Array.isArray(o.supports) ? o.supports : []).filter((x) => x && typeof x.id === 'string').map((x) => ({ id: x.id as string, ...(typeof x.level === 'number' ? { level: x.level as number } : {}) }))
     if (typeof o.group === 'number') r = await builds!.montar('support_set', { group: o.group, supports: sups })
+    // 15h: skills de apoio (desliga os grupos `off` e põe os novos no fim; os números dos grupos não mudam)
+    const bo = (o.buffs && typeof o.buffs === 'object' ? o.buffs : {}) as Record<string, unknown>
+    const off = (Array.isArray(bo.off) ? bo.off : []).filter((x): x is number => typeof x === 'number')
+    const lvOf = (x: Record<string, unknown>) => (typeof x.level === 'number' ? { level: x.level } : {})
+    const add = (Array.isArray(bo.add) ? bo.add : []).filter((x) => x && typeof x.id === 'string').map((x) => ({
+      id: x.id as string, ...lvOf(x),
+      supports: (Array.isArray(x.supports) ? x.supports : []).filter((y: { id?: unknown }) => y && typeof y.id === 'string').map((y: Record<string, unknown>) => ({ id: y.id as string, ...lvOf(y) }))
+    }))
+    if (off.length || add.length) r = await builds!.montar('buff_set', { off, add })
     const molds = (Array.isArray(o.molds) ? o.molds : []).filter((x) => x && typeof x.slot === 'string' && Array.isArray(x.mods)).map((x) => ({
       slot: x.slot as string,
       mods: (x.mods as unknown[]).filter((y): y is { list: 'prefixes' | 'suffixes'; modId: string; range?: number } => !!y && typeof (y as { modId?: unknown }).modId === 'string' && ['prefixes', 'suffixes'].includes((y as { list?: string }).list ?? ''))
@@ -1223,7 +1236,7 @@ if (firstInstance) app.whenReady().then(() => {
     for (const u of unis) r = await builds!.montar('equip', { slot: u.slot, raw: u.raw })
     if (molds.length) r = await builds!.montar('item_mold_apply', { molds })
     if (!r) throw new Error('nada para aplicar')
-    log(`suportes e itens automáticos aplicados: ${sups.length} suporte(s), ${unis.length} único(s), ${molds.length} molde(s)`)
+    log(`suportes e itens automáticos aplicados: ${sups.length} suporte(s), ${add.length} skill(s) de apoio, ${unis.length} único(s), ${molds.length} molde(s)`)
     return montarFeito(r)
   }))
   ipcMain.handle('montar:atributo', (_e, id: unknown, attr: unknown) => tenta(async () => {
