@@ -29,7 +29,10 @@ export interface ModelNode {
 export interface TreeModel { base: Med; nodes: ModelNode[]; used: number }
 export interface Escolha { id: number; attr?: number }
 export interface SolveOut { status: string; cols: Record<string, number> }
-export type Solve = (lp: string) => Promise<SolveOut>
+/** tempo: limite em segundos para esta chamada (sem ele, o de quem montou a função) */
+export type Solve = (lp: string, tempo?: number) => Promise<SolveOut>
+/** começo da mensagem de quando a chamada ao solver passou do tempo e foi parada */
+export const PASSOU = 'o solver passou do tempo e foi parado'
 
 export interface SolverOpts {
   /** 'livres': só os pontos livres, a árvore de hoje fica; 'zero': refaz a árvore inteira com os mesmos pontos */
@@ -316,7 +319,10 @@ export async function resolver(model: TreeModel, o: SolverOpts, solve: Solve, te
   // exato por cortes, com limite de tempo
   const cortes: { i: number; borda: number[] }[] = []
   while ((Date.now() - t0) / 1000 < tempoExato) {
-    const r = await solve(lpDe(m, o, cortes))
+    // cada chamada só tem o tempo que sobra; passou do tempo (ou a thread foi parada): fica o melhor até aqui
+    const resta = Math.max(1, Math.ceil(tempoExato - (Date.now() - t0) / 1000))
+    let r: SolveOut
+    try { r = await solve(lpDe(m, o, cortes), resta) } catch { break }
     if (r.status !== 'Optimal') break
     const l = ler(r)
     const comps = soltos(m, l.ids, l.viaSalto)
@@ -351,6 +357,8 @@ export interface SolverRodada { n: number; metodo: 'exato' | 'camadas'; estimada
   /** zero: no máximo quantos nós saíam nesta rodada; global = todos podiam mudar */
   maxSaem?: number; global?: boolean; melhorou?: boolean }
 export interface SolverResult {
+  /** rodadas em que o solver passou do tempo e foi parado (a árvore final é a melhor das outras rodadas) */
+  passouTempo?: number
   modo: SolverOpts['modo']
   budget: number
   antes: Medida
@@ -434,7 +442,21 @@ export async function runTreeSolver(req: SolverReq, solve: Solve, p: SolverParam
     }
     if (cancelled?.()) { res.cancelled = true; break }
     onProgress?.({ fase: 'o solver monta a árvore', rodada: n, rodadas: total })
-    const r = await resolver(model, { modo: p.modo, budget, metas: p.metas, lock: p.lock, raiz: p.modo === 'livres' ? raiz : undefined, maxSaem: K }, solve, p.tempoExato ?? 15)
+    let r: Awaited<ReturnType<typeof resolver>>
+    try {
+      r = await resolver(model, { modo: p.modo, budget, metas: p.metas, lock: p.lock, raiz: p.modo === 'livres' ? raiz : undefined, maxSaem: K }, solve, p.tempoExato ?? 15)
+    } catch (e) {
+      // o solver não deu árvore nesta rodada (passou do tempo, sem solução...): a rodada fica com o erro e o laço
+      // segue como numa rodada que não melhorou; a melhor árvore até aqui continua valendo
+      const erro = limpo((e as Error).message)
+      res.rodadas.push({ n, metodo: 'camadas', estimada: 0, mudou: 0, erro, segundos: (Date.now() - t0) / 1000, ...(K !== undefined ? { maxSaem: K } : {}), ...(global ? { global: true } : {}) })
+      if (erro.startsWith(PASSOU)) res.passouTempo = (res.passouTempo ?? 0) + 1
+      if (cancelled?.()) { res.cancelled = true; break }
+      if (global) { K = K0; continue }
+      if (K === undefined || K <= 2) break
+      K = Math.max(2, Math.floor(K / 2))
+      continue
+    }
     if (n === 1) res.semValor = r.montado.semValor
     const atual = new Map(pegos.map((x) => [x.id, x]))
     const arvore: Escolha[] = [...fixosNo.map((x) => ({ id: x.id, ...(x.attribute ? { attr: x.attr } : {}) })), ...r.escolha.filter((e) => !raiz.includes(e.id))]
