@@ -21,10 +21,10 @@ import { HighsWorker } from './build/HighsWorker'
 import { runAuto, type AutoMetas } from '@shared/itemAuto'
 import type { SlotEvaluation } from '@shared/evaluate'
 import { nodeGainRows, withConditions } from '@shared/nodeGains'
-import { conditionView } from '@shared/conditions'
+import { conditionView, faltaConfig } from '@shared/conditions'
 import { EXPLAIN_LABEL, explainView } from '@shared/explain'
 import type { ExplainStat } from '@shared/engine'
-import type { ConditionBoxOn, ConditionGain } from '@shared/engine'
+import type { ConditionBoxOff, ConditionBoxOn, ConditionGain } from '@shared/engine'
 import { COND_ESTADOS, COND_TEXT } from './build/condData'
 import { supportView } from '@shared/supportRanking'
 import { electronAccelerator } from '@shared/hotkeys'
@@ -317,12 +317,29 @@ async function changeMainSkill(group: number, active: number): Promise<BuildSumm
 let condOn: ConditionBoxOn[] = []
 /** ganho de cada caixa medido com as caixas do app desligadas (o PoB supõe 100% do tempo) */
 let condGains: ConditionGain[] = []
+/** peça 4: caixas que a Configuração honesta desligou (para mostrar e desfazer) */
+let condOff: ConditionBoxOff[] = []
+/** motor separado (funções automáticas): a mesma Configuração do motor principal */
+async function condWorker(w: EngineProcess, st: AppSettings): Promise<void> {
+  if (st.conditionsHonest) await w.request('conditions_honest', { data: COND_TEXT, ligar: st.conditionsAuto })
+  else if (st.conditionsAuto) await w.request('conditions_apply', { data: COND_TEXT })
+}
 const listOf = <T>(x: T[] | Record<string, never>): T[] => (Array.isArray(x) ? x : [])
 
 /** Com a opção ligada, liga as caixas dos casos em que a build aplica o estado e o PoB calcula. Build recém-carregada: nada ligado antes. */
 async function applyConditions(fresh: boolean): Promise<BuildSummary | undefined> {
-  if (fresh) { condOn = []; condGains = [] }
-  if (!engine || !settings.get().conditionsAuto) return undefined
+  if (fresh) { condOn = []; condGains = []; condOff = [] }
+  if (!engine) return undefined
+  // peça 4: Configuração honesta (desliga as caixas sem fonte) antes de ligar as que a build sustenta
+  let honesta: BuildSummary | undefined
+  if (settings.get().conditionsHonest) {
+    const h = await engine.request('conditions_honest', { data: COND_TEXT })
+    const novas = listOf(h.desligadas).filter((c) => !condOff.some((o) => o.var === c.var))
+    condOff = [...condOff, ...novas]
+    if (novas.length) log(`Configuração honesta: ${novas.length} caixa(s) sem fonte desligada(s)`)
+    honesta = h.summary
+  }
+  if (!settings.get().conditionsAuto) return honesta
   if (!condOn.length) condGains = listOf((await engine.request('conditions_gain', { data: COND_TEXT })).ganhos)
   const r = await engine.request('conditions_apply', { data: COND_TEXT })
   condOn = [...condOn, ...listOf(r.ligadas)]
@@ -336,7 +353,7 @@ async function conditionsNow() {
   if (!condOn.length) condGains = listOf((report as { ganhos?: ConditionGain[] | Record<string, never> }).ganhos ?? [])
   const toPt = (l: string) => evaluator?.dict.toPt(l)
   // linhas com aplicadores da medição: com as caixas ligadas, a linha vira "ativo" mas os aplicadores continuam nela
-  return conditionView(report, condOn, settings.get().conditionsAuto, toPt, COND_ESTADOS, condGains)
+  return conditionView(report, condOn, settings.get().conditionsAuto, toPt, COND_ESTADOS, condGains, condOff, settings.get().conditionsHonest)
 }
 
 /** Penalidade e alvo escolhidos no app valem para toda build importada (fase 3: o alvo vale para o app inteiro). */
@@ -647,7 +664,7 @@ if (firstInstance) app.whenReady().then(() => {
       await worker.request('set_focus', { key: settings.get().notaFoco })
       const alvo = settings.get().enemyType
       if (alvo !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: alvo })
-      if (settings.get().conditionsAuto) await worker.request('conditions_apply', { data: COND_TEXT })
+      await condWorker(worker, settings.get())
       const list = await worker.request('skills', {})
       const current = list.groups.flatMap((g) => g.actives.filter((a) => a.name).map((a) => ({ name: a.name!, dps: a.CombinedDPS })))
       const t0 = Date.now()
@@ -682,7 +699,7 @@ if (firstInstance) app.whenReady().then(() => {
       if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
       await worker.request('set_focus', { key: st.notaFoco })
       if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
-      if (st.conditionsAuto) await worker.request('conditions_apply', { data: COND_TEXT })
+      await condWorker(worker, st)
       const t0 = Date.now()
       const r = await rankMods((c, p) => worker.request(c, p), { level, tracks: tracksOf(trk), pesos: pesosDe(st.notaObjetivo, st.notaPesoDano), onProgress: send, cancelled: () => run.cancel })
       const toPt = (l: string) => evaluator?.dict.toPt(l) ?? `${l} (en)`
@@ -723,7 +740,7 @@ if (firstInstance) app.whenReady().then(() => {
       if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
       await worker.request('set_focus', { key: st.notaFoco })
       if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
-      if (st.conditionsAuto) await worker.request('conditions_apply', { data: COND_TEXT })
+      await condWorker(worker, st)
       const t0 = Date.now()
       const tracks = tracksOf(trk)
       const before = await worker.request('tree_gains', { ids: [], tracks })
@@ -775,7 +792,7 @@ if (firstInstance) app.whenReady().then(() => {
         if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
         await worker.request('set_focus', { key: st.notaFoco })
         if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
-        if (st.conditionsAuto) await worker.request('conditions_apply', { data: COND_TEXT })
+        await condWorker(worker, st)
       }
       await carregar()
       const pesos = pesosDe(st.notaObjetivo, st.notaPesoDano)
@@ -847,7 +864,7 @@ if (firstInstance) app.whenReady().then(() => {
       if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
       await worker.request('set_focus', { key: st.notaFoco })
       if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
-      if (st.conditionsAuto) await worker.request('conditions_apply', { data: COND_TEXT })
+      await condWorker(worker, st)
       const t0 = Date.now()
       const before = await worker.request('tree_gains', { ids: [], tracks })
       const r = await runAuto((c, p) => worker.request(c as 'item_molds', p as Record<string, never>) as never, {
@@ -953,6 +970,17 @@ if (firstInstance) app.whenReady().then(() => {
     log(`peças trazidas da referência: ${feitas.filter((f) => f.ok).length} de ${feitas.length}`)
     return { build: build ? await montarFeito(build) : undefined, feitas }
   }))
+  // Peça 4: caixas que a referência liga (Configuração do autor) contra o que a build do app aplica: o que falta
+  ipcMain.handle('ref:faltaConfig', async (_e, sel: unknown) => {
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    const r = await comRef(async (w) => { await w.request('ref_profile', selRef(sel)); return w.request('conditions_supported', { data: COND_TEXT }) })
+    if (!r.ok) return r
+    try {
+      const minha = await engine.request('conditions_supported', { data: COND_TEXT, todas: true })
+      const toPt = (l: string) => evaluator?.dict.toPt(l)
+      return { ok: true, value: faltaConfig(listOf(r.value.caixas), listOf(minha.caixas), toPt, COND_ESTADOS) }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
   // a build do app no mesmo formato (no motor principal, sem mudar nada)
   ipcMain.handle('ref:minha', async () => {
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
@@ -972,7 +1000,7 @@ if (firstInstance) app.whenReady().then(() => {
       if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
       await worker.request('set_focus', { key: st.notaFoco })
       if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
-      if (st.conditionsAuto) await worker.request('conditions_apply', { data: COND_TEXT })
+      await condWorker(worker, st)
       const t0 = Date.now()
       const r = await worker.request('ascend_gains', { tracks: tracksOf(trk) })
       // efeitos dos nós em português (trade oficial); sem par = texto em inglês com "(en)"
@@ -1076,6 +1104,24 @@ if (firstInstance) app.whenReady().then(() => {
       return { ok: true, value: await conditionsNow() }
     } catch (err) { return { ok: false, error: (err as Error).message } }
   })
+  ipcMain.handle('build:setConditionsHonest', async (_e, on: unknown) => {
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    settings.set({ ...settings.get(), conditionsHonest: on === true })
+    try {
+      let summary: BuildSummary
+      if (on === true) summary = (await applyConditions(false)) ?? (await engine.request('summary', {}))
+      else {
+        // volta cada caixa desligada ao que veio na build (ligada)
+        summary = await engine.request('summary', {})
+        for (const c of condOff) summary = await engine.request('set_config', { name: c.var, value: true })
+        condOff = []
+        log('Configuração honesta desfeita: caixas da build voltaram')
+      }
+      await recalcRanked()
+      mainWindow?.webContents.send('build:summary', summary)
+      return { ok: true, value: { view: await conditionsNow(), summary } }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
   ipcMain.handle('build:setConditionsAuto', async (_e, on: unknown) => {
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     settings.set({ ...settings.get(), conditionsAuto: on === true })
@@ -1100,6 +1146,9 @@ if (firstInstance) app.whenReady().then(() => {
     buildLoaded = true
     // build nova: a Configuração do PoB volta ao padrão, então o alvo e a penalidade escolhidos no app são aplicados de novo
     if (nova) r = await applyAppConfig(r)
+    // peça 4: a build mudou, então quem aplica cada estado pode ter mudado; a Configuração é derivada de novo
+    const cs = await applyConditions(!!nova)
+    if (cs) r = { ...r, summary: cs }
     await refreshOverlaySkills()
     await recalcRanked()
     return r

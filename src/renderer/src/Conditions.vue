@@ -40,6 +40,14 @@ async function run(): Promise<void> {
   else error.value = r.error
 }
 
+async function setHonesta(on: boolean): Promise<void> {
+  busy.value = true
+  error.value = ''
+  const r = await window.app.setConditionsHonest(on)
+  busy.value = false
+  if (r.ok) done(r.value.view)
+  else error.value = r.error
+}
 async function setAuto(on: boolean): Promise<void> {
   busy.value = true
   error.value = ''
@@ -66,6 +74,22 @@ defineExpose({ run })
       <p v-if="!total" class="muted">Nenhuma linha da sua build depende de um estado que o catálogo conhece.</p>
       <div class="resumo">
         <span v-for="g in GROUPS" :key="g.status" class="chip" :class="g.cls">{{ view.counts[g.status] }} · {{ g.title.toLowerCase() }}</span>
+      </div>
+
+      <div class="card">
+        <h3>Configuração honesta</h3>
+        <p class="muted">
+          Com a opção ligada, o app desliga as caixas da aba Configuration que estão ligadas na sua build sem nada nela que aplique o
+          estado (só estados que o app conferiu no PoB; caixa fora do catálogo fica como veio). Vale para o app inteiro e para as
+          funções automáticas, e é refeita quando a build muda. A build de referência fica com a Configuração do autor: ela é o alvo.
+        </p>
+        <label><input type="checkbox" :checked="view.honesta" :disabled="busy" @change="setHonesta(($event.target as HTMLInputElement).checked)" />
+          Configuração honesta</label>
+        <div v-if="view.desligadas.length" class="ligadas">
+          <div v-for="c in view.desligadas" :key="c.var" class="line">✗ <strong>{{ c.rotulo }}</strong> <span class="muted">({{ c.estados.join(', ') }}): desligada, nada na build aplica</span></div>
+          <p class="muted">Para desfazer, desmarque a opção: as caixas voltam a ficar ligadas como vieram na sua build.</p>
+        </div>
+        <p v-else-if="view.honesta" class="muted">Nenhuma caixa sem fonte na sua build.</p>
       </div>
 
       <div v-if="view.semFonte.length" class="card alerta">

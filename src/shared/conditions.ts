@@ -1,4 +1,4 @@
-import type { ConditionApplier, ConditionBoxOn, ConditionGain, ConditionsReport, ConditionSource, ConditionStatus } from './engine'
+import type { ConditionApplier, ConditionBoxOff, ConditionBoxOn, ConditionSupported, ConditionGain, ConditionsReport, ConditionSource, ConditionStatus } from './engine'
 import { gemPt } from './gemNames'
 import { nodePt } from './nodeNames'
 import { SLOT_PT } from './sealFormat'
@@ -52,6 +52,9 @@ export interface ConditionView {
   /** ganho de cada caixa que a build pode ligar, com o tempo ativo */
   ganhos: ConditionGainView[]
   auto: boolean
+  /** peça 4: caixas que a Configuração honesta desligou (estavam ligadas na build, sem nada que aplique o estado) */
+  desligadas: ConditionBoxView[]
+  honesta: boolean
   counts: Record<ConditionStatus, number>
 }
 
@@ -125,7 +128,9 @@ export function conditionView(
   auto: boolean,
   toPt: ToPt,
   estadosPt: Record<string, { en: string; pt?: string }>,
-  gains: ConditionGain[] = []
+  gains: ConditionGain[] = [],
+  desligadas: ConditionBoxOff[] = [],
+  honesta = false
 ): ConditionView {
   const estadoPt = (e: string, pt?: string) => pt ?? estadosPt[e]?.pt ?? `${estadosPt[e]?.en ?? e} (en)`
   const counts: Record<ConditionStatus, number> = { ativo: 0, 'pode-ligar': 0, 'fonte-sem-caixa': 0, inativo: 0, 'sem-dado': 0 }
@@ -165,6 +170,31 @@ export function conditionView(
       }
     }),
     auto,
+    desligadas: desligadas.map((c) => ({ var: c.var, rotulo: c.rotulo, estados: arr(c.estados).map((e) => estadoPt(e)) })),
+    honesta,
     counts
   }
+}
+
+/** Peça 4: caixa que a referência liga (Configuração do autor) e o que a sua build tem para sustentá-la */
+export interface FaltaConfigRow {
+  var: string
+  rotulo: string
+  estados: string[]
+  /** falta: a referência aplica e a sua não; tem: as duas aplicam; ref-sem-fonte: nem a referência aplica (o número dela conta a caixa sem nada que aplique) */
+  status: 'falta' | 'tem' | 'ref-sem-fonte'
+  refPor: string[]
+  minhaPor: string[]
+}
+export function faltaConfig(ref: ConditionSupported[], minha: ConditionSupported[], toPt: ToPt, estadosPt: Record<string, { en: string; pt?: string }>): FaltaConfigRow[] {
+  const estadoPt = (e: string) => estadosPt[e]?.pt ?? `${estadosPt[e]?.en ?? e} (en)`
+  const ordem = { falta: 0, 'ref-sem-fonte': 1, tem: 2 } as const
+  return ref.filter((c) => c.ligada !== false).map((c): FaltaConfigRow => {
+    const m = minha.find((x) => x.var === c.var)
+    const estados = arr(c.estados)
+    const ep = estados.map(estadoPt).join(', ')
+    const refPor = uniq(arr(c.aplicadores).map((a) => applierLabel(a, toPt, ep)))
+    const minhaPor = uniq(arr(m?.aplicadores).map((a) => applierLabel(a, toPt, ep)))
+    return { var: c.var, rotulo: c.rotulo, estados: estados.map(estadoPt), status: !refPor.length ? 'ref-sem-fonte' : minhaPor.length ? 'tem' : 'falta', refPor, minhaPor }
+  }).sort((a, b) => ordem[a.status] - ordem[b.status])
 }

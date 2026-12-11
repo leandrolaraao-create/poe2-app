@@ -29,6 +29,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   resistPenalty: null,
   enemyType: null,
   conditionsAuto: false,
+  conditionsHonest: true,
   panelRect: { x: 76, y: 12, w: 22, h: 76 }
 }
 
@@ -105,6 +106,7 @@ export function sanitize(s: AppSettings): AppSettings {
     resistPenalty: RESIST_PENALTIES.some((p) => p.value === s.resistPenalty) ? s.resistPenalty : null,
     enemyType: ENEMY_TYPES.includes(s.enemyType as never) ? s.enemyType : null,
     conditionsAuto: s.conditionsAuto === true,
+    conditionsHonest: s.conditionsHonest !== false,
     notaObjetivo: OBJETIVOS.some((o) => o.id === s.notaObjetivo) ? s.notaObjetivo : 'equilibrio',
     notaPesoDano: Number.isFinite(Number(s.notaPesoDano)) ? Math.min(100, Math.max(0, Math.round(Number(s.notaPesoDano)))) : 50,
     notaFoco: focoOk(s.notaFoco) ? s.notaFoco : 'CombinedDPS',

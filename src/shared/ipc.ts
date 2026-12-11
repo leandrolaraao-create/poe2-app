@@ -77,6 +77,8 @@ export interface AppSettings {
   enemyType: EnemyType | null
   /** liga sozinho as caixas da Configuração do PoB quando a build aplica o estado e o PoB calcula (grafo de condições) */
   conditionsAuto: boolean
+  /** peça 4: desliga as caixas da Configuração ligadas sem nada na build que aplique o estado (a referência fica com a do autor) */
+  conditionsHonest: boolean
   /** posição e tamanho da janela de análise, em % da janela do jogo */
   panelRect: PanelRect
 }
@@ -264,6 +266,7 @@ export interface AppApi {
   refCarregar(code: string): Promise<Result<{ sets: import('./montar').RefSets; profile: import('./montar').RefProfile }>>
   refEtapa(sel: { spec?: number; itemSet?: number | string; skillSet?: number | string; configSet?: number | string }): Promise<Result<import('./montar').RefProfile>>
   refMinha(): Promise<Result<import('./montar').RefProfile>>
+  refFaltaConfig(sel: { spec?: number; itemSet?: number | string; skillSet?: number | string; configSet?: number | string }): Promise<Result<import('./conditions').FaltaConfigRow[]>>
   montarAplicarPassos(passos: { id: number; attr?: number; remove?: number }[], asc?: number): Promise<Result<ImportResult>>
   /** 15g: ascensões da classe da build do app */
   montarAscensoes(): Promise<Result<{ current?: number; ascendancies: { id: number; name: string }[] }>>
@@ -292,6 +295,7 @@ export interface AppApi {
   conditions(): Promise<Result<import('./conditions').ConditionView>>
   /** liga/desliga as caixas que o app liga sozinho; devolve a lista nova e o resumo da build */
   setConditionsAuto(on: boolean): Promise<Result<{ view: import('./conditions').ConditionView; summary: BuildSummary }>>
+  setConditionsHonest(on: boolean): Promise<Result<{ view: import('./conditions').ConditionView; summary: BuildSummary }>>
   getSettings(): Promise<AppSettings>
   setSettings(s: AppSettings): Promise<AppSettings>
   onEvaluation(cb: (r: EvaluationRecord) => void): void

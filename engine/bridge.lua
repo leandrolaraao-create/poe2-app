@@ -1224,6 +1224,63 @@ function commands.conditions_apply(p)
 	return { ligadas = ligadas, summary = commands.summary() }
 end
 
+-- Peça 4 (15i): Configuração honesta. Desliga as caixas ligadas sem nada na build que aplique o estado (só estados do
+-- grafo confirmado; caixa fora do grafo fica como está) e, com p.ligar, liga as que a build sustenta e o PoB calcula. Repete até
+-- parar de mudar (ligar uma pode criar fonte de outra). Para desfazer: set_config com o valor de antes em cada var.
+function commands.conditions_honest(p)
+	local input = build.configTab.input
+	local desligadas, ligadas = {}, {}
+	for _ = 1, 4 do
+		local r = conditionsReport(p)
+		local mudou = false
+		for _, cx in ipairs(r.caixasSemFonte) do
+			if input[cx.var] == true then
+				if originalConfig[cx.var] == nil then originalConfig[cx.var] = { value = input[cx.var] } end
+				input[cx.var] = nil
+				desligadas[#desligadas + 1] = { var = cx.var, rotulo = cx.rotulo, estados = cx.estados }
+				mudou = true
+			end
+		end
+		if mudou then build.configTab:BuildModList(); build.buildFlag = true; runCallback("OnFrame") end
+		local nl = 0
+		if p.ligar then
+			local a = commands.conditions_apply(p)
+			for _, l in ipairs(a.ligadas) do ligadas[#ligadas + 1] = l end
+			nl = #a.ligadas
+		end
+		if not mudou and nl == 0 then break end
+	end
+	return { desligadas = desligadas, ligadas = ligadas, summary = commands.summary() }
+end
+
+-- O que falta para chegar na referência: caixas que a build de referência liga (com a Configuração do autor) e que esta
+-- build não sustenta. Sem p.todas: as caixas ligadas (na referência); com p.todas: toda caixa visível (na build da pessoa).
+function commands.conditions_supported(p)
+	requireBuild()
+	local d = loadCondData(p)
+	local env = runCalc()
+	local src, skillNames = buildSources(env)
+	local aplicadores = aplicadoresDe(d, src)
+	local input = build.configTab.input
+	local out = {}
+	local vars = {}
+	for var in pairs(d.caixas) do vars[#vars + 1] = var end
+	table.sort(vars)
+	for _, var in ipairs(vars) do
+		local cx = d.caixas[var]
+		if (p.todas or input[var] == true) and caixaVisivel(cx, skillNames) then
+			local estados, quem = {}, {}
+			for estado in pairs(cx.estados) do
+				estados[#estados + 1] = estado
+				for _, a in ipairs(aplicadores[estado] or {}) do quem[#quem + 1] = a end
+			end
+			table.sort(estados)
+			out[#out + 1] = { var = var, rotulo = cx.rotulo, estados = estados, aplicadores = quem, ligada = input[var] == true }
+		end
+	end
+	return { caixas = out }
+end
+
 -- =============================================================================================
 -- Dano por segundo de cada skill pedida (grupo, ativa), cada uma calculada como principal; false = sem dado.
 local function dpsPorSkill(tracks, override)
