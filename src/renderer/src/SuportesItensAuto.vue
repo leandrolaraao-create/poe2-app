@@ -31,13 +31,23 @@ const manter = ref(false)
 const travadosX = computed(() => suportesHoje.value.filter((g) => g.id && props.travas?.suportes.some((t) => t.id === g.id)))
 
 const SLOTS = ['Weapon 1', 'Weapon 2', 'Helmet', 'Body Armour', 'Gloves', 'Boots', 'Amulet', 'Ring 1', 'Ring 2', 'Belt']
-const slotPt = (s: string) => SLOT_PT[s] ?? s
+const slotPt = (s: string) => SLOT_PT[s] ?? (s.startsWith('Jewel ') ? `Encaixe de joia ${s.slice(6)}` : s)
 const partes = computed(() => SLOTS.map((s) => {
   const e = props.items.find((i) => i.slot === s)
   const it = e?.item
   const motivo = !it ? 'vazio' : props.travas?.slots.some((t) => t.slot === s) ? '🔒 travada' : it.rarity === 'UNIQUE' || it.rarity === 'RELIC' ? 'único: fica como está' : undefined
   return { slot: s, nome: it?.name ?? '', motivo }
 }).filter((p) => p.motivo !== 'vazio'))
+// 15f: únicos e joias únicas (partes vazias também: a build pode começar sem item)
+const fazUni = ref(true)
+const joias = ref(true)
+const partesUni = computed(() => SLOTS.map((s) => {
+  const it = props.items.find((i) => i.slot === s)?.item
+  return { slot: s, nome: it?.name ?? 'vazio', motivo: props.travas?.slots.some((t) => t.slot === s) ? '🔒 travada' : undefined }
+}))
+const marcadasUni = ref<string[]>([])
+watch(partesUni, (l) => (marcadasUni.value = l.filter((p) => !p.motivo).map((p) => p.slot)), { immediate: true })
+const fazUnicos = computed(() => fazUni.value && (marcadasUni.value.length > 0 || joias.value))
 const marcadas = ref<string[]>([])
 watch(partes, (l) => (marcadas.value = l.filter((p) => !p.motivo).map((p) => p.slot)), { immediate: true })
 const nivel = ref(props.level ?? 1)
@@ -76,7 +86,8 @@ async function calcular(): Promise<void> {
       tracks: props.skills.map((s) => ({ group: s.group, active: s.active })),
       metas: { res: [...res.value] as TreeMetas['res'], life: life.value || undefined, mana: mana.value || undefined, es: es.value || undefined, dps: dps.value || undefined },
       supports: fazSup.value && !grupoX.value?.source ? { slots: nSup.value, keep: manter.value, keepIds: travadosX.value.map((g) => g.id!) } : undefined,
-      items: marcadas.value.length ? { slots: [...marcadas.value], level: nivel.value, range: faixa.value } : undefined
+      items: marcadas.value.length ? { slots: [...marcadas.value], level: nivel.value, range: faixa.value } : undefined,
+      uniques: fazUnicos.value ? { slots: [...marcadasUni.value], jewels: joias.value, level: nivel.value, range: faixa.value } : undefined
     })
     if (r.ok) result.value = r.value
     else erro.value = r.error
@@ -93,6 +104,7 @@ async function aplicar(): Promise<void> {
     const keep = sup ? (manter.value ? suportesHoje.value : travadosX.value).filter((g) => g.id).map((g) => ({ id: g.id!, level: g.level })) : []
     const r = await window.app.aplicarAutoItens({
       ...(sup ? { group: X.value!.group, supports: [...keep, ...sup.passos.map((p) => ({ id: p.id, level: p.level }))] } : {}),
+      ...(r0.unicos?.postos.length ? { uniques: r0.unicos.postos.map((u) => ({ slot: u.slot, raw: u.raw })) } : {}),
       ...(r0.itens?.molds.length ? { molds: r0.itens.molds.map((m) => ({ slot: m.slot, mods: m.mods.map((x) => ({ list: x.list, modId: x.modId, range: x.range })) })) } : {})
     })
     if (r.ok) { emit('build', r.value); result.value = undefined }
@@ -106,6 +118,8 @@ const fim = computed(() => {
   const ultItem = r.itens?.passos.at(-1)
   if (ultItem) return { after: ultItem.after, dps: ultItem.dps }
   if (r.itens) return r.itens.vazio
+  const ultUni = r.unicos?.passos.at(-1)
+  if (ultUni) return { after: ultUni.after, dps: ultUni.dps }
   const ultSup = r.suportes?.passos.at(-1)
   return ultSup ? { after: ultSup.after, dps: ultSup.dps } : undefined
 })
@@ -139,7 +153,7 @@ const lista = (l: 'prefixes' | 'suffixes') => (l === 'prefixes' ? 'prefixo' : 's
   <div class="card">
     <h3>Suportes e itens automáticos</h3>
     <p class="muted mini">
-      O app escolhe os suportes da habilidade <b>{{ skillNome(X) || 'X' }}</b> e os mods de cada item, um por vez: enquanto
+      O app escolhe os suportes da habilidade <b>{{ skillNome(X) || 'X' }}</b>, os únicos e os mods de cada item, nessa ordem, um por vez: enquanto
       alguma meta falta, o que mais ajuda nela; com as metas batidas, o de maior nota (dano da {{ skillNome(X) || 'X' }} e
       golpes aguentados, com os pesos da aba Critérios). Os requisitos de atributo das gemas e dos itens sempre contam como meta,
       e nada que piore uma meta entra. Tudo calculado pelo PoB num motor separado. É uma estimativa: um por vez não garante o
@@ -158,12 +172,28 @@ const lista = (l: 'prefixes' | 'suffixes') => (l === 'prefixes' ? 'prefixo' : 's
           Candidatos: as gemas de suporte comuns liberadas no seu nível e atributos que o PoB deixa apoiar a habilidade (linhagem fica de fora); uma de cada família.</span>
       </div>
 
+      <h4>Únicos e joias únicas</h4>
+      <div class="opts">
+        <label><input v-model="fazUni" type="checkbox" :disabled="busy" /> Testar os únicos do jogo</label>
+        <label><input v-model="joias" type="checkbox" :disabled="busy || !fazUni" /> Joias únicas nos encaixes pegos da árvore</label>
+      </div>
+      <div class="opts">
+        <label v-for="p in partesUni" :key="p.slot" :title="p.nome"><input v-model="marcadasUni" type="checkbox" :value="p.slot" :disabled="busy || !fazUni || !!p.motivo" /> {{ slotPt(p.slot) }}<span v-if="p.motivo" class="muted mini"> ({{ p.motivo }})</span></label>
+      </div>
+      <p class="muted mini">
+        O PoB testa cada único dos dados dele (a versão mais nova) que cabe na parte, com nível exigido até o nível abaixo,
+        sem passar do "limitado a" do item, faixa dos valores como nos moldes e qualidade 0. Um por vez, contra o item que
+        está na parte: primeiro o que ajuda nas metas, depois o de maior nota; cada um é conferido equipando de verdade.
+        O que sai de uma parte não volta. A parte que recebe um único não vira molde. Frascos e patuás ficam de fora (o
+        efeito deles depende da Configuração). Sem preço: um único raro de achar aparece igual a um comum.
+      </p>
+
       <h4>Mods dos itens</h4>
       <div class="opts">
         <label v-for="p in partes" :key="p.slot" :title="p.nome"><input v-model="marcadas" type="checkbox" :value="p.slot" :disabled="busy || !!p.motivo" /> {{ slotPt(p.slot) }}<span v-if="p.motivo" class="muted mini"> ({{ p.motivo }})</span></label>
       </div>
       <div class="opts">
-        <label>Mods até o nível <input v-model.number="nivel" type="number" min="1" max="100" class="num" :disabled="busy" /></label>
+        <label>Itens e mods até o nível <input v-model.number="nivel" type="number" min="1" max="100" class="num" :disabled="busy" /></label>
         <label>Valor do mod <select v-model.number="faixa" :disabled="busy"><option :value="0.5">meio da faixa</option><option :value="1">topo da faixa</option></select></label>
       </div>
       <p class="muted mini">
@@ -185,7 +215,7 @@ const lista = (l: 'prefixes' | 'suffixes') => (l === 'prefixes' ? 'prefixo' : 's
         <label>Dano por segundo mínimo de {{ skillNome(X) }} <input v-model.number="dps" type="number" min="0" class="num2" :disabled="busy" /></label>
       </div>
       <div class="opts">
-        <button :disabled="busy || (!fazSup && !marcadas.length)" @click="calcular">{{ busy && !result ? 'Calculando…' : 'Calcular' }}</button>
+        <button :disabled="busy || (!fazSup && !marcadas.length && !fazUnicos)" @click="calcular">{{ busy && !result ? 'Calculando…' : 'Calcular' }}</button>
         <button v-if="busy && !result" @click="cancelar">Cancelar</button>
         <span v-if="busy && prog" class="muted mini">{{ prog.fase }}: {{ prog.passos }} de {{ prog.total }}</span>
       </div>
@@ -193,8 +223,8 @@ const lista = (l: 'prefixes' | 'suffixes') => (l === 'prefixes' ? 'prefixo' : 's
 
       <template v-if="result">
         <p>
-          <b><template v-if="result.suportes">{{ result.suportes.passos.length }} suporte(s)</template><template v-if="result.suportes && result.itens"> e </template><template v-if="result.itens">{{ result.itens.passos.length }} mod(s) em {{ result.itens.molds.length }} molde(s)</template>.</b>
-          <span class="muted"><template v-if="result.suportes"> Suportes: {{ result.suportes.motivo }}.</template><template v-if="result.itens"> Itens: {{ result.itens.motivo }}.</template></span>
+          <b><template v-if="result.suportes">{{ result.suportes.passos.length }} suporte(s)</template><template v-if="result.unicos">{{ result.suportes ? ', ' : '' }}{{ result.unicos.passos.length }} troca(s) por único</template><template v-if="(result.suportes || result.unicos) && result.itens"> e </template><template v-if="result.itens">{{ result.itens.passos.length }} mod(s) em {{ result.itens.molds.length }} molde(s)</template>.</b>
+          <span class="muted"><template v-if="result.suportes"> Suportes: {{ result.suportes.motivo }}.</template><template v-if="result.unicos"> Únicos: {{ result.unicos.motivo }}.</template><template v-if="result.itens"> Itens: {{ result.itens.motivo }}.</template></span>
           <span v-if="result.metaFalta" class="perda"> Alguma meta não foi batida.</span>
         </p>
         <table v-if="linhas.length" class="res">
@@ -207,6 +237,17 @@ const lista = (l: 'prefixes' | 'suffixes') => (l === 'prefixes' ? 'prefixo' : 's
           <ol class="passos">
             <li v-for="p in result.suportes.passos" :key="p.id"><b>{{ gemPt(p.name) ?? `${p.name} (en)` }}</b><span v-if="p.level" class="muted"> · Nv {{ p.level }}</span> · {{ p.modo === 'meta' ? 'pela meta' : 'pela nota' }} · nota {{ p.nota !== undefined ? pctTxt(p.nota) : 'sem dado' }}</li>
           </ol>
+        </template>
+        <template v-if="result.unicos">
+          <h4>Únicos ({{ result.unicos.candidatos }} nos dados do PoB; {{ result.unicos.calculos }} cálculos)</h4>
+          <p v-if="!result.unicos.passos.length" class="muted mini">Nenhum único ganhou do item de hoje.</p>
+          <ol class="passos">
+            <li v-for="(p, i) in result.unicos.passos" :key="i">
+              <b>{{ slotPt(p.slot) }}</b>: {{ p.antes ?? 'vazio' }} → <b>{{ p.baseName ? p.name.replace(`, ${p.baseName}`, '') : p.name }}</b> <span class="muted">({{ p.baseName }}<template v-if="p.level"> · Nv {{ p.level }}</template>) · {{ p.modo === 'meta' ? 'pela meta' : 'pela nota' }} · nota {{ p.nota !== undefined ? pctTxt(p.nota) : 'sem dado' }}</span>
+              <div class="mini muted">{{ (p.linesPt ?? p.lines).join(' / ') }}</div>
+            </li>
+          </ol>
+          <p v-if="result.unicos.passos.length" class="muted mini">Fica no fim: {{ result.unicos.postos.map((u) => `${slotPt(u.slot)}: ${u.name}`).join('; ') || 'nada (trocas desfeitas)' }}.</p>
         </template>
         <template v-if="result.itens">
           <h4>Moldes de item</h4>
@@ -222,7 +263,7 @@ const lista = (l: 'prefixes' | 'suffixes') => (l === 'prefixes' ? 'prefixo' : 's
         </template>
         <div class="opts">
           <button :disabled="busy" @click="aplicar">Aplicar na build</button>
-          <span class="muted mini">Troca os suportes e põe os moldes no lugar dos itens na build do app (vale no app inteiro; "Voltar à build importada" desfaz).</span>
+          <span class="muted mini">Troca os suportes, põe os únicos e os moldes no lugar dos itens na build do app (vale no app inteiro; "Voltar à build importada" desfaz).</span>
         </div>
       </template>
     </template>

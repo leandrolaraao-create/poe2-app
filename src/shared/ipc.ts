@@ -253,10 +253,10 @@ export interface AppApi {
   onArvoreSolverProgress(cb: (p: { fase: string; rodada: number; rodadas: number }) => void): void
   aplicarArvoreSolver(nodes: { id: number; attr?: number }[]): Promise<Result<ImportResult>>
   /** fase 15d: suportes e mods de item automáticos (motor separado) e aplicar o resultado na build */
-  autoItens(params: { tracks: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; supports?: { slots: number; keep?: boolean; keepIds?: string[] }; items?: { slots: string[]; level?: number; range?: number } }): Promise<Result<import('./itemAuto').AutoResult & { before: Record<string, number>; beforeDps: (number | false)[]; metas: import('./itemAuto').AutoMetas }>>
+  autoItens(params: { tracks: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; supports?: { slots: number; keep?: boolean; keepIds?: string[] }; items?: { slots: string[]; level?: number; range?: number }; uniques?: { slots: string[]; jewels?: boolean; level?: number; range?: number } }): Promise<Result<import('./itemAuto').AutoResult & { before: Record<string, number>; beforeDps: (number | false)[]; metas: import('./itemAuto').AutoMetas }>>
   cancelAutoItens(): Promise<void>
   onAutoItensProgress(cb: (p: { fase: string; passos: number; total: number }) => void): void
-  aplicarAutoItens(p: { group?: number; supports?: { id: string; level?: number }[]; molds?: { slot: string; mods: { list: 'prefixes' | 'suffixes'; modId: string; range?: number }[] }[] }): Promise<Result<ImportResult>>
+  aplicarAutoItens(p: { group?: number; supports?: { id: string; level?: number }[]; molds?: { slot: string; mods: { list: 'prefixes' | 'suffixes'; modId: string; range?: number }[] }[]; uniques?: { slot: string; raw: string }[] }): Promise<Result<ImportResult>>
   /** fase 15e: peças-chave da referência (na etapa escolhida, com a habilidade X pelo nome) e trazer peças para a build */
   refPecas(sel: { spec?: number; itemSet?: number | string; skillSet?: number | string; configSet?: number | string }, skillName?: string): Promise<Result<import('./pecas').PecasResult & { skill?: string }>>
   trazerPecas(pecas: import('./pecas').Peca[], xGroup?: number): Promise<Result<{ build?: ImportResult; feitas: { id: string; ok: boolean; erro?: string }[] }>>

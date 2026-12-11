@@ -3,6 +3,8 @@
 // item onde mais ajudam. O molde é um item raro na MESMA base do item equipado (implícitas, qualidade e runas dele),
 // com os mods do jogo que nascem na base, o tier mais alto que cabe no nível escolhido. Sem preço (fase 6 em stand by).
 // Estimativa gulosa: um por vez não garante o melhor conjunto possível.
+// 15f (11/12): entre os suportes e os moldes, os únicos (e joias únicas nos encaixes pegos da árvore), um por vez, contra
+// o item que está na parte. A parte que recebe um único não é moldada depois (único fica).
 import type { TreeMetas } from './montar'
 
 export interface AutoMetas extends TreeMetas { /** requisitos de atributo das gemas e itens contam como meta */ req?: boolean }
@@ -20,6 +22,13 @@ export interface ItemStep {
   modo?: 'meta' | 'nota'; nota?: number; candidates?: number; evals?: number; metaFalta?: boolean
   after?: Record<string, number>; dps?: (number | false)[] | Record<string, never>
 }
+export interface UniquePrepare { slots: string[] | Record<string, never>; uniques: number }
+export interface UniqueStep {
+  done: boolean; reason?: string; slot?: string; name?: string; baseName?: string; raw?: string; lines?: string[] | Record<string, never>; antes?: string; level?: number
+  modo?: 'meta' | 'nota'; nota?: number; prevista?: number; candidates?: number; evals?: number; metaFalta?: boolean
+  after?: Record<string, number>; dps?: (number | false)[] | Record<string, never>
+}
+export interface UniquePosto { slot: string; name: string; raw: string; lines: string[] | Record<string, never> }
 export interface MoldMod { list: 'prefixes' | 'suffixes'; modId: string; range?: number; affix?: string; level?: number; lines: string[]; linesPt?: string[] }
 export interface Mold { slot: string; baseName: string; raw: string; mods: MoldMod[] }
 
@@ -31,11 +40,15 @@ export interface AutoParams {
   supports?: { slots: number; keep?: boolean; supportLevel?: number; /** 15e: suportes travados, ficam mesmo do zero */ keepIds?: string[] }
   /** itens: partes para moldar (vazio = não mexe), teto do nível dos mods, faixa (0,5 = meio; 1 = topo) */
   items?: { slots: string[]; level?: number; range?: number }
+  /** 15f: únicos nas partes (e joias únicas nos encaixes pegos), nível exigido até `level`, faixa como nos moldes */
+  uniques?: { slots: string[]; jewels?: boolean; level?: number; range?: number }
 }
+export interface AutoUniPasso { slot: string; name: string; baseName?: string; lines: string[]; linesPt?: string[]; antes?: string; level?: number; modo: 'meta' | 'nota'; nota?: number; prevista?: number; after: Record<string, number>; dps: (number | false)[] }
 export interface AutoSupPasso { id: string; name: string; level?: number; modo: 'meta' | 'nota'; nota?: number; after: Record<string, number>; dps: (number | false)[] }
 export interface AutoItemPasso { slot: string; modId: string; list: 'prefixes' | 'suffixes'; affix?: string; level?: number; lines: string[]; linesPt?: string[]; modo: 'meta' | 'nota'; nota?: number; after: Record<string, number>; dps: (number | false)[] }
 export interface AutoResult {
   suportes?: { removed: { id: string; name: string }[]; passos: AutoSupPasso[]; motivo: string; slots: number }
+  unicos?: { slots: string[]; candidatos: number; passos: AutoUniPasso[]; motivo: string; postos: UniquePosto[]; calculos: number }
   itens?: { skipped: { slot: string; reason: string; item?: string }[]; slots: string[]; vazio: { after: Record<string, number>; dps: (number | false)[] }; passos: AutoItemPasso[]; motivo: string; molds: Mold[]; calculos: number }
   metaFalta: boolean
   cancelled?: boolean
@@ -46,6 +59,9 @@ export interface Req {
   (cmd: 'item_auto_prepare', p: { tracks: AutoParams['tracks']; slots: string[] }): Promise<ItemPrepare>
   (cmd: 'item_auto_step', p: { tracks: AutoParams['tracks']; metas: AutoMetas; pesos: AutoParams['pesos']; level?: number; range?: number; maxEval?: number }): Promise<ItemStep>
   (cmd: 'item_molds', p: Record<string, never>): Promise<{ molds: Mold[] | Record<string, never> }>
+  (cmd: 'unique_auto_prepare', p: { slots: string[]; jewels?: boolean; range?: number }): Promise<UniquePrepare>
+  (cmd: 'unique_auto_step', p: { tracks: AutoParams['tracks']; metas: AutoMetas; pesos: AutoParams['pesos']; level?: number; maxEval?: number }): Promise<UniqueStep>
+  (cmd: 'unique_list', p: Record<string, never>): Promise<{ uniques: UniquePosto[] | Record<string, never> }>
 }
 const arr = <T>(v: T[] | Record<string, never> | undefined): T[] => (Array.isArray(v) ? v : [])
 /** 3 prefixos + 3 sufixos por parte, no máximo 10 partes */
@@ -67,6 +83,23 @@ export async function runAuto(req: Req, p: AutoParams, onProgress?: (r: { fase: 
       s.passos.push({ id: st.id, name: st.name ?? st.id, level: st.level, modo: st.modo ?? 'nota', nota: st.nota, after: st.after ?? {}, dps: arr(st.dps) })
       res.metaFalta = !!st.metaFalta
     }
+  }
+  const uSlots = p.uniques?.slots ?? []
+  if ((uSlots.length || p.uniques?.jewels) && !res.cancelled) {
+    const prep = await req('unique_auto_prepare', { slots: uSlots, jewels: p.uniques?.jewels, range: p.uniques?.range })
+    const u: NonNullable<AutoResult['unicos']> = (res.unicos = { slots: arr(prep.slots), candidatos: prep.uniques, passos: [], motivo: 'sem parte para único', postos: [], calculos: 0 })
+    // cada parte pode trocar de único mais de uma vez (o melhor muda quando outra parte muda), até 2 por parte
+    while (u.slots.length && u.passos.length < u.slots.length * 2) {
+      if (parar()) { u.motivo = 'cancelado'; break }
+      onProgress?.({ fase: 'únicos', passos: u.passos.length, total: u.slots.length })
+      const st = await req('unique_auto_step', { ...base, level: p.uniques?.level })
+      u.calculos += st.evals ?? 0
+      if (st.done || !st.slot || !st.name) { u.motivo = st.reason ?? 'parou'; res.metaFalta = !!st.metaFalta; break }
+      u.passos.push({ slot: st.slot, name: st.name, baseName: st.baseName, lines: arr(st.lines), antes: st.antes, level: st.level, modo: st.modo ?? 'nota', nota: st.nota, prevista: st.prevista, after: st.after ?? {}, dps: arr(st.dps) })
+      res.metaFalta = !!st.metaFalta
+    }
+    if (u.slots.length && u.passos.length >= u.slots.length * 2) u.motivo = 'chegou ao limite de trocas'
+    u.postos = arr((await req('unique_list', {})).uniques)
   }
   const want = p.items?.slots ?? []
   if (want.length && !res.cancelled) {
