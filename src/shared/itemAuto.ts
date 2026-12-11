@@ -41,7 +41,7 @@ export interface AutoParams {
   /** itens: partes para moldar (vazio = não mexe), teto do nível dos mods, faixa (0,5 = meio; 1 = topo) */
   items?: { slots: string[]; level?: number; range?: number }
   /** 15f: únicos nas partes (e joias únicas nos encaixes pegos), nível exigido até `level`, faixa como nos moldes */
-  uniques?: { slots: string[]; jewels?: boolean; level?: number; range?: number }
+  uniques?: { slots: string[]; jewels?: boolean; level?: number; range?: number; /** manter os únicos que a build já tem */ keep?: boolean }
 }
 export interface AutoUniPasso { slot: string; name: string; baseName?: string; lines: string[]; linesPt?: string[]; antes?: string; level?: number; modo: 'meta' | 'nota'; nota?: number; prevista?: number; after: Record<string, number>; dps: (number | false)[] }
 export interface AutoSupPasso { id: string; name: string; level?: number; modo: 'meta' | 'nota'; nota?: number; after: Record<string, number>; dps: (number | false)[] }
@@ -59,7 +59,7 @@ export interface Req {
   (cmd: 'item_auto_prepare', p: { tracks: AutoParams['tracks']; slots: string[] }): Promise<ItemPrepare>
   (cmd: 'item_auto_step', p: { tracks: AutoParams['tracks']; metas: AutoMetas; pesos: AutoParams['pesos']; level?: number; range?: number; maxEval?: number }): Promise<ItemStep>
   (cmd: 'item_molds', p: Record<string, never>): Promise<{ molds: Mold[] | Record<string, never> }>
-  (cmd: 'unique_auto_prepare', p: { slots: string[]; jewels?: boolean; range?: number }): Promise<UniquePrepare>
+  (cmd: 'unique_auto_prepare', p: { slots: string[]; jewels?: boolean; range?: number; keepUniques?: boolean }): Promise<UniquePrepare>
   (cmd: 'unique_auto_step', p: { tracks: AutoParams['tracks']; metas: AutoMetas; pesos: AutoParams['pesos']; level?: number; maxEval?: number }): Promise<UniqueStep>
   (cmd: 'unique_list', p: Record<string, never>): Promise<{ uniques: UniquePosto[] | Record<string, never> }>
 }
@@ -86,7 +86,7 @@ export async function runAuto(req: Req, p: AutoParams, onProgress?: (r: { fase: 
   }
   const uSlots = p.uniques?.slots ?? []
   if ((uSlots.length || p.uniques?.jewels) && !res.cancelled) {
-    const prep = await req('unique_auto_prepare', { slots: uSlots, jewels: p.uniques?.jewels, range: p.uniques?.range })
+    const prep = await req('unique_auto_prepare', { slots: uSlots, jewels: p.uniques?.jewels, range: p.uniques?.range, keepUniques: p.uniques?.keep })
     const u: NonNullable<AutoResult['unicos']> = (res.unicos = { slots: arr(prep.slots), candidatos: prep.uniques, passos: [], motivo: 'sem parte para único', postos: [], calculos: 0 })
     // cada parte pode trocar de único mais de uma vez (o melhor muda quando outra parte muda), até 2 por parte
     while (u.slots.length && u.passos.length < u.slots.length * 2) {

@@ -40,7 +40,14 @@ watch(() => props.metasRef?.n, () => {
 const temAsc = computed(() => props.tree.nodes.some((n) => n.ascendancy))
 const ascTem = ref(props.tree.points.ascUsed)
 watch(() => props.tree.points.ascUsed, (v) => { if (ascTem.value < v) ascTem.value = v })
-const ascLivres = computed(() => Math.max(0, ascTem.value - props.tree.points.ascUsed))
+// 15g: refazer a ascensão do zero (nesta ou em todas as da classe); os nós de ascensão de hoje saem
+const ascModo = ref<'livres' | 'zero' | 'todas'>('livres')
+const ascs = ref<{ current?: number; ascendancies: { id: number; name: string }[] }>()
+async function lerAscs(): Promise<void> { const r = await window.app.montarAscensoes(); if (r.ok) ascs.value = r.value }
+watch(() => props.tree, () => void lerAscs(), { immediate: true })
+const ascAtual = computed(() => ascs.value?.ascendancies.find((a) => a.id === ascs.value?.current))
+const ascLivres = computed(() => (ascModo.value === 'livres' ? Math.max(0, ascTem.value - props.tree.points.ascUsed) : ascTem.value))
+const ascIds = computed(() => ascModo.value === 'todas' ? (ascs.value?.ascendancies ?? []).map((a) => a.id) : ascModo.value === 'zero' && ascAtual.value ? [ascAtual.value.id] : [])
 const trocar = ref(true)
 const MAX_TROCAS = 10
 const busy = ref(false)
@@ -54,7 +61,8 @@ const porId = computed(() => new Map(props.tree.nodes.map((n) => [n.id, n])))
 const attrNome = (i?: number) => (i ? props.tree.attributes[i - 1]?.stats.join(' · ') : undefined)
 function nome(id: number, attr?: number): string {
   const n = porId.value.get(id)
-  if (!n) return 'sem dado'
+  // 15g: nó de outra ascensão (a build do app ainda não tem): o nome que o PoB deu no passo, em inglês
+  if (!n) { const pn = result.value?.passos.find((x) => x.id === id)?.name; return pn ? `${pn} (en)` : 'sem dado' }
   if (n.attribute) return `Atributo: ${attrNome(attr) ?? 'sem dado'}`
   return nodeLabel(n, props.tree)
 }
@@ -67,7 +75,7 @@ async function calcular(): Promise<void> {
   result.value = undefined
   prog.value = undefined
   try {
-    const r = await window.app.arvoreAuto(budget.value, props.skills.map((s) => ({ group: s.group, active: s.active })), plain(), maxDist.value, { ascBudget: ascLivres.value, maxSwaps: trocar.value ? MAX_TROCAS : 0, lock: [...(props.lock ?? [])] })
+    const r = await window.app.arvoreAuto(budget.value, props.skills.map((s) => ({ group: s.group, active: s.active })), plain(), maxDist.value, { ascBudget: ascLivres.value, maxSwaps: trocar.value ? MAX_TROCAS : 0, lock: [...(props.lock ?? [])], ...(ascIds.value.length ? { ascIds: [...ascIds.value] } : {}) })
     if (r.ok) result.value = r.value
     else erro.value = r.error
   } catch (e) { erro.value = (e as Error).message } finally { busy.value = false }
@@ -78,7 +86,7 @@ async function aplicar(): Promise<void> {
   busy.value = true
   erro.value = ''
   try {
-    const r = await window.app.montarAplicarPassos(result.value.passos.map((p) => ({ id: p.id, ...(p.attr ? { attr: p.attr } : {}), ...(p.remove !== undefined ? { remove: p.remove } : {}) })))
+    const r = await window.app.montarAplicarPassos(result.value.passos.map((p) => ({ id: p.id, ...(p.attr ? { attr: p.attr } : {}), ...(p.remove !== undefined ? { remove: p.remove } : {}) })), result.value.ascEscolha?.escolhida)
     if (r.ok) { emit('build', r.value); result.value = undefined }
     else erro.value = r.error
   } catch (e) { erro.value = (e as Error).message } finally { busy.value = false }
@@ -117,10 +125,16 @@ const linhas = computed(() => {
       <label>Pontos para gastar <input v-model.number="budget" type="number" min="0" max="130" class="num" :disabled="busy" /></label>
       <span class="muted mini">pelo nível: {{ props.tree.points.levelMax }} pontos (conta do PoB, com as missões até o ato {{ props.tree.points.act }} de {{ props.tree.points.maxActs }}); usados {{ props.tree.points.used }}</span>
     </div>
-    <div v-if="temAsc" class="opts">
+    <div v-if="temAsc || ascs?.ascendancies.length" class="opts">
       <label>Pontos de ascensão que você tem
-        <select v-model.number="ascTem" :disabled="busy"><option v-for="n in [0, 2, 4, 6, 8]" :key="n" :value="n" :disabled="n < props.tree.points.ascUsed">{{ n }}</option></select></label>
-      <span class="muted mini">a build usa {{ props.tree.points.ascUsed }}; o app escolhe {{ ascLivres }} nó(s) de ascensão. Os dados do PoB não dizem em que nível cada provação libera os pontos, então quem diz é você.</span>
+        <select v-model.number="ascTem" :disabled="busy"><option v-for="n in [0, 2, 4, 6, 8]" :key="n" :value="n" :disabled="ascModo === 'livres' && n < props.tree.points.ascUsed">{{ n }}</option></select></label>
+      <label>Ascensão
+        <select v-model="ascModo" :disabled="busy">
+          <option value="livres">só os pontos livres</option>
+          <option value="zero" :disabled="!ascAtual">refazer do zero{{ ascAtual ? ` (${ascAtual.name})` : '' }}</option>
+          <option value="todas" :disabled="!ascs?.ascendancies.length">testar todas as da classe do zero</option>
+        </select></label>
+      <span class="muted mini"><template v-if="ascModo === 'livres'">a build usa {{ props.tree.points.ascUsed }}; o app escolhe {{ ascLivres }} nó(s) de ascensão.</template><template v-else>os nós de ascensão de hoje saem; o app escolhe {{ ascLivres }} ponto(s)<template v-if="ascModo === 'todas'"> em cada uma ({{ (ascs?.ascendancies ?? []).map((a) => a.name).join(', ') }}) e fica a de melhor medida</template>.</template> Os dados do PoB não dizem em que nível cada provação libera os pontos, então quem diz é você.</span>
     </div>
     <div class="opts">
       <label><input v-model="trocar" type="checkbox" :disabled="busy" /> Depois, trocar nós fracos (até {{ MAX_TROCAS }} trocas: tira um nó que vale pouco e pega outro melhor com os pontos devolvidos)</label>
@@ -152,6 +166,14 @@ const linhas = computed(() => {
         <span class="muted"> Árvore parou: {{ result.motivo }}.<template v-if="result.motivoAsc"> Ascensão: {{ result.motivoAsc }}.</template><template v-if="result.motivoTrocas"> Trocas: {{ result.motivoTrocas }}.</template></span>
         <span v-if="result.metaFalta" class="perda"> Alguma meta não foi batida só com a árvore.</span>
       </p>
+      <template v-if="result.ascEscolha">
+        <p><b>Ascensão escolhida: {{ result.ascEscolha.nome ?? result.ascEscolha.escolhida }}</b> <span class="muted mini">(cada uma refeita do zero com {{ result.ascBudget }} ponto(s), medida pelo PoB contra a build de partida, antes da árvore; fica a que bate mais metas e, empatadas, a de maior nota)</span></p>
+        <table class="res">
+          <tr><th>Ascensão</th><th>Nós escolhidos</th><th>Metas que faltam</th><th>Nota</th><th></th></tr>
+          <tr v-for="t in result.ascEscolha.tentativas" :key="t.id" :class="{ ganho: t.id === result.ascEscolha.escolhida }"><td>{{ t.nome }}</td><td>{{ t.nos }}</td><td>{{ t.falta > 1e-9 ? gameNum(t.falta) : 'nenhuma' }}</td><td>{{ t.nota !== undefined ? pctTxt(t.nota) : 'sem dado' }}</td>
+            <td class="mini muted"><template v-if="t.mantidos">{{ t.mantidos }} nó(s) de hoje ficaram (a árvore precisa deles para ficar ligada)</template><template v-if="t.perdidos"><span class="perda">a árvore perde {{ t.perdidos }} nó(s) que dependiam da ascensão de hoje</span></template></td></tr>
+        </table>
+      </template>
       <table v-if="linhas.length" class="res">
         <tr><th></th><th>Antes</th><th>Depois</th><th></th></tr>
         <tr v-for="l in linhas" :key="l.label"><td>{{ l.label }}</td><td>{{ l.antes }}</td><td>{{ l.depois }}</td><td :class="{ ganho: l.bom, perda: l.muda && !l.bom }">{{ l.muda }}</td></tr>

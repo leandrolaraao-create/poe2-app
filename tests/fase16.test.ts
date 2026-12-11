@@ -127,7 +127,7 @@ describe.skipIf(!hasTestEngine())('fase 15 solver (motor)', () => {
     const gg = await a.request('gem_groups', {})
     const p0 = (await a.request('tree_state', {})).points
     expect(p0.weaponSet1).toBeGreaterThan(0)
-    const g = await runTreeAuto((c, p) => a.request(c, p), { budget: 0, maxDist: 3, tracks: [{ group: gg.mainGroup!, active: 1 }], pesos: { dano: 0.5, defesa: 0.5 }, metas: { res: ['Fire', 'Cold', 'Lightning'] }, ascBudget: 0, maxSwaps: 4 })
+    const g = await runTreeAuto((c, p) => a.request(c as never, p as never) as never, { budget: 0, maxDist: 3, tracks: [{ group: gg.mainGroup!, active: 1 }], pesos: { dano: 0.5, defesa: 0.5 }, metas: { res: ['Fire', 'Cold', 'Lightning'] }, ascBudget: 0, maxSwaps: 4 })
     expect(g.passos.length).toBeGreaterThan(0)
     const p1 = (await a.request('tree_state', {})).points
     expect([p1.used, p1.weaponSet1, p1.weaponSet2]).toEqual([p0.used, p0.weaponSet1, p0.weaponSet2])

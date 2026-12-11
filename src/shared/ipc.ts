@@ -244,7 +244,7 @@ export interface AppApi {
   montarTirarNo(id: number): Promise<Result<ImportResult>>
   montarAtributo(id: number, attr: number): Promise<Result<ImportResult>>
   /** fase 15a: árvore automática (motor separado) e aplicar os passos na build */
-  arvoreAuto(budget: number, tracks: { group: number; active: number }[], metas: import('./montar').TreeMetas, maxDist?: number, extra?: { ascBudget?: number; maxSwaps?: number; lock?: number[] }): Promise<Result<import('./treeAuto').TreeAutoResult & { before: Record<string, number>; beforeDps: (number | false)[]; metas: import('./montar').TreeMetas }>>
+  arvoreAuto(budget: number, tracks: { group: number; active: number }[], metas: import('./montar').TreeMetas, maxDist?: number, extra?: { ascBudget?: number; maxSwaps?: number; lock?: number[]; ascIds?: number[] }): Promise<Result<import('./treeAuto').TreeAutoResult & { before: Record<string, number>; beforeDps: (number | false)[]; metas: import('./montar').TreeMetas }>>
   cancelArvoreAuto(): Promise<void>
   onArvoreAutoProgress(cb: (p: { gastos: number; budget: number; passos: number; fase: string }) => void): void
   /** fase 15 (solver): a árvore inteira pelo HiGHS + o guloso com os mesmos pontos; aplicar = a árvore exata na build */
@@ -253,7 +253,7 @@ export interface AppApi {
   onArvoreSolverProgress(cb: (p: { fase: string; rodada: number; rodadas: number }) => void): void
   aplicarArvoreSolver(nodes: { id: number; attr?: number }[]): Promise<Result<ImportResult>>
   /** fase 15d: suportes e mods de item automáticos (motor separado) e aplicar o resultado na build */
-  autoItens(params: { tracks: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; supports?: { slots: number; keep?: boolean; keepIds?: string[] }; items?: { slots: string[]; level?: number; range?: number }; uniques?: { slots: string[]; jewels?: boolean; level?: number; range?: number } }): Promise<Result<import('./itemAuto').AutoResult & { before: Record<string, number>; beforeDps: (number | false)[]; metas: import('./itemAuto').AutoMetas }>>
+  autoItens(params: { tracks: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; supports?: { slots: number; keep?: boolean; keepIds?: string[] }; items?: { slots: string[]; level?: number; range?: number }; uniques?: { slots: string[]; jewels?: boolean; level?: number; range?: number; keep?: boolean } }): Promise<Result<import('./itemAuto').AutoResult & { before: Record<string, number>; beforeDps: (number | false)[]; metas: import('./itemAuto').AutoMetas }>>
   cancelAutoItens(): Promise<void>
   onAutoItensProgress(cb: (p: { fase: string; passos: number; total: number }) => void): void
   aplicarAutoItens(p: { group?: number; supports?: { id: string; level?: number }[]; molds?: { slot: string; mods: { list: 'prefixes' | 'suffixes'; modId: string; range?: number }[] }[]; uniques?: { slot: string; raw: string }[] }): Promise<Result<ImportResult>>
@@ -264,7 +264,9 @@ export interface AppApi {
   refCarregar(code: string): Promise<Result<{ sets: import('./montar').RefSets; profile: import('./montar').RefProfile }>>
   refEtapa(sel: { spec?: number; itemSet?: number | string; skillSet?: number | string; configSet?: number | string }): Promise<Result<import('./montar').RefProfile>>
   refMinha(): Promise<Result<import('./montar').RefProfile>>
-  montarAplicarPassos(passos: { id: number; attr?: number; remove?: number }[]): Promise<Result<ImportResult>>
+  montarAplicarPassos(passos: { id: number; attr?: number; remove?: number }[], asc?: number): Promise<Result<ImportResult>>
+  /** 15g: ascensões da classe da build do app */
+  montarAscensoes(): Promise<Result<{ current?: number; ascendancies: { id: number; name: string }[] }>>
   gemCatalog(): Promise<Result<import('./engine').GemCatalog>>
   /** fase 10: nós da ascensão atual para as skills X e Y (motor separado) */
   ascendGains(tracks: import('./ascRank').SkillRef[]): Promise<Result<import('./ascRank').AscGains>>

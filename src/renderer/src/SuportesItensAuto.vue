@@ -41,9 +41,11 @@ const partes = computed(() => SLOTS.map((s) => {
 // 15f: únicos e joias únicas (partes vazias também: a build pode começar sem item)
 const fazUni = ref(true)
 const joias = ref(true)
+// manter os únicos que a build já tem (partes e encaixes de joia com único ficam de fora)
+const manterUnicos = ref(false)
 const partesUni = computed(() => SLOTS.map((s) => {
   const it = props.items.find((i) => i.slot === s)?.item
-  return { slot: s, nome: it?.name ?? 'vazio', motivo: props.travas?.slots.some((t) => t.slot === s) ? '🔒 travada' : undefined }
+  return { slot: s, nome: it?.name ?? 'vazio', motivo: props.travas?.slots.some((t) => t.slot === s) ? '🔒 travada' : manterUnicos.value && (it?.rarity === 'UNIQUE' || it?.rarity === 'RELIC') ? 'único seu: fica' : undefined }
 }))
 const marcadasUni = ref<string[]>([])
 watch(partesUni, (l) => (marcadasUni.value = l.filter((p) => !p.motivo).map((p) => p.slot)), { immediate: true })
@@ -87,7 +89,7 @@ async function calcular(): Promise<void> {
       metas: { res: [...res.value] as TreeMetas['res'], life: life.value || undefined, mana: mana.value || undefined, es: es.value || undefined, dps: dps.value || undefined },
       supports: fazSup.value && !grupoX.value?.source ? { slots: nSup.value, keep: manter.value, keepIds: travadosX.value.map((g) => g.id!) } : undefined,
       items: marcadas.value.length ? { slots: [...marcadas.value], level: nivel.value, range: faixa.value } : undefined,
-      uniques: fazUnicos.value ? { slots: [...marcadasUni.value], jewels: joias.value, level: nivel.value, range: faixa.value } : undefined
+      uniques: fazUnicos.value ? { slots: [...marcadasUni.value], jewels: joias.value, level: nivel.value, range: faixa.value, keep: manterUnicos.value } : undefined
     })
     if (r.ok) result.value = r.value
     else erro.value = r.error
@@ -176,6 +178,7 @@ const lista = (l: 'prefixes' | 'suffixes') => (l === 'prefixes' ? 'prefixo' : 's
       <div class="opts">
         <label><input v-model="fazUni" type="checkbox" :disabled="busy" /> Testar os únicos do jogo</label>
         <label><input v-model="joias" type="checkbox" :disabled="busy || !fazUni" /> Joias únicas nos encaixes pegos da árvore</label>
+        <label><input v-model="manterUnicos" type="checkbox" :disabled="busy || !fazUni" /> Manter os únicos que já tenho</label>
       </div>
       <div class="opts">
         <label v-for="p in partesUni" :key="p.slot" :title="p.nome"><input v-model="marcadasUni" type="checkbox" :value="p.slot" :disabled="busy || !fazUni || !!p.motivo" /> {{ slotPt(p.slot) }}<span v-if="p.motivo" class="muted mini"> ({{ p.motivo }})</span></label>
@@ -226,6 +229,10 @@ const lista = (l: 'prefixes' | 'suffixes') => (l === 'prefixes' ? 'prefixo' : 's
           <b><template v-if="result.suportes">{{ result.suportes.passos.length }} suporte(s)</template><template v-if="result.unicos">{{ result.suportes ? ', ' : '' }}{{ result.unicos.passos.length }} troca(s) por único</template><template v-if="(result.suportes || result.unicos) && result.itens"> e </template><template v-if="result.itens">{{ result.itens.passos.length }} mod(s) em {{ result.itens.molds.length }} molde(s)</template>.</b>
           <span class="muted"><template v-if="result.suportes"> Suportes: {{ result.suportes.motivo }}.</template><template v-if="result.unicos"> Únicos: {{ result.unicos.motivo }}.</template><template v-if="result.itens"> Itens: {{ result.itens.motivo }}.</template></span>
           <span v-if="result.metaFalta" class="perda"> Alguma meta não foi batida.</span>
+        </p>
+        <p v-if="typeof result.beforeDps[0] !== 'number' || result.beforeDps[0] <= 0" class="perda mini">
+          {{ skillNome(X) }} não tem dano no PoB, então a parte "dano" da nota ficou vazia e só os golpes aguentados contaram.
+          Outra habilidade pode ter perdido dano (veja a tabela). Escolha a habilidade X com dano na aba Otimizador e calcule de novo.
         </p>
         <table v-if="linhas.length" class="res">
           <tr><th></th><th>Antes</th><th>Depois</th><th></th></tr>
