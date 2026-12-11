@@ -38,6 +38,7 @@ jobs:
         with:
           path: build/engine
           key: motor-windows-${{ github.run_id }}
+          enableCrossOsArchive: true
 
   windows:
     # Testes com o motor real no Windows (o mesmo que vai no instalador) e o instalador.
@@ -53,6 +54,7 @@ jobs:
         with:
           path: build/engine
           key: motor-windows-${{ github.run_id }}
+          enableCrossOsArchive: true
           fail-on-cache-miss: true
       - run: npm ci
       - run: npx vitest run
