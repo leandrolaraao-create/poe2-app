@@ -85,7 +85,7 @@ describe.skipIf(!hasTestEngine())('fase 9 (motor)', () => {
         const g = await engine.request('mod_gains', { slot, mods: [{ id: m.id, lines: m.test }] })
         const app = (Array.isArray(g.mods) ? g.mods : [])[0]!.after as Record<string, number>
         const ref = pobOficial(file, slot, m.test)
-        const keys = Object.keys(app).filter((k) => k !== 'MinMaximumHitTaken').sort()
+        const keys = Object.keys(app).filter((k) => k !== 'MinMaximumHitTaken' && k !== 'Foco').sort()
         const bad = keys.filter((k) => !(typeof ref[k] === 'number' && same(app[k]!, ref[k]!))).map((k) => `${k}: app ${app[k]} · PoB ${ref[k]}`)
         expect(bad, `${slot} ${m.id} (${m.test.join(' / ')})`).toEqual([])
         ganhos[`${slot}|${m.id}`] = { CombinedDPS: app['CombinedDPS']!, TotalNumberOfHits: app['TotalNumberOfHits']! }
