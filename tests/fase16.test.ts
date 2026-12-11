@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { EngineProcess } from '../src/main/engine/EngineProcess'
 import { HighsWorker } from '../src/main/build/HighsWorker'
 import { runTreeAuto } from '../src/shared/treeAuto'
-import { resolver, runTreeSolver, type TreeModel, type SolverReq } from '../src/shared/treeSolver'
+import { resolver, runTreeSolver, PASSOU, type TreeModel, type SolverReq } from '../src/shared/treeSolver'
 
 const dir = resolve(__dirname, 'golden')
 const same = (a?: number, b?: number) => a === b || (typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b)))
@@ -23,7 +23,7 @@ function pobOficial(xml: string): Record<string, number> {
 
 const highs = new HighsWorker()
 afterAll(() => highs.stop())
-const solve = (lp: string) => highs.solve(lp, 30)
+const solve = (lp: string, tempo?: number) => highs.solve(lp, tempo ?? 30)
 
 // árvore de brinquedo: S(início) - A - C - D (D vale muito); S - B (vale pouco); C - E - A (volta); G sozinho longe
 function brinquedo(): TreeModel {
@@ -45,6 +45,21 @@ function brinquedo(): TreeModel {
 }
 
 describe('fase 15 solver (modelo)', () => {
+  it('conta do HiGHS que não termina (o limite de tempo dele não vale): a thread é parada, erro "passou do tempo", a próxima funciona', async () => {
+    // thread que recebe a conta e nunca responde (como o HiGHS preso na árvore inteira do Monge nível 80)
+    const presa = new HighsWorker(`require('node:worker_threads').parentPort.on('message', () => { for (;;) {} })`)
+    const t0 = Date.now()
+    await expect(presa.solve('Maximize\n obj: x\nSubject To\n c: x <= 1\nEnd', 1, 1)).rejects.toThrow(PASSOU)
+    expect(Date.now() - t0).toBeLessThan(5000)
+    // parar (botão cancelar) também termina a conta pendente na hora
+    const p2 = presa.solve('Maximize\n obj: x\nSubject To\n c: x <= 1\nEnd', 60, 0)
+    setTimeout(() => presa.stop(), 200)
+    await expect(p2).rejects.toThrow(/parado/)
+    // a thread de verdade segue funcionando depois de uma parada
+    highs.stop()
+    expect((await solve('Maximize\n obj: x\nSubject To\n c: x <= 1\nEnd')).status).toBe('Optimal')
+  }, 30000)
+
   it('3 pontos: pega o caminho até o nó que vale muito; nó solto nunca entra', async () => {
     const r = await resolver(brinquedo(), { modo: 'zero', budget: 3, metas: {} }, solve)
     expect(r.escolha.map((e) => e.id).sort()).toEqual([1, 3, 4])
@@ -144,4 +159,60 @@ describe.skipIf(!hasTestEngine())('fase 15 solver (motor)', () => {
       expect([same(o2.CombinedDPS, o.CombinedDPS), same(o2.TotalNumberOfHits, o.TotalNumberOfHits), same(o2.Life, o.Life)]).toEqual([true, true, true])
     }, 900000)
   }
+
+  it('o solver passa do tempo na rodada global: segue com as outras, avisa e nunca fica pior que a árvore de partida', async () => {
+    const xml = readFileSync(join(dir, 'builds', 'orbe-trovejante.xml'), 'utf8')
+    await a.request('load_xml', { xml })
+    const gg = await a.request('gem_groups', {})
+    // 1ª chamada (a rodada global, a maior) cai numa thread presa; as outras no HiGHS de verdade
+    const presa = new HighsWorker(`require('node:worker_threads').parentPort.on('message', () => { for (;;) {} })`)
+    let n = 0
+    const s2 = (lp: string, tempo?: number) => (++n === 1 ? presa.solve(lp, 1, 1) : solve(lp, tempo))
+    const t0 = Date.now()
+    const r = await runTreeSolver(req, s2, { modo: 'zero', livres: 0, tracks: [{ group: gg.mainGroup!, active: 1 }], pesos: { dano: 0.5, defesa: 0.5 }, metas: { res: ['Fire', 'Cold', 'Lightning'], req: true }, rodadas: 2, tempoExato: 5 })
+    presa.stop()
+    expect(r.passouTempo).toBe(1)
+    expect(r.rodadas[0]!.global).toBe(true)
+    expect(r.rodadas[0]!.erro).toMatch(PASSOU)
+    expect(r.rodadas.length).toBeGreaterThan(1)
+    expect(r.depois.used).toBeLessThanOrEqual(r.antes.used)
+    expect(r.depois.falta).toBeLessThanOrEqual(r.antes.falta + 1e-9)
+    if (r.depois.falta === r.antes.falta) expect(r.depois.nota ?? 0).toBeGreaterThanOrEqual(-1e-9)
+    const o = pobOficial((await a.request('export_xml', {})).xml)
+    expect([same(r.depois.CombinedDPS, o.CombinedDPS), same(r.depois.Life, o.Life)]).toEqual([true, true])
+    console.log(`solver com a global presa: ${r.rodadas.map((x) => `${x.global ? 'G' : x.maxSaem}: ${x.real?.toFixed(2) ?? x.erro}`).join(' | ')}; ${(Date.now() - t0) / 1000} s`)
+  }, 900000)
+})
+
+// Foco da nota (pedido do Leandro 10/12): a parte "dano" da nota usa a saída escolhida do PoB.
+describe.skipIf(!hasTestEngine())('foco da nota (motor)', () => {
+  const a = new EngineProcess(testEnginePaths(), 600000)
+  beforeAll(async () => { await a.start() }, 120000)
+  afterAll(async () => { await a.stop() })
+
+  it('foco desconhecido dá erro; foco em queimadura: a nota do nó = variação da queimadura no PoB sozinho', async () => {
+    const xml = readFileSync(join(dir, 'builds', 'orbe-trovejante.xml'), 'utf8')
+    await a.request('load_xml', { xml })
+    await expect(a.request('set_focus', { key: 'Scorch' })).rejects.toThrow(/foco desconhecido/)
+    await a.request('set_focus', { key: 'Ignite' })
+    const gg = await a.request('gem_groups', {})
+    const tracks = [{ group: gg.mainGroup!, active: 1 }]
+    const o0 = pobOficial((await a.request('export_xml', {})).xml)
+    expect(o0.IgniteDPS).toBeGreaterThan(0)
+    // peso só do dano: nota = variação % da queimadura. 38300 = "30% increased Flammability Magnitude"
+    const model = await a.request('tree_model', { tracks, pesos: { dano: 1, defesa: 0 }, maxDist: 2, fixosPegos: true })
+    const e = model.nodes.find((x) => x.id === 38300)!
+    await a.request('tree_alloc', { id: 38300 })
+    const o1 = pobOficial((await a.request('export_xml', {})).xml)
+    expect(o1.IgniteDPS!).toBeGreaterThan(o0.IgniteDPS!)
+    expect(e.com!.nota!).toBeCloseTo((o1.IgniteDPS! - o0.IgniteDPS!) / o0.IgniteDPS! * 100, 6)
+    // a medida do solver guarda o foco
+    const m = await a.request('tree_measure', { tracks, pesos: { dano: 1, defesa: 0 }, metas: {} })
+    expect(m.Foco).toBe(o1.IgniteDPS)
+    // menor é melhor (tempo até a maldição pegar): sem maldição como X = sem dado, a nota fica só com a defesa
+    await a.request('set_focus', { key: 'CurseDelay' })
+    const m2 = await a.request('tree_measure', { tracks, pesos: { dano: 1, defesa: 0 }, metas: {} })
+    expect(m2.Foco).toBeUndefined()
+    await a.request('set_focus', { key: 'CombinedDPS' })
+  }, 300000)
 })

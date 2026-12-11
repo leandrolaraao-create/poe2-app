@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: write
+
 jobs:
   testes-linux:
     runs-on: ubuntu-latest
@@ -30,10 +33,12 @@ jobs:
       - run: bash scripts/setup-engine.sh
       - run: bash scripts/build-luajit-exe.sh
       - run: node scripts/stage-engine.mjs
-      - uses: actions/upload-artifact@v4
+      # passa o motor para o job windows pelo cache (o armazenamento de artefatos tem cota mensal e estourou em 12/2026)
+      - uses: actions/cache/save@v4
         with:
-          name: motor-windows
           path: build/engine
+          key: motor-windows-${{ github.run_id }}
+          enableCrossOsArchive: true
 
   windows:
     # Testes com o motor real no Windows (o mesmo que vai no instalador) e o instalador.
@@ -45,17 +50,30 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - uses: actions/download-artifact@v4
+      - uses: actions/cache/restore@v4
         with:
-          name: motor-windows
           path: build/engine
+          key: motor-windows-${{ github.run_id }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
       - run: npm ci
       - run: npx vitest run
         env:
           POE2APP_ENGINE_DIR: build/engine
       - run: npx electron-vite build
       - run: npx electron-builder --win --publish never
-      - uses: actions/upload-artifact@v4
-        with:
-          name: instalador-windows
-          path: dist/*.exe
+      # O instalador vai para uma versão (release) do repositório privado: não usa a cota de artefatos.
+      # PR: versão de teste "pr-N" (substituída a cada push); main: versão "vX.Y.Z" do package.json.
+      - name: Publicar o instalador
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            TAG="pr-${{ github.event.pull_request.number }}"; NOME="Teste do PR ${{ github.event.pull_request.number }}"; ALVO="${{ github.event.pull_request.head.sha }}"
+          else
+            TAG="v$(node -p "require('./package.json').version")"; NOME="$TAG"; ALVO="${{ github.sha }}"
+          fi
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --target "$ALVO" --title "$NOME" --notes "Instalador do Windows gerado pela CI ($ALVO)."
+          gh release upload "$TAG" dist/*.exe --clobber

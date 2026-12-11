@@ -644,6 +644,7 @@ if (firstInstance) app.whenReady().then(() => {
       await worker.request('load_xml', { xml: builds.lastXml })
       const pen = settings.get().resistPenalty
       if (pen !== null) await worker.request('set_config', { name: 'resistancePenalty', value: pen })
+      await worker.request('set_focus', { key: settings.get().notaFoco })
       const alvo = settings.get().enemyType
       if (alvo !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: alvo })
       if (settings.get().conditionsAuto) await worker.request('conditions_apply', { data: COND_TEXT })
@@ -679,6 +680,7 @@ if (firstInstance) app.whenReady().then(() => {
       await worker.request('load_xml', { xml: builds.lastXml })
       const st = settings.get()
       if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
+      await worker.request('set_focus', { key: st.notaFoco })
       if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
       if (st.conditionsAuto) await worker.request('conditions_apply', { data: COND_TEXT })
       const t0 = Date.now()
@@ -719,6 +721,7 @@ if (firstInstance) app.whenReady().then(() => {
       await worker.request('load_xml', { xml: builds.lastXml })
       const st = settings.get()
       if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
+      await worker.request('set_focus', { key: st.notaFoco })
       if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
       if (st.conditionsAuto) await worker.request('conditions_apply', { data: COND_TEXT })
       const t0 = Date.now()
@@ -741,7 +744,7 @@ if (firstInstance) app.whenReady().then(() => {
   ipcMain.handle('arvoreAuto:cancel', () => { if (treeRun) treeRun.cancel = true })
   // Fase 15 (solver): a árvore inteira de uma vez pelo HiGHS, com o PoB medindo; depois a árvore automática (guloso)
   // com os mesmos pontos, na mesma build de partida, para comparar. Tudo num motor separado.
-  let solverRun: { cancel: boolean } | undefined
+  let solverRun: { cancel: boolean; highs?: HighsWorker } | undefined
   ipcMain.handle('arvoreSolver:run', async (_e, params: unknown) => {
     if (!builds || !buildLoaded || !builds.lastXml || !enginePaths) return { ok: false, error: 'importe a build primeiro' }
     if (solverRun || treeRun) return { ok: false, error: 'já está calculando' }
@@ -758,9 +761,9 @@ if (firstInstance) app.whenReady().then(() => {
     }
     const lock = (Array.isArray(o.lock) ? o.lock : []).filter((x): x is number => typeof x === 'number')
     const comparar = o.comparar !== false
-    const run = (solverRun = { cancel: false })
-    const worker = new EngineProcess(enginePaths, 600000)
     const highs = new HighsWorker()
+    const run = (solverRun = { cancel: false, highs })
+    const worker = new EngineProcess(enginePaths, 600000)
     const send = (p: unknown) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('arvoreSolver:progress', p) }
     try {
       send({ fase: 'ligando um motor separado', rodada: 0, rodadas: 3 })
@@ -769,13 +772,14 @@ if (firstInstance) app.whenReady().then(() => {
       const carregar = async () => {
         await worker.request('load_xml', { xml: builds!.lastXml! })
         if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
+        await worker.request('set_focus', { key: st.notaFoco })
         if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
         if (st.conditionsAuto) await worker.request('conditions_apply', { data: COND_TEXT })
       }
       await carregar()
       const pesos = pesosDe(st.notaObjetivo, st.notaPesoDano)
       const t0 = Date.now()
-      const r: SolverResult = await runTreeSolver((c, p) => (worker.request as (c: string, p: unknown) => Promise<never>)(c, p), (lp) => highs.solve(lp, 30),
+      const r: SolverResult = await runTreeSolver((c, p) => (worker.request as (c: string, p: unknown) => Promise<never>)(c, p), (lp, tempo) => highs.solve(lp, tempo ?? 30),
         { modo, livres, tracks, pesos, metas: metasOk, lock }, send, () => run.cancel)
       log(`solver da árvore (${modo}, ${r.budget} pontos): ${r.rodadas.map((x) => `${x.metodo} ${x.estimada.toFixed(1)}→${x.real?.toFixed(1) ?? x.erro}`).join('; ')}; nota ${r.depois.nota?.toFixed(2)} em ${Date.now() - t0} ms`)
       // comparação: a árvore automática (guloso) com os mesmos pontos, na build de partida
@@ -783,7 +787,7 @@ if (firstInstance) app.whenReady().then(() => {
       if (comparar && !run.cancel) {
         send({ fase: 'a árvore automática (guloso) com os mesmos pontos, para comparar', rodada: 0, rodadas: 0 })
         await carregar()
-        const ref = { CombinedDPS: r.antes.CombinedDPS, TotalNumberOfHits: r.antes.TotalNumberOfHits }
+        const ref = r.antes
         const g = await runTreeAuto((c, p) => worker.request(c, p), {
           budget: livres, maxDist: 3, tracks, pesos, metas: metasOk, ascBudget: 0, maxSwaps: modo === 'zero' ? 10 : 0, lock
         }, undefined, () => run.cancel)
@@ -799,7 +803,10 @@ if (firstInstance) app.whenReady().then(() => {
       worker.stop()
     }
   })
-  ipcMain.handle('arvoreSolver:cancel', () => { if (solverRun) solverRun.cancel = true })
+  ipcMain.handle('arvoreSolver:cancel', () => {
+    // cancelar também para a conta do solver que estiver rodando (sem esperar o limite de tempo dela)
+    if (solverRun) { solverRun.cancel = true; solverRun.highs?.stop() }
+  })
 
   // Fase 15d: suportes e mods de item automáticos num motor separado; depois a pessoa aplica o resultado na build.
   let autoRun: { cancel: boolean } | undefined
@@ -830,6 +837,7 @@ if (firstInstance) app.whenReady().then(() => {
       await worker.request('load_xml', { xml: builds.lastXml })
       const st = settings.get()
       if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
+      await worker.request('set_focus', { key: st.notaFoco })
       if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
       if (st.conditionsAuto) await worker.request('conditions_apply', { data: COND_TEXT })
       const t0 = Date.now()
@@ -865,6 +873,7 @@ if (firstInstance) app.whenReady().then(() => {
     try {
       await w.start()
       await w.request('load_xml', { xml: refXml, name: 'referência' })
+      await w.request('set_focus', { key: settings.get().notaFoco })
       return { ok: true, value: await fn(w) }
     } catch (err) { return { ok: false, error: (err as Error).message } } finally { refBusy = false; w.stop() }
   }
@@ -950,6 +959,7 @@ if (firstInstance) app.whenReady().then(() => {
       await worker.request('load_xml', { xml: builds.lastXml })
       const st = settings.get()
       if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
+      await worker.request('set_focus', { key: st.notaFoco })
       if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
       if (st.conditionsAuto) await worker.request('conditions_apply', { data: COND_TEXT })
       const t0 = Date.now()
