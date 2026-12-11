@@ -2343,6 +2343,188 @@ function commands.item_mold_apply(p)
 	return refresh()
 end
 
+-- 15f (pedido do Leandro 11/12: "o app deixa de ser funcional, estou tendo que falar a build inteira"): únicos e
+-- joias únicas automáticos. Candidatos = todos os únicos dos dados do PoB (data.uniques) que cabem na parte (regra do
+-- próprio PoB, IsItemValidForSlot), com nível exigido até o do personagem, sem passar do "Limited to"; a variante é a
+-- mais nova (a que o PoB abre); faixas no meio ou no topo, qualidade 0 (o que cai). Frascos, patuás e amuletos de
+-- runa ficam de fora (o efeito depende da Configuração). Um por passo, o que mais ajuda nas metas e depois na nota,
+-- contra o item que está na parte; confirmado equipando de verdade (se piorar, volta e o único sai da lista).
+local UNIQ_FORA = { race = true, flask = true, tincture = true, soulcore = true, incursionlimb = true, fishing = true }
+local uniqCache = {}
+local function linhasDoItem(item)
+	local t = {}
+	for _, ml in ipairs(item.explicitModLines or {}) do
+		if not ml.variantList or not item.variant or ml.variantList[item.variant] then
+			t[#t + 1] = itemLib.applyRange(ml.line, ml.range or 0.5)
+		end
+	end
+	return t
+end
+local function uniquesComFaixa(range)
+	local key = tostring(range)
+	if uniqCache[key] then return uniqCache[key] end
+	local list, visto = {}, {}
+	for tipo, l in pairs(data.uniques) do
+		if not UNIQ_FORA[tipo] and type(l) == "table" then
+			for _, raw in pairs(l) do
+				local ok, it = pcall(function() return new("Item"):Item(raw, "UNIQUE") end)
+				if ok and it and it.base and it.name and not visto[it.name] and it.type ~= "Flask" and it.type ~= "Charm" and it.type ~= "Tincture" and it.base.subType ~= "Charm" then
+					for _, ls in ipairs({ it.explicitModLines or {}, it.implicitModLines or {} }) do
+						for _, ml in ipairs(ls) do if ml.range then ml.range = range end end
+					end
+					local ok2 = pcall(function() it:BuildAndParseRaw() end)
+					if ok2 and it.base then
+						visto[it.name] = true
+						list[#list + 1] = it
+					end
+				end
+			end
+		end
+	end
+	table.sort(list, function(a, b) return a.name < b.name end)
+	uniqCache[key] = list
+	return list
+end
+local function slotsUnicos(p)
+	local want = {}
+	for _, s in ipairs(p.slots or {}) do want[s] = true end
+	local list = {}
+	for _, slot in ipairs(equipmentSlots()) do
+		local n = slot.slotName
+		if want[n] and not n:match("Flask") and not n:match("Charm") then list[#list + 1] = n end
+	end
+	if p.jewels then
+		for nodeId, slot in pairs(build.itemsTab.sockets) do
+			local node = build.spec.allocNodes[nodeId]
+			if node and not node.charmSocket and not node.containJewelSocket and not node.sinister then list[#list + 1] = slot.slotName end
+		end
+	end
+	table.sort(list)
+	return list
+end
+local function itemNaParte(name)
+	local slot = build.itemsTab.slots[name]
+	return slot and build.itemsTab.items[slot.selItemId] or nil
+end
+local function maosDe(item) return item and item.base and item.base.tags and item.base.tags.twohand and 2 or 1 end
+-- quantas cópias de um único (pelo nome) estão equipadas fora da parte `fora`
+local function copiasEquipadas(nome, fora)
+	local n = 0
+	for name, slot in pairs(build.itemsTab.slots) do
+		if name ~= fora and not name:match("Swap") and (not slot.nodeId or build.spec.allocNodes[slot.nodeId]) then
+			local it = build.itemsTab.items[slot.selItemId]
+			if it and it.name == nome then n = n + 1 end
+		end
+	end
+	return n
+end
+local function uniqueCabe(t, name, nivel)
+	if (t.requirements and t.requirements.level or 0) > nivel then return false end
+	if not build.itemsTab:IsItemValidForSlot(t, name) then return false end
+	local cur = itemNaParte(name)
+	if cur and cur.name == t.name then return false end
+	-- arma principal: troca de uma mão por uma mão e de duas por duas (a outra mão continua valendo)
+	if name == "Weapon 1" and cur and itemNaParte("Weapon 2") and maosDe(t) ~= maosDe(cur) then return false end
+	if t.limit and copiasEquipadas(t.name, name) >= t.limit then return false end
+	return true
+end
+local uniqAuto
+
+function commands.unique_auto_prepare(p)
+	requireBuild()
+	local range = math.min(1, math.max(0, tonumber(p.range) or 0.5))
+	local slots = slotsUnicos(p)
+	-- saiu: o que já saiu de cada parte não volta (a nota é % contra a build do passo, então A→B e B→A podem "melhorar"
+	-- os dois, por exemplo trocando dano por defesa: sem isso a troca anda em círculo)
+	uniqAuto = { slots = slots, stale = {}, ruins = {}, saiu = {}, postos = {}, range = range }
+	return { slots = slots, uniques = #uniquesComFaixa(range) }
+end
+
+function commands.unique_auto_step(p)
+	requireBuild()
+	assert(uniqAuto, "prepare os únicos primeiro")
+	local tracks = validTracks(p)
+	local metas, pesos = p.metas or {}, p.pesos or {}
+	local nivel = math.floor(tonumber(p.level) or build.characterLevel or 1)
+	local maxEval = math.floor(tonumber(p.maxEval) or 40)
+	local bOut = calcComX(tracks).player.output
+	local bHits, bFalta = bOut.TotalNumberOfHits, falta15d(bOut, metas)
+	local bF = focoDe(bOut)
+	local lista = uniquesComFaixa(uniqAuto.range)
+	local cands = {}
+	local calculos = 0
+	local function avaliar(c)
+		calculos = calculos + 1
+		local ok, r = pcall(function()
+			local out = calcComX(tracks, { repSlotName = c.slot, repItem = c.item }).player.output
+			return resultado15d(out, metas, bFalta, bF, bHits, pesos)
+		end)
+		c.fresh = true
+		c.r = ok and r or nil
+		uniqAuto.stale[c.key] = c.r
+	end
+	for _, name in ipairs(uniqAuto.slots) do
+		for _, t in ipairs(lista) do
+			local key = name .. "|" .. t.name
+			if not uniqAuto.ruins[key] and not uniqAuto.saiu[key] and uniqueCabe(t, name, nivel) then
+				local c = { key = key, slot = name, item = t }
+				c.r = uniqAuto.stale[key]
+				cands[#cands + 1] = c
+				if uniqAuto.dirty == nil or uniqAuto.dirty == name or c.r == nil then avaliar(c) end
+			end
+		end
+	end
+	if #cands == 0 then return { done = true, reason = "nenhum único cabe nas partes escolhidas" } end
+	for _ = 1, 3 do
+		local pick, modo = escolher(cands, bFalta, avaliar, maxEval)
+		local evalsTot = calculos
+		if not pick then
+			return { done = true, reason = bFalta > 0 and "nenhum único ajuda na meta nem melhora a nota" or "nenhum único melhora a nota", candidates = #cands, evals = evalsTot, metaFalta = bFalta > 0 }
+		end
+		-- equipar de verdade e conferir (um item novo pode tirar habilidades que o item antigo dava)
+		local slot = build.itemsTab.slots[pick.slot]
+		local antigo = itemNaParte(pick.slot)
+		local oldId = slot.selItemId
+		local t = new("Item"):Item(pick.item:BuildRaw())
+		if not t.quality then t.quality = 0 end
+		build.itemsTab:AddItem(t, true)
+		slot:SetSelItemId(t.id)
+		build.itemsTab:PopulateSlots()
+		recalcPrincipal()
+		local after = calcComX(tracks).player.output
+		local r2 = resultado15d(after, metas, bFalta, bF, bHits, pesos)
+		local vale = not r2.piora and ((modo == "meta" and r2.ganhoMeta > 1e-9) or (r2.nota or 0) > 1e-9)
+		if vale then
+			uniqAuto.dirty = pick.slot
+			if antigo and antigo.name then uniqAuto.saiu[pick.slot .. "|" .. antigo.name] = true end
+			uniqAuto.postos[pick.slot] = t:BuildRaw()
+			return { done = false, slot = pick.slot, name = t.name, baseName = t.baseName, raw = t:BuildRaw(), lines = linhasDoItem(t), antes = antigo and antigo.name or nil,
+				level = t.requirements and t.requirements.level or 0, modo = modo, nota = r2.nota, prevista = pick.r.nota, candidates = #cands, evals = evalsTot,
+				metaFalta = falta15d(after, metas) > 0, after = pickStats(runCalc().player.output), dps = dpsPorSkill(tracks) }
+		end
+		-- não valeu de verdade: volta e tira da lista
+		slot:SetSelItemId(oldId)
+		build.itemsTab:DeleteItem(t)
+		build.itemsTab:PopulateSlots()
+		recalcPrincipal()
+		uniqAuto.ruins[pick.key] = true
+		for i, c in ipairs(cands) do if c == pick then table.remove(cands, i); break end end
+	end
+	return { done = true, reason = "os melhores únicos medidos pioraram ao equipar de verdade", candidates = #cands, evals = calculos, metaFalta = bFalta > 0 }
+end
+
+-- Os únicos postos pelo app (texto do item no formato do PoB), para aplicar na build com "equip"
+function commands.unique_list()
+	requireBuild()
+	local out = {}
+	for _, name in ipairs(uniqAuto and uniqAuto.slots or {}) do
+		local raw = uniqAuto.postos[name]
+		local it = itemNaParte(name)
+		if raw and it and it.rarity == "UNIQUE" then out[#out + 1] = { slot = name, name = it.name, raw = raw, lines = linhasDoItem(it) } end
+	end
+	return { uniques = out }
+end
+
 -- Suportes de um grupo de uma vez (aplicar o resultado): mantém as gemas que não são suporte e troca os suportes.
 function commands.support_set(p)
 	requireBuild()

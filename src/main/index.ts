@@ -824,11 +824,15 @@ if (firstInstance) app.whenReady().then(() => {
     }
     const sp = (o.supports && typeof o.supports === 'object' ? o.supports : {}) as Record<string, unknown>
     const ip = (o.items && typeof o.items === 'object' ? o.items : {}) as Record<string, unknown>
+    const up = (o.uniques && typeof o.uniques === 'object' ? o.uniques : {}) as Record<string, unknown>
+    const uniSlots = (Array.isArray(up.slots) ? up.slots : []).filter((x): x is string => typeof x === 'string').slice(0, 20)
+    const uniJewels = up.jewels === true
     const supSlots = Math.max(0, Math.min(5, Math.floor(Number(sp.slots) || 0)))
     const itemSlots = (Array.isArray(ip.slots) ? ip.slots : []).filter((x): x is string => typeof x === 'string').slice(0, 20)
-    if (!supSlots && !itemSlots.length) return { ok: false, error: 'nada para fazer: marque os suportes ou alguma parte do equipamento' }
-    const level = typeof ip.level === 'number' && ip.level >= 1 && ip.level <= 100 ? Math.floor(ip.level) : undefined
-    const range = ip.range === 1 ? 1 : 0.5
+    if (!supSlots && !itemSlots.length && !uniSlots.length && !uniJewels) return { ok: false, error: 'nada para fazer: marque os suportes, os únicos ou alguma parte do equipamento' }
+    const lv = typeof ip.level === 'number' ? ip.level : up.level
+    const level = typeof lv === 'number' && lv >= 1 && lv <= 100 ? Math.floor(lv) : undefined
+    const range = (ip.range ?? up.range) === 1 ? 1 : 0.5
     const run = (autoRun = { cancel: false })
     const worker = new EngineProcess(enginePaths)
     const send = (p: unknown) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('autoItens:progress', p) }
@@ -845,13 +849,15 @@ if (firstInstance) app.whenReady().then(() => {
       const r = await runAuto((c, p) => worker.request(c as 'item_molds', p as Record<string, never>) as never, {
         tracks, pesos: pesosDe(st.notaObjetivo, st.notaPesoDano), metas: metasOk,
         supports: supSlots ? { slots: supSlots, keep: sp.keep === true, keepIds: (Array.isArray(sp.keepIds) ? sp.keepIds : []).filter((x): x is string => typeof x === 'string') } : undefined,
-        items: itemSlots.length ? { slots: itemSlots, level, range } : undefined
+        items: itemSlots.length ? { slots: itemSlots, level, range } : undefined,
+        uniques: uniSlots.length || uniJewels ? { slots: uniSlots, jewels: uniJewels, level, range } : undefined
       }, send, () => run.cancel)
       // linhas dos mods em português (trade oficial); sem par = inglês com "(en)"
       const toPt = (l: string) => evaluator?.dict.toPt(l) ?? `${l} (en)`
       for (const p of r.itens?.passos ?? []) p.linesPt = p.lines.map(toPt)
+      for (const p of r.unicos?.passos ?? []) p.linesPt = p.lines.map(toPt)
       for (const md of r.itens?.molds ?? []) for (const x of md.mods) x.linesPt = (Array.isArray(x.lines) ? x.lines : []).map(toPt)
-      log(`suportes e itens automáticos: ${r.suportes?.passos.length ?? 0} suporte(s), ${r.itens?.passos.length ?? 0} mod(s) em ${Date.now() - t0} ms (${r.suportes?.motivo ?? '-'}; ${r.itens?.motivo ?? '-'})`)
+      log(`suportes e itens automáticos: ${r.suportes?.passos.length ?? 0} suporte(s), ${r.unicos?.passos.length ?? 0} único(s) (${r.unicos?.motivo ?? '-'}), ${r.itens?.passos.length ?? 0} mod(s) em ${Date.now() - t0} ms (${r.suportes?.motivo ?? '-'}; ${r.itens?.motivo ?? '-'})`)
       return { ok: true, value: { ...r, before: before.before, beforeDps: Array.isArray(before.beforeDps) ? before.beforeDps : [], metas: metasOk } }
     } catch (err) {
       return { ok: false, error: (err as Error).message }
@@ -1205,9 +1211,12 @@ if (firstInstance) app.whenReady().then(() => {
       mods: (x.mods as unknown[]).filter((y): y is { list: 'prefixes' | 'suffixes'; modId: string; range?: number } => !!y && typeof (y as { modId?: unknown }).modId === 'string' && ['prefixes', 'suffixes'].includes((y as { list?: string }).list ?? ''))
         .map((y) => ({ list: y.list, modId: y.modId, ...(typeof y.range === 'number' ? { range: y.range } : {}) }))
     }))
+    // 15f: únicos antes dos moldes (a parte com único não é moldada)
+    const unis = (Array.isArray(o.uniques) ? o.uniques : []).filter((x) => x && typeof x.slot === 'string' && typeof x.raw === 'string') as { slot: string; raw: string }[]
+    for (const u of unis) r = await builds!.montar('equip', { slot: u.slot, raw: u.raw })
     if (molds.length) r = await builds!.montar('item_mold_apply', { molds })
     if (!r) throw new Error('nada para aplicar')
-    log(`suportes e itens automáticos aplicados: ${sups.length} suporte(s), ${molds.length} molde(s)`)
+    log(`suportes e itens automáticos aplicados: ${sups.length} suporte(s), ${unis.length} único(s), ${molds.length} molde(s)`)
     return montarFeito(r)
   }))
   ipcMain.handle('montar:atributo', (_e, id: unknown, attr: unknown) => tenta(async () => {
