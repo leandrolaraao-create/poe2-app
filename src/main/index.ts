@@ -970,6 +970,27 @@ if (firstInstance) app.whenReady().then(() => {
     log(`peças trazidas da referência: ${feitas.filter((f) => f.ok).length} de ${feitas.length}`)
     return { build: build ? await montarFeito(build) : undefined, feitas }
   }))
+  // Roteiro rumo ao alvo: as etapas da referência em ordem. A nota usa a habilidade principal da referência (o alvo);
+  // a X da pessoa só quando a principal da referência não tem dano e a X tem.
+  ipcMain.handle('ref:roteiro', (_e, skillName: unknown) => comRef(async (w) => {
+    const prof = await w.request('ref_profile', {})
+    const groups = Array.isArray(prof.skills.groups) ? prof.skills.groups : []
+    let track: { group: number; active: number } | undefined
+    const mg = groups.find((x) => x.index === prof.skills.mainGroup)
+    const principal = mg?.actives.find((x) => x.index === (mg.mainActive ?? 1))
+    if (mg && principal && (principal.CombinedDPS ?? 0) > 0) track = { group: mg.index, active: principal.index }
+    for (const g of groups) for (const a of Array.isArray(g.actives) ? g.actives : []) if (!track && typeof skillName === 'string' && a.name === skillName && (a.CombinedDPS ?? 0) > 0) track = { group: g.index, active: a.index }
+    if (!track && prof.skills.mainGroup) {
+      const g = groups.find((x) => x.index === prof.skills.mainGroup)
+      track = { group: prof.skills.mainGroup, active: g?.mainActive ?? 1 }
+    }
+    const skill = track ? groups.find((x) => x.index === track!.group)?.actives.find((x) => x.index === track!.active)?.name : undefined
+    const st = settings.get()
+    const t0 = Date.now()
+    const r = await w.request('roteiro_ref', { tracks: track ? [track] : [], pesos: pesosDe(st.notaObjetivo, st.notaPesoDano) })
+    log(`roteiro da referência: ${Array.isArray(r.etapas) ? r.etapas.length : 0} etapa(s), ${r.calculos} cálculos em ${Date.now() - t0} ms`)
+    return { ...r, skill }
+  }))
   // Peça 4: caixas que a referência liga (Configuração do autor) contra o que a build do app aplica: o que falta
   ipcMain.handle('ref:faltaConfig', async (_e, sel: unknown) => {
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }

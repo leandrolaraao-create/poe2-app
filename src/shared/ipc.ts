@@ -266,6 +266,7 @@ export interface AppApi {
   refCarregar(code: string): Promise<Result<{ sets: import('./montar').RefSets; profile: import('./montar').RefProfile }>>
   refEtapa(sel: { spec?: number; itemSet?: number | string; skillSet?: number | string; configSet?: number | string }): Promise<Result<import('./montar').RefProfile>>
   refMinha(): Promise<Result<import('./montar').RefProfile>>
+  refRoteiro(skillName?: string): Promise<Result<import('./roteiro').RoteiroRef & { skill?: string }>>
   refFaltaConfig(sel: { spec?: number; itemSet?: number | string; skillSet?: number | string; configSet?: number | string }): Promise<Result<import('./conditions').FaltaConfigRow[]>>
   montarAplicarPassos(passos: { id: number; attr?: number; remove?: number }[], asc?: number): Promise<Result<ImportResult>>
   /** 15g: ascensões da classe da build do app */
