@@ -2927,13 +2927,43 @@ end
 -- nós de ascensão pegos. Linhas de item que o PoB não entende ficam listadas ("sem dado": não entram na conta).
 -- Pares: candidatos do grafo de condições (uma peça aplica um estado que a outra usa) e das peças mais fortes entre
 -- si; sinergia confirmada quando tirar as duas juntas perde mais do que a soma de tirar cada uma sozinha.
+local copiasManuais, statsSemMapa
+-- Grupos de habilidade que existem por causa de uma peça (nó ou item): o grupo da própria fonte e grupos postos à mão
+-- que repetem a mesma skill (ex.: Virtuous Barrier do nó Essence of Virtue). No jogo a skill só existe por causa da
+-- fonte; sem tirar o grupo junto, a fonte parecia render zero (auditoria 12/12).
+copiasManuais = function(ehFonte)
+	local ids = {}
+	for _, g in ipairs(build.skillsTab.socketGroupList) do
+		if g.source and ehFonte(g) then
+			for _, gem in ipairs(g.gemList or {}) do if gem.skillId then ids[gem.skillId] = true end end
+		end
+	end
+	local out = {}
+	-- o próprio grupo da fonte também sai: o PoB não tira a skill dada pelo nó quando o nó sai só na conta (removeNodes)
+	for _, g in ipairs(build.skillsTab.socketGroupList) do if g.source and ehFonte(g) and g.enabled ~= false then out[#out + 1] = g end end
+	if not next(ids) then return out end
+	for _, g in ipairs(build.skillsTab.socketGroupList) do
+		if not g.source and g.enabled ~= false then
+			for _, gem in ipairs(g.gemList or {}) do
+				if gem.skillId and ids[gem.skillId] and not isSupport(gem) then out[#out + 1] = g; break end
+			end
+		end
+	end
+	return out
+end
 local function pecaRemover(id, X)
+	local juntos = id:sub(1, 1) == "+"
+	if juntos then id = id:sub(2) end
 	local tipo, ref = id:match("^(%a+):(.+)$")
 	if tipo == "item" then
 		local slot = build.itemsTab.slots[ref]
 		assert(slot, "parte desconhecida: " .. ref)
 		local old = slot.selItemId
-		return { aplicar = function() slot.selItemId = 0 end, voltar = function() slot.selItemId = old end }
+		-- skill que o item dá e que a build também tem num grupo posto à mão: o grupo sai junto com o item
+		local copias = copiasManuais(function(g) return g.source and g.slot == ref end)
+		local olds = {}
+		return { aplicar = function() slot.selItemId = 0; for i, g in ipairs(copias) do olds[i] = g.enabled; g.enabled = false end end,
+			voltar = function() slot.selItemId = old; for i, g in ipairs(copias) do g.enabled = olds[i] end end }
 	elseif tipo == "sup" or tipo == "grupo" then
 		local g = build.skillsTab.socketGroupList[tipo == "sup" and X.group or tonumber(ref)]
 		local alvo = tipo == "sup" and g.gemList[tonumber(ref)] or g
@@ -2943,7 +2973,19 @@ local function pecaRemover(id, X)
 	elseif tipo == "no" then
 		local node = build.spec.nodes[tonumber(ref)]
 		assert(node and node.alloc, "nó não está pego: " .. ref)
-		return { nos = { node } }
+		-- auditoria 12/12: id "+no:N" = o nó junto com os nós pegos que só se ligam por ele (caminho e nó de escolha,
+		-- ex.: Implanted Gems -> Neurological Implants; o PoB guarda essa lista em node.depends). "no:N" = só o nó.
+		local nos = { node }
+		if juntos then for _, d in ipairs(node.depends or {}) do if d ~= node and d.alloc then nos[#nos + 1] = d end end end
+		local r = { nos = nos }
+		-- skill que o nó dá e que a build também tem num grupo posto à mão: o grupo sai junto
+		local copias = copiasManuais(function(g) return g.source == "Tree:" .. ref end)
+		if #copias > 0 then
+			local olds = {}
+			r.aplicar = function() for i, g in ipairs(copias) do olds[i] = g.enabled; g.enabled = false end end
+			r.voltar = function() for i, g in ipairs(copias) do g.enabled = olds[i] end end
+		end
+		return r
 	end
 	error("peça desconhecida: " .. id)
 end
@@ -2960,24 +3002,148 @@ local function semPecas(ids, X, fn)
 	if not ok then error(res) end
 	return res
 end
+-- auditoria 12/12: além de dano e golpes, os números que o PoB calcula e que uma peça pode mexer sozinha
+-- (spirit, regeneração, tempo de sobrevivência, totem...). Sem eles, peça útil aparecia como "rende zero".
+local MAIS_KEYS = { "Spirit", "SpiritUnreserved", "ManaUnreserved", "LifeUnreserved", "ManaRegenRecovery", "LifeRegenRecovery",
+	"EnergyShieldRegenRecovery", "EHPSurvivalTime", "TotalEHP", "Armour", "Evasion", "EffectiveMovementSpeedMod", "ManaCost",
+	"ManaPerSecondCost", "Speed", "CritChance", "TotemLife", "TotemPlacementTime", "TotemDurationMod", "ActiveTotemLimit",
+	"LifeLeechGainRate", "ManaLeechGainRate", "StunThreshold", "AilmentThreshold" }
 local function medidaPeca(tracks, ov)
 	local out = calcComX(tracks, ov).player.output
+	local mais = {}
+	for _, k in ipairs(MAIS_KEYS) do mais[k] = finito(out[k]) end
+	local req = {}
+	for _, a in ipairs({ "Str", "Dex", "Int" }) do
+		local r, v = finito(out["Req" .. a]), finito(out[a])
+		if r and v and r > v then req[a] = { req = r, tem = v } end
+	end
 	return { dps = finito(out.CombinedDPS), foco = focoDe(out), golpes = finito(out.TotalNumberOfHits), Life = finito(out.Life), EnergyShield = finito(out.EnergyShield), Mana = finito(out.Mana),
-		FireResist = finito(out.FireResist), ColdResist = finito(out.ColdResist), LightningResist = finito(out.LightningResist), ChaosResist = finito(out.ChaosResist) }
+		FireResist = finito(out.FireResist), ColdResist = finito(out.ColdResist), LightningResist = finito(out.LightningResist), ChaosResist = finito(out.ChaosResist),
+		mais = mais, reqFalta = next(req) and req or nil }
+end
+-- linhas de um nó que o PoB não entende (node.mods[i].extra): "sem dado", como as linhas de item
+local function nodeSemDado(node)
+	local lines = {}
+	for i, m in ipairs(node.mods or {}) do
+		if m.extra and node.sd and node.sd[i] then lines[#lines + 1] = node.sd[i] end
+	end
+	return lines
+end
+-- Custom Modifiers da aba Configuração: texto livre digitado por quem fez a build, sem fonte no jogo. Mede quanto
+-- tudo isso pesa e cada linha sozinha (tirar a linha e recalcular); diz também se o PoB entende a linha.
+local function customBlocks()
+	local cs = build.configTab.configSets and build.configTab.configSets[build.configTab.activeConfigSetId]
+	local list = cs and cs.customModsList or {}
+	local blocos, temTexto = {}, false
+	for _, b in ipairs(list) do
+		if b.enabled ~= false and b.text and #b.text > 0 then temTexto = true; blocos[#blocos + 1] = { dono = b, campo = "text" } end
+	end
+	local input = build.configTab.input
+	if not temTexto and type(input.customMods) == "string" and #input.customMods > 0 then blocos[#blocos + 1] = { dono = input, campo = "customMods" } end
+	return blocos
+end
+local function medirManuais(tracks)
+	local blocos = customBlocks()
+	local linhas = {}
+	for bi, b in ipairs(blocos) do
+		b.orig = b.dono[b.campo]
+		b.linhas = {}
+		for line in b.orig:gmatch("([^\n]*)\n?") do b.linhas[#b.linhas + 1] = line end
+		for li, line in ipairs(b.linhas) do
+			local t = StripEscapes(line):match("^%s*(.-)%s*$")
+			if t ~= "" then
+				local mods, extra = modLib.parseMod(t)
+				linhas[#linhas + 1] = { bloco = bi, i = li, texto = t, entende = (mods ~= nil and #mods > 0 and not extra) or false }
+			end
+		end
+	end
+	if #linhas == 0 then return nil end
+	local function medirCom(semLinha)
+		for _, b in ipairs(blocos) do
+			local keep = {}
+			for li, line in ipairs(b.linhas) do if not semLinha(b, li) then keep[#keep + 1] = line end end
+			b.dono[b.campo] = table.concat(keep, "\n")
+		end
+		build.configTab:BuildModList()
+		local ok, m = pcall(medidaPeca, tracks)
+		for _, b in ipairs(blocos) do b.dono[b.campo] = b.orig end
+		build.configTab:BuildModList()
+		if not ok then error(m) end
+		return m
+	end
+	local res = { sem = medirCom(function() return true end), linhas = {} }
+	for _, ln in ipairs(linhas) do
+		local item = { texto = ln.texto, entende = ln.entende }
+		if ln.entende then item.sem = medirCom(function(b, li) return b == blocos[ln.bloco] and li == ln.i end) end
+		res.linhas[#res.linhas + 1] = item
+	end
+	return res
+end
+-- Caixas da Configuração ligadas (diferentes do padrão do PoB, visíveis para esta build): quanto cada uma pesa.
+-- O app só confere a fonte das caixas do grafo de condições; o peso das outras fica à vista.
+local function medirCaixas(tracks)
+	local okList, vl = pcall(LoadModule, "Modules/ConfigOptions")
+	if not okList then return {} end
+	local input = build.configTab.input
+	local out = {}
+	for _, v in ipairs(vl) do
+		local val = v.var and input[v.var]
+		if val ~= nil and val ~= false and val ~= "" and type(val) ~= "string" and v.label and v.var ~= "customMods" then
+			local default = v.defaultState
+			local ctrl = build.configTab.varControls and build.configTab.varControls[v.var]
+			local shown = true
+			if ctrl and ctrl.IsShown then local okS, s = pcall(ctrl.IsShown, ctrl); shown = okS and s or false end
+			if shown and val ~= default then
+				input[v.var] = nil
+				build.configTab:BuildModList()
+				local ok, m = pcall(medidaPeca, tracks)
+				input[v.var] = val
+				build.configTab:BuildModList()
+				if ok then out[#out + 1] = { var = v.var, rotulo = (v.label:gsub("%^x%x%x%x%x%x%x", ""):gsub("%^%d", "")), valor = val, sem = m } end
+			end
+		end
+	end
+	return out
+end
+-- efeitos da gema que o PoB não calcula: stats do jogo sem mapa (statMap) no PoB. Ex.: Sione's Temper (chance de 8
+-- projéteis extras) não tem nenhum. Lista os ids do jogo, sem tradução inventada.
+statsSemMapa = function(gem)
+	local out = {}
+	local ge = gem.gemData and gem.gemData.grantedEffect or gem.grantedEffect
+	if not ge then return out end
+	local visto = {}
+	for _, set in ipairs(ge.statSets or {}) do
+		local names = {}
+		for _, cs in ipairs(set.constantStats or {}) do names[#names + 1] = cs[1] end
+		for _, st in ipairs(set.stats or {}) do names[#names + 1] = st end
+		for _, n in ipairs(names) do
+			local mapa = (set.statMap and set.statMap[n]) or data.skillStatMap[n]
+			if not mapa and not visto[n] and not n:match("^quality_display") then visto[n] = true; out[#out + 1] = n end
+		end
+	end
+	return out
 end
 local function pecasDaBuild(X)
 	local pecas = {}
 	for _, slot in ipairs(equipmentSlots()) do
 		local item = build.itemsTab.items[slot.selItemId]
 		if item then
+			local copias = {}
+			for _, g in ipairs(copiasManuais(function(g) return g.source and g.slot == slot.slotName end)) do copias[#copias + 1] = groupLabel(g) end
+			-- frasco e patuá só entram na conta do PoB se estiverem ligados na tela de itens
+			local desligado = (slot.slotName:match("^Flask") or slot.slotName:match("^Charm")) and not slot.active or nil
 			pecas[#pecas + 1] = { id = "item:" .. slot.slotName, tipo = "item", slot = slot.slotName, nome = item.name, raridade = item.rarity,
-				semDado = unsupportedLines(item), raw = item:BuildRaw() }
+				semDado = unsupportedLines(item), raw = item:BuildRaw(), skillsJunto = #copias > 0 and copias or nil, desligado = desligado }
 		end
 	end
 	local groups = build.skillsTab.socketGroupList
 	if X then
 		for i, gem in ipairs(groups[X.group].gemList or {}) do
-			if isSupport(gem) and gem.enabled ~= false then pecas[#pecas + 1] = { id = "sup:" .. i, tipo = "suporte", nome = gemName(gem), gemId = gem.gemId, nivel = gem.level } end
+			if isSupport(gem) and gem.enabled ~= false then
+				local semMapa = statsSemMapa(gem)
+				pecas[#pecas + 1] = { id = "sup:" .. i, tipo = "suporte", nome = gemName(gem), gemId = gem.gemId, nivel = gem.level,
+					statsSemDado = #semMapa > 0 and semMapa or nil }
+			end
 		end
 	end
 	for gi, g in ipairs(groups) do
@@ -2992,8 +3158,14 @@ local function pecasDaBuild(X)
 	end
 	for id, node in pairs(build.spec.allocNodes) do
 		if node.type == "Notable" or node.type == "Keystone" or (node.ascendancyName and node.type ~= "AscendClassStart") then
+			local junto = {}
+			for _, d in ipairs(node.depends or {}) do if d ~= node and d.alloc then junto[#junto + 1] = { id = d.id, nome = d.dn or d.name } end end
+			table.sort(junto, function(a, b) return a.id < b.id end)
+			local copias = {}
+			for _, g in ipairs(copiasManuais(function(g) return g.source == "Tree:" .. id end)) do copias[#copias + 1] = groupLabel(g) end
 			pecas[#pecas + 1] = { id = "no:" .. id, tipo = node.ascendancyName and "ascensao" or (node.type == "Keystone" and "chave" or "notavel"), nome = node.dn or node.name, noId = id,
-				ascensao = node.ascendancyName }
+				ascensao = node.ascendancyName, semDado = nodeSemDado(node), junto = #junto > 0 and junto or nil, skillsJunto = #copias > 0 and copias or nil,
+				conjunto = (node.allocMode or 0) ~= 0 and node.allocMode or nil }
 		end
 	end
 	table.sort(pecas, function(a, b) return a.id < b.id end)
@@ -3062,6 +3234,11 @@ function commands.pecas_chave(p)
 			end
 			pc.nota = notaOf(pf, pctOf(base.golpes, m.golpes), pesos)
 		else pc.erro = tostring(m) end
+		-- nó de caminho: quanto rende com os nós que só se ligam por ele (à parte; a nota fica a do nó sozinho)
+		if pc.junto then
+			local okJ, mj = pcall(semPecas, { "+" .. pc.id }, X, function(ov) return medidaPeca(tracks, ov) end)
+			if okJ then pc.semJunto = mj end
+		end
 	end
 	-- candidatos a par: grafo + as 8 peças que mais pesam (pela nota), duas a duas
 	local pares = {}
@@ -3089,7 +3266,22 @@ function commands.pecas_chave(p)
 		if ok then pr.sem = m; out[#out + 1] = pr end
 	end
 	for _, pc in ipairs(pecas) do pc.semDado = (pc.semDado and #pc.semDado > 0) and pc.semDado or nil end
-	return { base = base, pecas = pecas, pares = out, candidatos = #pares }
+	-- auditoria 12/12: o que mexe no número sem ser peça (texto à mão e caixas), conjunto de arma e limite de totens
+	local okM, manuais = pcall(medirManuais, tracks)
+	local okC, caixas = pcall(medirCaixas, tracks)
+	local env = calcComX(tracks)
+	local set2 = 0
+	for _, g in ipairs(build.skillsTab.socketGroupList) do if g.enabled ~= false and g.set1 == false and g.set2 ~= false then set2 = set2 + 1 end end
+	local totens
+	local cfgTot = build.configTab.input.TotemsSummoned
+	local lim = finito(env.player.output.ActiveTotemLimit)
+	if type(cfgTot) == "number" and lim then
+		local dobro = env.player.modDB:Flag(nil, "AncestralBond") and true or false
+		totens = { config = cfgTot, limitePob = lim, dobroNaoCalculado = dobro or nil }
+	end
+	return { base = base, pecas = pecas, pares = out, candidatos = #pares,
+		manuais = okM and manuais or nil, caixas = okC and caixas or nil,
+		conjuntoPob = env.weaponSet, gruposSoConjunto2 = set2, totens = totens }
 end
 
 -- =============================================================================================

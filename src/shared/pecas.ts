@@ -4,16 +4,87 @@
 //   Par (A, B) = quanto A rende com B na build e quanto rende sem B (tirando B antes). Se A rende bem mais com B,
 //   as duas se completam (sinergia). Se rende bem mais sem B, as duas mexem no mesmo número (se sobrepõem).
 //   Peças independentes só multiplicam: A rende o mesmo com ou sem B (fator 1).
-export interface Medida { dps?: number; golpes?: number; Life?: number; EnergyShield?: number; Mana?: number; FireResist?: number; ColdResist?: number; LightningResist?: number; ChaosResist?: number }
+export interface Medida {
+  dps?: number; golpes?: number; Life?: number; EnergyShield?: number; Mana?: number; FireResist?: number; ColdResist?: number; LightningResist?: number; ChaosResist?: number
+  /** outros números do PoB que uma peça pode mexer sozinha (auditoria 12/12) */
+  mais?: Partial<Record<MaisKey, number>> | Record<string, never>
+  /** atributo que fica faltando para os requisitos: { Int: { req, tem } } */
+  reqFalta?: Partial<Record<'Str' | 'Dex' | 'Int', { req: number; tem: number }>>
+}
 export type PecaTipo = 'item' | 'suporte' | 'habilidade' | 'notavel' | 'chave' | 'ascensao'
 export interface Peca {
   id: string; tipo: PecaTipo; nome: string; slot?: string; raridade?: string; semDado?: string[] | Record<string, never>; raw?: string
   gemId?: string; nivel?: number; gems?: { id: string; level?: number; quality?: number }[] | Record<string, never>; daItem?: boolean
   noId?: number; ascensao?: string; sem?: Medida; nota?: number; erro?: string
+  /** nós que só se ligam por este (caminho, nó de escolha) e a build sem o nó e sem eles */
+  junto?: { id: number; nome: string }[]; semJunto?: Medida
+  /** grupos de habilidade que existem por causa da peça e saem junto */
+  skillsJunto?: string[]
+  /** nó do conjunto de arma 1 ou 2 */
+  conjunto?: number
+  /** frasco/patuá desligado na conta do PoB */
+  desligado?: boolean
+  /** stats do jogo da gema de suporte que o PoB não calcula (ids do jogo) */
+  statsSemDado?: string[]
   /** preenchidos pelo app */ nomePt?: string
 }
 export interface ParMotor { a: string; b: string; estado?: string; estadoPt?: string; linha?: string; sem: Medida }
-export interface PecasResult { base: Medida; pecas: Peca[] | Record<string, never>; pares: ParMotor[] | Record<string, never>; candidatos: number }
+export interface LinhaManual { texto: string; entende: boolean; sem?: Medida }
+export interface CaixaPeso { var: string; rotulo: string; valor: boolean | number; sem: Medida }
+export interface PecasResult {
+  base: Medida; pecas: Peca[] | Record<string, never>; pares: ParMotor[] | Record<string, never>; candidatos: number
+  /** Custom Modifiers da Configuração: texto livre de quem fez a build, sem fonte do jogo */
+  manuais?: { sem: Medida; linhas: LinhaManual[] | Record<string, never> }
+  /** caixas ligadas da Configuração e a build sem cada uma */
+  caixas?: CaixaPeso[] | Record<string, never>
+  /** conjunto de arma que o PoB usa na conta; grupos marcados só no conjunto 2 */
+  conjuntoPob?: number; gruposSoConjunto2?: number
+  /** "# de totens" da Configuração x limite que o PoB calcula */
+  totens?: { config: number; limitePob: number; dobroNaoCalculado?: boolean }
+}
+
+/** auditoria 12/12: números a mais que a medida olha, com o nome em português; menor = quanto menor, melhor */
+export const MAIS: Record<string, { pt: string; menor?: boolean }> = {
+  Spirit: { pt: 'spirit' }, SpiritUnreserved: { pt: 'spirit livre' }, ManaUnreserved: { pt: 'mana livre' }, LifeUnreserved: { pt: 'vida livre' },
+  ManaRegenRecovery: { pt: 'regeneração de mana' }, LifeRegenRecovery: { pt: 'regeneração de vida' }, EnergyShieldRegenRecovery: { pt: 'regeneração de escudo de energia' },
+  EHPSurvivalTime: { pt: 'tempo de sobrevivência' }, TotalEHP: { pt: 'vida efetiva' }, Armour: { pt: 'armadura' }, Evasion: { pt: 'evasão' },
+  EffectiveMovementSpeedMod: { pt: 'velocidade de movimento' }, ManaCost: { pt: 'custo de mana', menor: true }, ManaPerSecondCost: { pt: 'custo de mana por segundo', menor: true },
+  Speed: { pt: 'velocidade de uso' }, CritChance: { pt: 'chance de crítico' }, TotemLife: { pt: 'vida do totem' }, TotemPlacementTime: { pt: 'tempo para pôr o totem', menor: true },
+  TotemDurationMod: { pt: 'duração do totem' }, ActiveTotemLimit: { pt: 'limite de totens' }, LifeLeechGainRate: { pt: 'roubo de vida' }, ManaLeechGainRate: { pt: 'roubo de mana' },
+  StunThreshold: { pt: 'limite de atordoamento' }, AilmentThreshold: { pt: 'limite de ailment' },
+}
+export type MaisKey = keyof typeof MAIS
+
+/** o que a peça rende nos números a mais (com ela / sem ela − 1, sinal trocado quando menor é melhor) */
+export function rendeMais(base: Medida, sem?: Medida): { key: string; pt: string; pct: number }[] {
+  const out: { key: string; pt: string; pct: number }[] = []
+  const b = (base.mais ?? {}) as Record<string, number>, s = (sem?.mais ?? {}) as Record<string, number>
+  for (const [k, info] of Object.entries(MAIS)) {
+    const com = b[k], sm = s[k]
+    if (typeof com !== 'number' || typeof sm !== 'number' || Math.abs(com - sm) <= 1e-9 * Math.max(1, Math.abs(com))) continue
+    const r = info.menor ? rende(sm, com) : rende(com, sm)
+    if (r !== undefined) out.push({ key: k, pt: info.pt, pct: r })
+  }
+  return out.sort((x, y) => Math.abs(y.pct) - Math.abs(x.pct))
+}
+
+export type MotivoZero = 'outros' | 'caminho' | 'semDado' | 'conjunto2' | 'desligado' | 'nada'
+/** Para peça que não mexe no dano nem nos golpes: por quê. Uma peça só é "não rende nada que o PoB calcule" se
+ * não mexe em nenhum número medido, não é caminho para outros nós, não tem linha sem dado, não é do conjunto de arma 2
+ * e não está desligada. */
+export function motivoZero(base: Medida, p: Peca): MotivoZero[] | undefined {
+  if (!p.sem) return undefined
+  const igual = (a?: number, b?: number) => a === b || (typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a)))
+  const outros = ['Life', 'EnergyShield', 'Mana', 'FireResist', 'ColdResist', 'LightningResist', 'ChaosResist'] as const
+  if (!igual(base.dps, p.sem.dps) || !igual(base.golpes, p.sem.golpes)) return undefined
+  const m: MotivoZero[] = []
+  if (rendeMais(base, p.sem).length || outros.some((k) => !igual(base[k], p.sem![k])) || p.sem.reqFalta) m.push('outros')
+  if (p.junto?.length && p.semJunto && (!igual(base.dps, p.semJunto.dps) || !igual(base.golpes, p.semJunto.golpes) || rendeMais(base, p.semJunto).length)) m.push('caminho')
+  if ((Array.isArray(p.semDado) && p.semDado.length) || p.statsSemDado?.length) m.push('semDado')
+  if (p.conjunto === 2) m.push('conjunto2')
+  if (p.desligado) m.push('desligado')
+  return m.length ? m : ['nada']
+}
 
 /** quanto a peça rende hoje, em %: com ela / sem ela − 1. Sem dado se o número some (0 ou ausente). */
 export function rende(com?: number, sem?: number): number | undefined {
