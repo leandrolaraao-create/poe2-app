@@ -5,7 +5,7 @@
 import { computed, ref } from 'vue'
 import type { SkillRef } from '@shared/ascRank'
 import type { ImportResult } from '@shared/ipc'
-import { lerPecas, rende, type Peca, type PecasResult } from '@shared/pecas'
+import { lerPecas, motivoZero, rende, rendeMais, type Medida, type Peca, type PecasResult } from '@shared/pecas'
 import { pctTxt } from '@shared/nota'
 import { gemPt } from '@shared/gemNames'
 import { nodePt } from '@shared/nodeNames'
@@ -73,6 +73,28 @@ async function trazer(): Promise<void> {
   } catch (e) { erro.value = (e as Error).message } finally { busy.value = false }
 }
 const erroDe = (id: string) => feitas.value?.find((f) => f.id === id)
+
+// auditoria 12/12: por que uma peça não mexe no dano nem nos golpes, e o que mexe no número sem ser peça
+const maisTxt = (p: Peca) => (res.value ? rendeMais(res.value.base, p.sem).slice(0, 4).map((m) => `${m.pt} ${pctTxt(m.pct)}`).join(' · ') : '')
+const zeroDe = (p: Peca) => (res.value ? motivoZero(res.value.base, p) : undefined)
+const resumoZero = computed(() => {
+  const ps = lido.value?.pecas ?? []
+  const z = ps.map((p) => zeroDe(p)).filter((m): m is NonNullable<ReturnType<typeof zeroDe>> => !!m)
+  // cada peça conta uma vez, no primeiro motivo da ordem abaixo
+  const ordem = ['outros', 'caminho', 'semDado', 'desligado', 'conjunto2', 'nada'] as const
+  const c: Record<string, number> = {}
+  for (const m of z) { const k = ordem.find((o) => m.includes(o))!; c[k] = (c[k] ?? 0) + 1 }
+  return { total: z.length, outros: c.outros ?? 0, caminho: c.caminho ?? 0, semDado: (c.semDado ?? 0) + (c.desligado ?? 0), conjunto2: c.conjunto2 ?? 0, nada: c.nada ?? 0 }
+})
+const ATTR: Record<string, string> = { Str: 'Força', Dex: 'Destreza', Int: 'Inteligência' }
+const reqTxt = (m?: Medida) => Object.entries(m?.reqFalta ?? {}).map(([a, v]) => `${ATTR[a] ?? a} ${v!.tem} de ${v!.req}`).join(', ')
+const pesoDps = (m?: Medida) => rende(res.value?.base.dps, m?.dps)
+const linhasManuais = computed(() => (Array.isArray(res.value?.manuais?.linhas) ? res.value!.manuais!.linhas as import('@shared/pecas').LinhaManual[] : []))
+const caixasPeso = computed(() => (Array.isArray(res.value?.caixas) ? res.value!.caixas as import('@shared/pecas').CaixaPeso[] : [])
+  .map((c) => ({ ...c, dps: pesoDps(c.sem), golpes: rende(res.value?.base.golpes, c.sem.golpes), mais: res.value ? rendeMais(res.value.base, c.sem).slice(0, 3) : [] }))
+  .filter((c) => (c.dps ?? 0) !== 0 || (c.golpes ?? 0) !== 0 || c.mais.length)
+  .sort((a, b) => Math.abs(b.dps ?? 0) - Math.abs(a.dps ?? 0)))
+const temSet2 = computed(() => (lido.value?.pecas ?? []).filter((p) => p.conjunto === 2).length)
 </script>
 
 <template>
@@ -95,6 +117,14 @@ const erroDe = (id: string) => feitas.value?.find((f) => f.id === id)
           <td><input v-model="marcadas" type="checkbox" :value="p.id" :disabled="busy || !podeTrazer(p)" :title="podeTrazer(p) ? 'trazer e travar' : 'vem de item: traga o item'" /></td>
           <td><span class="tag">{{ TIPO[p.tipo] }}</span><span v-if="unico(p)" class="tag unico">único</span> {{ nome(p) }}
             <div v-if="p.semDado?.length" class="muted mini">sem dado (o PoB não calcula): {{ (p.semDado as string[]).join(' · ') }}</div>
+            <div v-if="p.statsSemDado?.length" class="muted mini">sem dado: a gema tem efeitos que o PoB não calcula (ids do jogo: {{ p.statsSemDado.join(', ') }})</div>
+            <div v-if="p.desligado" class="muted mini">sem dado: desligado na conta do PoB (frasco e patuá só contam se ligados)</div>
+            <div v-if="p.conjunto" class="muted mini">ponto do conjunto de arma {{ p.conjunto }}<template v-if="p.conjunto !== res.conjuntoPob">: o PoB só conta para habilidades marcadas só no conjunto {{ p.conjunto }} ({{ res.gruposSoConjunto2 ? `${res.gruposSoConjunto2} grupo(s) marcado(s)` : 'nenhuma nesta build' }})</template></div>
+            <div v-if="p.junto?.length" class="mini">caminho para {{ p.junto.length }} nó(s) pego(s) que só se ligam por ela<template v-if="p.junto.length <= 4"> ({{ p.junto.map((j) => nodePt(j.id, j.nome) ?? j.nome).join(', ') }})</template>: com eles, rende {{ fmt(rende(res.base.dps, p.semJunto?.dps)) }} no dano e {{ fmt(rende(res.base.golpes, p.semJunto?.golpes)) }} nos golpes</div>
+            <div v-if="p.skillsJunto?.length" class="mini">a habilidade sai junto: {{ p.skillsJunto.map((x) => x.split(' + ').map((g) => gemPt(g) ?? g).join(' + ')).join('; ') }}</div>
+            <div v-if="maisTxt(p)" class="mini">rende também: {{ maisTxt(p) }}</div>
+            <div v-if="reqTxt(p.sem)" class="perda mini">sem ela faltam atributos: {{ reqTxt(p.sem) }}</div>
+            <div v-if="zeroDe(p)?.[0] === 'nada'" class="muted mini">não mexe em nenhum número que o PoB calcula nesta build</div>
             <div v-if="p.erro" class="perda mini">{{ p.erro }}</div>
             <div v-if="erroDe(p.id)" :class="erroDe(p.id)!.ok ? 'ganho mini' : 'perda mini'">{{ erroDe(p.id)!.ok ? 'trazida e travada' : erroDe(p.id)!.erro }}</div></td>
           <td :class="{ ganho: (rendeDps(p) ?? 0) > 0, perda: (rendeDps(p) ?? 0) < 0 }">{{ fmt(rendeDps(p)) }}</td>
@@ -103,6 +133,49 @@ const erroDe = (id: string) => feitas.value?.find((f) => f.id === id)
         </tr>
       </table>
       <p class="muted mini">"Rende" = com a peça / sem a peça − 1. Nota = quanto a nota cai sem ela (pesos da aba Critérios). Por padrão aparecem as {{ MOSTRA }} que mais pesam.</p>
+      <p v-if="resumoZero.total" class="mini">
+        {{ resumoZero.total }} peça(s) não mexem no dano de {{ xNome }} nem nos golpes. Delas, {{ resumoZero.outros }} rendem em outros números do PoB
+        (spirit, regeneração, tempo de sobrevivência, totem), {{ resumoZero.caminho }} são caminho para nós que rendem, {{ resumoZero.semDado }} têm efeito que o PoB não calcula (sem dado),
+        {{ resumoZero.conjunto2 }} são do conjunto de arma 2 e {{ resumoZero.nada }} não mexem em nada que o PoB calcule.
+        "Zero no PoB" não quer dizer inútil: marque "mostrar todas" para ver cada uma.
+      </p>
+
+      <template v-if="res.manuais">
+        <h4>Efeitos digitados à mão (Custom Modifiers)</h4>
+        <p class="mini">
+          A aba Configuração desta build tem texto livre de quem a montou, sem fonte do jogo. Ele pesa
+          <b :class="{ perda: (pesoDps(res.manuais.sem) ?? 0) > 0 }">{{ fmt(pesoDps(res.manuais.sem)) }}</b> no dano de {{ xNome }}
+          (com o texto / sem o texto − 1). Os números das peças acima contam esse texto como se fosse da build; uma peça cujo
+          efeito está nele (por exemplo, um item com algo encaixado que o PoB não mostra) aparece rendendo menos do que rende.
+        </p>
+        <ul class="mini">
+          <li v-for="(l, i) in linhasManuais" :key="i">"{{ l.texto }}":
+            <template v-if="!l.entende"><span class="muted">o PoB não entende (não entra na conta)</span></template>
+            <template v-else>rende {{ fmt(pesoDps(l.sem)) }} no dano<template v-if="res && rendeMais(res.base, l.sem).length">; {{ rendeMais(res.base, l.sem).slice(0, 2).map((m) => `${m.pt} ${pctTxt(m.pct)}`).join(' · ') }}</template></template>
+          </li>
+        </ul>
+      </template>
+
+      <template v-if="caixasPeso.length || res.totens">
+        <h4>Caixas ligadas na Configuração</h4>
+        <p class="muted mini">Quanto cada caixa ligada pesa (a build com a caixa / a build com a caixa no padrão do PoB − 1). A fonte de cada uma não é conferida aqui: a aba Condições confere as do grafo de condições.</p>
+        <p v-if="res.totens && res.totens.config > res.totens.limitePob" class="perda mini">
+          "# de totens" está em {{ res.totens.config }}, mas o limite que o PoB calcula é {{ res.totens.limitePob }}.
+          <template v-if="res.totens.dobroNaoCalculado">A chave Ancestral Bond diz "Your Totem Limit is doubled" e o PoB não entende essa linha: pelo texto, o limite seria {{ res.totens.limitePob * 2 }}.</template>
+        </p>
+        <table class="tab mini">
+          <tr><th>Caixa</th><th>Valor</th><th>Pesa no dano</th><th>Nos golpes</th><th>Outros</th></tr>
+          <tr v-for="c in caixasPeso" :key="c.var">
+            <td>{{ c.rotulo }}</td><td>{{ c.valor === true ? 'ligada' : c.valor }}</td>
+            <td>{{ fmt(c.dps) }}</td><td>{{ fmt(c.golpes) }}</td><td>{{ c.mais.map((m) => `${m.pt} ${pctTxt(m.pct)}`).join(' · ') }}</td>
+          </tr>
+        </table>
+      </template>
+
+      <p v-if="temSet2 && res.conjuntoPob !== 2" class="mini">
+        {{ temSet2 }} peça(s) da lista são pontos do conjunto de arma 2. O PoB faz a conta no conjunto {{ res.conjuntoPob }} e só aplica nós do
+        conjunto 2 a habilidades marcadas só nesse conjunto. Se a maldição lançada no conjunto 2 mantém a força depois de voltar ao conjunto 1: sem dado.
+      </p>
 
       <h4>Pares</h4>
       <p class="muted mini">
