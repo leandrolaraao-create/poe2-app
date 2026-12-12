@@ -3288,6 +3288,151 @@ function commands.ref_sets()
 		active = { spec = t.activeSpec, itemSet = it.activeItemSetId, skillSet = sk.activeSkillSetId, configSet = cf.activeConfigSetId } }
 end
 
+-- =============================================================================================
+-- Roteiro rumo ao alvo (12/12): a build de referência vira uma lista em ordem, etapa por etapa (as árvores que o autor
+-- salvou). Em cada etapa: os nós que entram (na ordem em que dá para pegar, ligados ao que já está pego; entre os que dá,
+-- primeiro o de maior nota medida no PoB com a skill X) e os que saem (respec). Gemas e itens: o autor salva um conjunto
+-- por build ou por etapa; o app diz o nível que o jogo pede para cada um (requisito de nível da gema e do item), sem
+-- inventar quando o autor trocou. Pontos de ascensão: o PoB não diz em que nível cada provação é feita ("sem dado").
+local function nosDaArvore()
+	local t = {}
+	for id, n in pairs(build.spec.allocNodes) do
+		if n.type ~= "ClassStart" and n.type ~= "AscendClassStart" then t[id] = n end
+	end
+	return t
+end
+local function nomeNo(n)
+	return n.dn or n.name or tostring(n.id)
+end
+function commands.roteiro_ref(p)
+	requireBuild()
+	local t = build.treeTab
+	local ativo = t.activeSpec
+	local tracks = validTracks(p)
+	local X = tracks[1]
+	local pesos = p.pesos or {}
+	local function calc(ov)
+		ov = ov or {}
+		if X then
+			ov.mainSocketGroup = X.group
+			return withSkill(X, function() return runCalc(ov) end)
+		end
+		return runCalc(ov)
+	end
+	-- nós de cada etapa
+	local etapas = {}
+	for i, s in ipairs(t.specList or {}) do
+		if i ~= t.activeSpec then t:SetActiveSpec(i, true); refresh() end
+		local used, ascUsed = build.spec:CountAllocNodes()
+		local nos = {}
+		for id, n in pairs(nosDaArvore()) do nos[id] = { name = nomeNo(n), asc = n.ascendancyName and true or false, attr = n.isAttribute and true or nil } end
+		local o = calc().player.output
+		etapas[i] = { id = i, title = s.title or "Default", points = used, ascPoints = ascUsed, nos = nos,
+			stats = { dps = dpsOf(calc()), life = o.Life, es = o.EnergyShield, hits = o.TotalNumberOfHits } }
+	end
+	local calculos = 0
+	local nosDe = {}
+	for i, e in ipairs(etapas) do nosDe[i] = e.nos end
+	-- ordem dos nós novos de cada etapa, medida na árvore da etapa anterior (a 1ª parte do início da classe)
+	for i, e in ipairs(etapas) do
+		local prev = i > 1 and nosDe[i - 1] or {}
+		local add, rem = {}, {}
+		for id, x in pairs(e.nos) do if not prev[id] then add[#add + 1] = id end end
+		for id, x in pairs(prev) do if not e.nos[id] then rem[#rem + 1] = { id = id, name = x.name, asc = x.asc } end end
+		table.sort(add); table.sort(rem, function(a, b) return a.id < b.id end)
+		if i > 1 then t:SetActiveSpec(i - 1, true) else t:SetActiveSpec(i, true) end
+		refresh()
+		local spec = build.spec
+		local remove = {}
+		local tem = {}
+		if i > 1 then
+			for _, r in ipairs(rem) do local n = spec.nodes[r.id]; if n then remove[n] = true; remove[r.id] = true end end
+			for id in pairs(prev) do if e.nos[id] then tem[id] = true end end
+		end
+		-- na 1ª etapa a medida parte da árvore sem nada (só o início da classe)
+		if i == 1 then for id, n in pairs(nosDaArvore()) do remove[n] = true; remove[id] = true end end
+		for id, n in pairs(spec.allocNodes) do if n.type == "ClassStart" or n.type == "AscendClassStart" then tem[id] = true end end
+		local postos = {}
+		local base = calc({ addNodes = {}, removeNodes = remove }).player.output
+		local bF, bH = focoDe(base), base.TotalNumberOfHits
+		local falta = {}
+		for _, id in ipairs(add) do falta[id] = true end
+		local ordem = {}
+		while next(falta) do
+			local best, bestNota, livres = nil, nil, {}
+			for _, id in ipairs(add) do
+				local n = spec.nodes[id]
+				if falta[id] and n then
+					local ligado = false
+					for _, l in ipairs(n.linked or {}) do if tem[l.id] then ligado = true; break end end
+					if ligado then livres[#livres + 1] = id end
+				end
+			end
+			-- nó que o PoB deixa pegar sem ligação (joia, ascensão de outra raiz): entra pela ordem do número
+			if #livres == 0 then
+				for _, id in ipairs(add) do if falta[id] then livres[1] = id; break end end
+			end
+			for _, id in ipairs(livres) do
+				local n = spec.nodes[id]
+				local nota
+				if n then
+					local addN = {}
+					for _, o in ipairs(postos) do addN[o] = true end
+					addN[n] = true
+					local out = calc({ addNodes = addN, removeNodes = remove }).player.output
+					calculos = calculos + 1
+					nota = notaOf(pctFoco(bF, out), pctOf(bH, out.TotalNumberOfHits), pesos)
+				end
+				if not best or (nota or -1e9) > (bestNota or -1e9) or ((nota or -1e9) == (bestNota or -1e9) and id < best) then best, bestNota = id, nota end
+			end
+			local n = spec.nodes[best]
+			ordem[#ordem + 1] = { id = best, name = e.nos[best].name, asc = e.nos[best].asc, attr = e.nos[best].attr, nota = bestNota }
+			falta[best] = nil
+			tem[best] = true
+			if n then
+				postos[#postos + 1] = n
+				local addN = {}
+				for _, o in ipairs(postos) do addN[o] = true end
+				local out = calc({ addNodes = addN, removeNodes = remove }).player.output
+				calculos = calculos + 1
+				bF, bH = focoDe(out), out.TotalNumberOfHits
+			end
+		end
+		e.add, e.remove, e.nos = ordem, rem, nil
+	end
+	if t.activeSpec ~= ativo then t:SetActiveSpec(ativo, true) end
+	refresh()
+	-- gemas: nível do jogo que libera cada uma (requisito da gema no nível 1 dela) e o nível posto pelo autor
+	local gemas = {}
+	for gi, g in ipairs(build.skillsTab.socketGroupList) do
+		for _, gem in ipairs(g.gemList or {}) do
+			local gd = gem.gemData
+			if gd and gd.grantedEffect and gd.grantedEffect.levels then
+				local lv1 = gd.grantedEffect.levels[gemMinLevel(gd)]
+				local lvA = gd.grantedEffect.levels[gem.level or 1]
+				gemas[#gemas + 1] = { grupo = gi, rotulo = g.label, name = gemName(gem), id = gem.gemId, support = isSupport(gem), level = gem.level, tier = gd.Tier,
+					libera = lv1 and lv1.levelRequirement or nil, pedeNivel = lvA and lvA.levelRequirement or nil, daItem = g.source and true or nil, enabled = g.enabled ~= false and gem.enabled ~= false }
+			end
+		end
+	end
+	-- itens equipados: requisito de nível do item (o que o PoB lê do item)
+	local itens = {}
+	for _, slot in ipairs(equipmentSlots()) do
+		local item = build.itemsTab.items[slot.selItemId]
+		if item then
+			itens[#itens + 1] = { slot = slot.slotName, name = item.name, base = item.baseName, rarity = item.rarity,
+				nivel = (item.requirements and (item.requirements.level or 0) > 0 and item.requirements.level) or (item.base and item.base.req and (item.base.req.level or 0) > 0 and item.base.req.level) or nil }
+		end
+	end
+	for nodeId, itemId in pairs(build.spec.jewels or {}) do
+		local item = build.itemsTab.items[itemId]
+		if item and build.spec.allocNodes[nodeId] then
+			itens[#itens + 1] = { slot = "Jewel " .. nodeId, name = item.name, base = item.baseName, rarity = item.rarity, nivel = item.requirements and (item.requirements.level or 0) > 0 and item.requirements.level or nil }
+		end
+	end
+	return { etapas = etapas, gemas = gemas, itens = itens, calculos = calculos, conjuntos = { itens = #(build.itemsTab.itemSetOrderList or {}), gemas = #(build.skillsTab.skillSetOrderList or {}) } }
+end
+
 -- Escolhe a etapa e devolve o perfil: resumo do PoB, falta de resistência até o limite e o dano de cada habilidade.
 function commands.ref_profile(p)
 	requireBuild()

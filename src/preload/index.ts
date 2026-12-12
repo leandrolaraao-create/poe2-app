@@ -58,6 +58,7 @@ const api: AppApi = {
   refCarregar: (code) => ipcRenderer.invoke('ref:carregar', code),
   refEtapa: (sel) => ipcRenderer.invoke('ref:etapa', JSON.parse(JSON.stringify(sel))),
   refMinha: () => ipcRenderer.invoke('ref:minha'),
+  refRoteiro: (skillName) => ipcRenderer.invoke('ref:roteiro', skillName),
   refFaltaConfig: (sel) => ipcRenderer.invoke('ref:faltaConfig', JSON.parse(JSON.stringify(sel))),
   montarAplicarPassos: (passos, asc) => ipcRenderer.invoke('montar:aplicarPassos', JSON.parse(JSON.stringify(passos)), asc),
   montarAscensoes: () => ipcRenderer.invoke('montar:ascensoes'),

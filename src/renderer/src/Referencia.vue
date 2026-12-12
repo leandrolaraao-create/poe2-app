@@ -8,6 +8,7 @@ import { metasDaRef, refRows } from '@shared/refProfile'
 import { gameNum } from '@shared/numFormat'
 import { gemPt } from '@shared/gemNames'
 import PecasChave, { type Travas } from './PecasChave.vue'
+import Roteiro from './Roteiro.vue'
 import type { ImportResult } from '@shared/ipc'
 import type { FaltaConfigRow } from '@shared/conditions'
 
@@ -133,6 +134,7 @@ function usarMetas(): void {
         <div v-for="p in f.minhaPor" :key="'m' + p" class="muted">na sua: {{ p }}</div>
       </div>
       </div>
+      <Roteiro :skills="props.skills" />
       <PecasChave :skills="props.skills" :sel="sel" :versao="props.versao" @build="(r) => emit('build', r)" @travas="(t) => emit('travas', t)" />
     </template>
   </div>

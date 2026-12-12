@@ -216,6 +216,7 @@ export interface EngineCommands {
   set_config: { params: { name: 'resistancePenalty'; value: number | null } | { name: 'enemyIsBoss'; value: EnemyType | null } | { name: string; value: boolean | null }; result: BuildSummary }
   /** dataPath = caminho do condicoes.json, ou data = o texto dele; depois de carregado, pode vir vazio */
   conditions: { params: { dataPath?: string; data?: string }; result: ConditionsReport }
+  roteiro_ref: { params: { tracks?: { group: number; active: number }[]; pesos: { dano: number; defesa: number } }; result: import('./roteiro').RoteiroRef }
   conditions_honest: { params: { dataPath?: string; data?: string; ligar?: boolean }; result: { desligadas: ConditionBoxOff[] | Record<string, never>; ligadas: ConditionBoxOn[] | Record<string, never>; summary: BuildSummary } }
   conditions_supported: { params: { dataPath?: string; data?: string; todas?: boolean }; result: { caixas: ConditionSupported[] | Record<string, never> } }
   conditions_apply: { params: { dataPath?: string; data?: string }; result: { ligadas: ConditionBoxOn[] | Record<string, never>; summary: BuildSummary } }
