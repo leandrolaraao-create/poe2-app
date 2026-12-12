@@ -38,6 +38,10 @@ const partes = computed(() => SLOTS.map((s) => {
   const motivo = !it ? 'vazio' : props.travas?.slots.some((t) => t.slot === s) ? '🔒 travada' : it.rarity === 'UNIQUE' || it.rarity === 'RELIC' ? 'único: fica como está' : undefined
   return { slot: s, nome: it?.name ?? '', motivo }
 }).filter((p) => p.motivo !== 'vazio'))
+// 15h: skills de apoio (auras, heralds, maldições, marcas, buffs) e os suportes delas
+const fazApoio = ref(true)
+const manterApoio = ref(false)
+const maxApoio = ref<number>()
 // 15f: únicos e joias únicas (partes vazias também: a build pode começar sem item)
 const fazUni = ref(true)
 const joias = ref(true)
@@ -88,6 +92,7 @@ async function calcular(): Promise<void> {
       tracks: props.skills.map((s) => ({ group: s.group, active: s.active })),
       metas: { res: [...res.value] as TreeMetas['res'], life: life.value || undefined, mana: mana.value || undefined, es: es.value || undefined, dps: dps.value || undefined },
       supports: fazSup.value && !grupoX.value?.source ? { slots: nSup.value, keep: manter.value, keepIds: travadosX.value.map((g) => g.id!) } : undefined,
+      buffs: fazApoio.value ? { on: true, keep: manterApoio.value, maxSkills: maxApoio.value || undefined } : undefined,
       items: marcadas.value.length ? { slots: [...marcadas.value], level: nivel.value, range: faixa.value } : undefined,
       uniques: fazUnicos.value ? { slots: [...marcadasUni.value], jewels: joias.value, level: nivel.value, range: faixa.value, keep: manterUnicos.value } : undefined
     })
@@ -106,6 +111,7 @@ async function aplicar(): Promise<void> {
     const keep = sup ? (manter.value ? suportesHoje.value : travadosX.value).filter((g) => g.id).map((g) => ({ id: g.id!, level: g.level })) : []
     const r = await window.app.aplicarAutoItens({
       ...(sup ? { group: X.value!.group, supports: [...keep, ...sup.passos.map((p) => ({ id: p.id, level: p.level }))] } : {}),
+      ...(r0.apoio ? { buffs: { off: r0.apoio.desligados.map((d) => d.group), add: r0.apoio.grupos.slice(r0.apoio.mantidos).map((g) => ({ id: g.id!, level: g.level, supports: g.supports.map((x) => ({ id: x.id, level: x.level })) })) } } : {}),
       ...(r0.unicos?.postos.length ? { uniques: r0.unicos.postos.map((u) => ({ slot: u.slot, raw: u.raw })) } : {}),
       ...(r0.itens?.molds.length ? { molds: r0.itens.molds.map((m) => ({ slot: m.slot, mods: m.mods.map((x) => ({ list: x.list, modId: x.modId, range: x.range })) })) } : {})
     })
@@ -122,6 +128,8 @@ const fim = computed(() => {
   if (r.itens) return r.itens.vazio
   const ultUni = r.unicos?.passos.at(-1)
   if (ultUni) return { after: ultUni.after, dps: ultUni.dps }
+  const ultApoio = r.apoio?.passos.at(-1)
+  if (ultApoio) return { after: ultApoio.after, dps: ultApoio.dps }
   const ultSup = r.suportes?.passos.at(-1)
   return ultSup ? { after: ultSup.after, dps: ultSup.dps } : undefined
 })
@@ -155,7 +163,7 @@ const lista = (l: 'prefixes' | 'suffixes') => (l === 'prefixes' ? 'prefixo' : 's
   <div class="card">
     <h3>Suportes e itens automáticos</h3>
     <p class="muted mini">
-      O app escolhe os suportes da habilidade <b>{{ skillNome(X) || 'X' }}</b>, os únicos e os mods de cada item, nessa ordem, um por vez: enquanto
+      O app escolhe os suportes da habilidade <b>{{ skillNome(X) || 'X' }}</b>, as skills de apoio, os únicos e os mods de cada item, nessa ordem, um por vez: enquanto
       alguma meta falta, o que mais ajuda nela; com as metas batidas, o de maior nota (dano da {{ skillNome(X) || 'X' }} e
       golpes aguentados, com os pesos da aba Critérios). Os requisitos de atributo das gemas e dos itens sempre contam como meta,
       e nada que piore uma meta entra. Tudo calculado pelo PoB num motor separado. É uma estimativa: um por vez não garante o
@@ -173,6 +181,21 @@ const lista = (l: 'prefixes' | 'suffixes') => (l === 'prefixes' ? 'prefixo' : 's
         <span class="muted mini">hoje: {{ suportesHoje.map((g) => gemPt(g.name) ?? g.name).join(', ') || 'nenhum' }}. O jogo não diz quantos encaixes de suporte a sua gema tem: quem diz é você (padrão: os de hoje).
           Candidatos: as gemas de suporte comuns liberadas no seu nível e atributos que o PoB deixa apoiar a habilidade (linhagem fica de fora); uma de cada família.</span>
       </div>
+
+      <h4>Auras, heralds, maldições e buffs</h4>
+      <div class="opts">
+        <label><input v-model="fazApoio" type="checkbox" :disabled="busy" /> Escolher as skills de apoio</label>
+        <label><input v-model="manterApoio" type="checkbox" :disabled="busy || !fazApoio" /> Manter as que já tenho e só completar</label>
+        <label>No máximo <input v-model.number="maxApoio" type="number" min="1" max="20" class="num" placeholder="sem" :disabled="busy || !fazApoio" /> skills</label>
+      </div>
+      <p class="muted mini">
+        Candidatas: as gemas de skill comuns liberadas no seu nível e atributos com marca de aura, herald, maldição, marca,
+        buff, grito ou persistente (lacaios, companheiros, metas e transformações ficam de fora). Um por passo: uma skill
+        nova (no grupo dela) ou um suporte numa skill de apoio já posta, até 5 por grupo. Travas: o spirit livre não fica
+        negativo (se a build já está negativa, não piora), a mana livre não fica abaixo do custo da {{ skillNome(X) || 'X' }},
+        e a skill posta precisa funcionar (o PoB desliga, por exemplo, skill que pede outra arma). "Do zero" desliga as
+        skills de apoio de hoje (não apaga). O jogo não diz quantas gemas você pode ter: o teto, se quiser, é você que diz.
+      </p>
 
       <h4>Únicos e joias únicas</h4>
       <div class="opts">
@@ -218,7 +241,7 @@ const lista = (l: 'prefixes' | 'suffixes') => (l === 'prefixes' ? 'prefixo' : 's
         <label>Dano por segundo mínimo de {{ skillNome(X) }} <input v-model.number="dps" type="number" min="0" class="num2" :disabled="busy" /></label>
       </div>
       <div class="opts">
-        <button :disabled="busy || (!fazSup && !marcadas.length && !fazUnicos)" @click="calcular">{{ busy && !result ? 'Calculando…' : 'Calcular' }}</button>
+        <button :disabled="busy || (!fazSup && !marcadas.length && !fazUnicos && !fazApoio)" @click="calcular">{{ busy && !result ? 'Calculando…' : 'Calcular' }}</button>
         <button v-if="busy && !result" @click="cancelar">Cancelar</button>
         <span v-if="busy && prog" class="muted mini">{{ prog.fase }}: {{ prog.passos }} de {{ prog.total }}</span>
       </div>
@@ -226,8 +249,8 @@ const lista = (l: 'prefixes' | 'suffixes') => (l === 'prefixes' ? 'prefixo' : 's
 
       <template v-if="result">
         <p>
-          <b><template v-if="result.suportes">{{ result.suportes.passos.length }} suporte(s)</template><template v-if="result.unicos">{{ result.suportes ? ', ' : '' }}{{ result.unicos.passos.length }} troca(s) por único</template><template v-if="(result.suportes || result.unicos) && result.itens"> e </template><template v-if="result.itens">{{ result.itens.passos.length }} mod(s) em {{ result.itens.molds.length }} molde(s)</template>.</b>
-          <span class="muted"><template v-if="result.suportes"> Suportes: {{ result.suportes.motivo }}.</template><template v-if="result.unicos"> Únicos: {{ result.unicos.motivo }}.</template><template v-if="result.itens"> Itens: {{ result.itens.motivo }}.</template></span>
+          <b><template v-if="result.suportes">{{ result.suportes.passos.length }} suporte(s)</template><template v-if="result.apoio">{{ result.suportes ? ', ' : '' }}{{ result.apoio.passos.length }} passo(s) de skill de apoio</template><template v-if="result.unicos">{{ result.suportes || result.apoio ? ', ' : '' }}{{ result.unicos.passos.length }} troca(s) por único</template><template v-if="(result.suportes || result.apoio || result.unicos) && result.itens"> e </template><template v-if="result.itens">{{ result.itens.passos.length }} mod(s) em {{ result.itens.molds.length }} molde(s)</template>.</b>
+          <span class="muted"><template v-if="result.suportes"> Suportes: {{ result.suportes.motivo }}.</template><template v-if="result.apoio"> Skills de apoio: {{ result.apoio.motivo }}.</template><template v-if="result.unicos"> Únicos: {{ result.unicos.motivo }}.</template><template v-if="result.itens"> Itens: {{ result.itens.motivo }}.</template></span>
           <span v-if="result.metaFalta" class="perda"> Alguma meta não foi batida.</span>
         </p>
         <p v-if="typeof result.beforeDps[0] !== 'number' || result.beforeDps[0] <= 0" class="perda mini">
@@ -244,6 +267,24 @@ const lista = (l: 'prefixes' | 'suffixes') => (l === 'prefixes' ? 'prefixo' : 's
           <ol class="passos">
             <li v-for="p in result.suportes.passos" :key="p.id"><b>{{ gemPt(p.name) ?? `${p.name} (en)` }}</b><span v-if="p.level" class="muted"> · Nv {{ p.level }}</span> · {{ p.modo === 'meta' ? 'pela meta' : 'pela nota' }} · nota {{ p.nota !== undefined ? pctTxt(p.nota) : 'sem dado' }}</li>
           </ol>
+        </template>
+        <template v-if="result.apoio">
+          <h4>Auras, heralds, maldições e buffs ({{ result.apoio.calculos }} cálculos)</h4>
+          <p v-if="result.apoio.desligados.length" class="muted mini">desligadas: {{ result.apoio.desligados.map((d) => gemPt(d.name) ?? d.name).join(', ') }}</p>
+          <p v-if="!result.apoio.passos.length" class="muted mini">Nenhuma skill de apoio melhorou a build.</p>
+          <ol class="passos">
+            <li v-for="(p, i) in result.apoio.passos" :key="i">
+              <template v-if="p.tipo === 'suporte'">suporte <b>{{ gemPt(p.name) ?? `${p.name} (en)` }}</b> em {{ gemPt(p.grupo ?? '') ?? p.grupo }}</template>
+              <template v-else><b>{{ gemPt(p.name) ?? `${p.name} (en)` }}</b></template>
+              <span v-if="p.level" class="muted"> · Nv {{ p.level }}</span> · {{ p.modo === 'meta' ? 'pela meta' : 'pela nota' }} · nota {{ p.nota !== undefined ? pctTxt(p.nota) : 'sem dado' }}
+            </li>
+          </ol>
+          <div v-for="(g, i) in result.apoio.grupos" :key="i" class="molde mini">
+            <b>{{ gemPt(g.name ?? '') ?? g.name }}</b><span v-if="i < result.apoio.mantidos" class="muted"> (sua)</span>
+            <span v-if="!g.persistente" class="perda"> · precisa ser usada: o PoB conta como se estivesse sempre ativa</span>
+            <span class="muted"> · suportes: {{ g.supports.map((x) => gemPt(x.name) ?? x.name).join(', ') || 'nenhum' }}</span>
+          </div>
+          <p class="muted mini">Spirit livre: {{ result.apoio.spiritAntes ?? 'sem dado' }} sem as skills de apoio → {{ result.apoio.spiritLivre ?? 'sem dado' }} no fim.</p>
         </template>
         <template v-if="result.unicos">
           <h4>Únicos ({{ result.unicos.candidatos }} nos dados do PoB; {{ result.unicos.calculos }} cálculos)</h4>
@@ -270,7 +311,7 @@ const lista = (l: 'prefixes' | 'suffixes') => (l === 'prefixes' ? 'prefixo' : 's
         </template>
         <div class="opts">
           <button :disabled="busy" @click="aplicar">Aplicar na build</button>
-          <span class="muted mini">Troca os suportes, põe os únicos e os moldes no lugar dos itens na build do app (vale no app inteiro; "Voltar à build importada" desfaz).</span>
+          <span class="muted mini">Troca os suportes, põe as skills de apoio, os únicos e os moldes no lugar dos itens na build do app (vale no app inteiro; "Voltar à build importada" desfaz).</span>
         </div>
       </template>
     </template>

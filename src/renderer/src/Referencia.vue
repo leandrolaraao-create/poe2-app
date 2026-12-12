@@ -9,6 +9,7 @@ import { gameNum } from '@shared/numFormat'
 import { gemPt } from '@shared/gemNames'
 import PecasChave, { type Travas } from './PecasChave.vue'
 import type { ImportResult } from '@shared/ipc'
+import type { FaltaConfigRow } from '@shared/conditions'
 
 const props = defineProps<{ skills: SkillRef[]; versao: number }>()
 const emit = defineEmits<{ (e: 'metas', m: TreeMetas): void; (e: 'build', r: ImportResult): void; (e: 'travas', t: Travas): void }>()
@@ -47,7 +48,15 @@ async function carregar(): Promise<void> {
 async function etapa(): Promise<void> {
   const p = await run(window.app.refEtapa({ ...sel.value }))
   if (p) perfil.value = p
+  falta.value = undefined
 }
+// Peça 4: caixas da Configuração que a referência liga e o que a sua build tem para sustentar cada uma
+const falta = ref<FaltaConfigRow[]>()
+async function verFalta(): Promise<void> {
+  const r = await run(window.app.refFaltaConfig({ ...sel.value }))
+  if (r) falta.value = r
+}
+const STATUS_FALTA = { falta: 'falta na sua build', tem: 'a sua build já aplica', 'ref-sem-fonte': 'nem a referência aplica' } as const
 const desatualizada = computed(() => !!minha.value && versaoMinha.value !== props.versao)
 const linhas = computed(() => (perfil.value && minha.value ? refRows(perfil.value, minha.value) : []))
 const fmt = (v: number | undefined, unit?: string) => (v === undefined ? 'sem dado' : gameNum(v) + (unit ?? ''))
@@ -108,6 +117,22 @@ function usarMetas(): void {
         <span class="muted mini">Vida, mana e escudo da referência; resistência no limite onde ela está no limite; dano mínimo da habilidade {{ gemPt(props.skills[0]?.name) ?? props.skills[0]?.name ?? 'X' }} se a referência usa a mesma.</span>
       </div>
       <p v-if="aviso" class="muted mini">{{ aviso }}</p>
+      <div class="faltaBox">
+      <h4>O que falta para chegar lá (Configuração)</h4>
+      <p class="muted mini">
+        A referência é o alvo, então fica com a Configuração do autor. Aqui, cada caixa que ela liga (inimigo chocado,
+        congelado...) e quem aplica o estado nela e na sua build, pelo grafo de condições. "Falta" diz o que a sua build ainda
+        não tem; "nem a referência aplica" quer dizer que o número dela conta a caixa sem nada que aplique o estado.
+      </p>
+      <div class="opts"><button :disabled="busy" @click="verFalta">{{ falta ? 'Ver de novo' : 'Ver o que falta' }}</button></div>
+      <p v-if="falta && !falta.length" class="muted mini">A referência não liga nenhuma caixa que o catálogo conhece.</p>
+      <div v-for="f in falta ?? []" :key="f.var" class="falta mini">
+        <b>{{ f.rotulo }}</b> <span class="muted">({{ f.estados.join(', ') }})</span> ·
+        <span :class="{ perda: f.status === 'falta', ganho: f.status === 'tem', muted: f.status === 'ref-sem-fonte' }">{{ STATUS_FALTA[f.status] }}</span>
+        <div v-for="p in f.refPor" :key="'r' + p" class="muted">na referência: {{ p }}</div>
+        <div v-for="p in f.minhaPor" :key="'m' + p" class="muted">na sua: {{ p }}</div>
+      </div>
+      </div>
       <PecasChave :skills="props.skills" :sel="sel" :versao="props.versao" @build="(r) => emit('build', r)" @travas="(t) => emit('travas', t)" />
     </template>
   </div>
@@ -122,4 +147,6 @@ textarea { width: 100%; box-sizing: border-box; }
 .cmp td, .cmp th { padding: 2px 14px 2px 0; text-align: left; }
 .ganho { color: #5fd3b5; }
 .perda { color: #f2884b; }
+.falta { margin: 4px 0; padding-left: 8px; border-left: 2px solid #3a3027; }
+h4 { margin: 10px 0 4px; color: #e8cd8e; }
 </style>

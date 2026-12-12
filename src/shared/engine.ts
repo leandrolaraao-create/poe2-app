@@ -197,6 +197,10 @@ export interface EngineCommands {
   unique_auto_prepare: { params: { slots: string[]; jewels?: boolean; range?: number; keepUniques?: boolean }; result: import('./itemAuto').UniquePrepare }
   unique_auto_step: { params: { tracks?: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; pesos: { dano: number; defesa: number }; level?: number; maxEval?: number }; result: import('./itemAuto').UniqueStep }
   unique_list: { params: Record<string, never>; result: { uniques: import('./itemAuto').UniquePosto[] | Record<string, never> } }
+  buff_auto_prepare: { params: { tracks?: { group: number; active: number }[]; keep?: boolean }; result: import('./itemAuto').BuffPrepare }
+  buff_auto_step: { params: { tracks?: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; pesos: { dano: number; defesa: number }; maxSkills?: number; supportLevel?: number }; result: import('./itemAuto').BuffStep }
+  buff_list: { params: Record<string, never>; result: { grupos: import('./itemAuto').BuffGrupo[] | Record<string, never>; spiritLivre?: number } }
+  buff_set: { params: { off?: number[]; add?: { id: string; level?: number; supports?: { id: string; level?: number }[] }[] }; result: BuildSummary }
   item_mold_apply: { params: { molds: { slot: string; mods: { list: 'prefixes' | 'suffixes'; modId: string; range?: number }[] }[] }; result: BuildSummary }
   support_set: { params: { group: number; supports: { id: string; level?: number }[] }; result: BuildSummary }
   /** fase 15e: peças-chave (teste de remoção de cada peça e de pares candidatos) */
@@ -212,6 +216,8 @@ export interface EngineCommands {
   set_config: { params: { name: 'resistancePenalty'; value: number | null } | { name: 'enemyIsBoss'; value: EnemyType | null } | { name: string; value: boolean | null }; result: BuildSummary }
   /** dataPath = caminho do condicoes.json, ou data = o texto dele; depois de carregado, pode vir vazio */
   conditions: { params: { dataPath?: string; data?: string }; result: ConditionsReport }
+  conditions_honest: { params: { dataPath?: string; data?: string; ligar?: boolean }; result: { desligadas: ConditionBoxOff[] | Record<string, never>; ligadas: ConditionBoxOn[] | Record<string, never>; summary: BuildSummary } }
+  conditions_supported: { params: { dataPath?: string; data?: string; todas?: boolean }; result: { caixas: ConditionSupported[] | Record<string, never> } }
   conditions_apply: { params: { dataPath?: string; data?: string }; result: { ligadas: ConditionBoxOn[] | Record<string, never>; summary: BuildSummary } }
   /** linhas condicionais de nós não pegos (ids) e de um item novo (texto em inglês), contra a build atual */
   conditions_keys: { params: { dataPath?: string; data?: string; nodes?: number[]; raw?: string }; result: { nodes: { id: number; linhas: ConditionLine[] }[] | Record<string, never>; item: ConditionLine[] | Record<string, never> } }
@@ -278,6 +284,10 @@ export interface ConditionGain {
   before?: number
   after?: number
 }
+/** caixa que a Configuração honesta desligou: ligada na build, sem nada que aplique o estado */
+export interface ConditionBoxOff { var: string; rotulo: string; estados: string[] | Record<string, never> }
+/** caixa ligada que a build sustenta (ou não: aplicadores vazio), com quem aplica cada estado */
+export interface ConditionSupported { var: string; rotulo: string; estados: string[] | Record<string, never>; aplicadores: ConditionApplier[] | Record<string, never>; ligada?: boolean }
 export interface ConditionBoxOn {
   var: string
   rotulo: string

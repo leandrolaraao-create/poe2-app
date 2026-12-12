@@ -77,6 +77,8 @@ export interface AppSettings {
   enemyType: EnemyType | null
   /** liga sozinho as caixas da Configuração do PoB quando a build aplica o estado e o PoB calcula (grafo de condições) */
   conditionsAuto: boolean
+  /** peça 4: desliga as caixas da Configuração ligadas sem nada na build que aplique o estado (a referência fica com a do autor) */
+  conditionsHonest: boolean
   /** posição e tamanho da janela de análise, em % da janela do jogo */
   panelRect: PanelRect
 }
@@ -253,10 +255,10 @@ export interface AppApi {
   onArvoreSolverProgress(cb: (p: { fase: string; rodada: number; rodadas: number }) => void): void
   aplicarArvoreSolver(nodes: { id: number; attr?: number }[]): Promise<Result<ImportResult>>
   /** fase 15d: suportes e mods de item automáticos (motor separado) e aplicar o resultado na build */
-  autoItens(params: { tracks: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; supports?: { slots: number; keep?: boolean; keepIds?: string[] }; items?: { slots: string[]; level?: number; range?: number }; uniques?: { slots: string[]; jewels?: boolean; level?: number; range?: number; keep?: boolean } }): Promise<Result<import('./itemAuto').AutoResult & { before: Record<string, number>; beforeDps: (number | false)[]; metas: import('./itemAuto').AutoMetas }>>
+  autoItens(params: { tracks: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; supports?: { slots: number; keep?: boolean; keepIds?: string[] }; items?: { slots: string[]; level?: number; range?: number }; buffs?: { on: boolean; keep?: boolean; maxSkills?: number }; uniques?: { slots: string[]; jewels?: boolean; level?: number; range?: number; keep?: boolean } }): Promise<Result<import('./itemAuto').AutoResult & { before: Record<string, number>; beforeDps: (number | false)[]; metas: import('./itemAuto').AutoMetas }>>
   cancelAutoItens(): Promise<void>
   onAutoItensProgress(cb: (p: { fase: string; passos: number; total: number }) => void): void
-  aplicarAutoItens(p: { group?: number; supports?: { id: string; level?: number }[]; molds?: { slot: string; mods: { list: 'prefixes' | 'suffixes'; modId: string; range?: number }[] }[]; uniques?: { slot: string; raw: string }[] }): Promise<Result<ImportResult>>
+  aplicarAutoItens(p: { group?: number; supports?: { id: string; level?: number }[]; molds?: { slot: string; mods: { list: 'prefixes' | 'suffixes'; modId: string; range?: number }[] }[]; uniques?: { slot: string; raw: string }[]; buffs?: { off: number[]; add: { id: string; level?: number; supports: { id: string; level?: number }[] }[] } }): Promise<Result<ImportResult>>
   /** fase 15e: peças-chave da referência (na etapa escolhida, com a habilidade X pelo nome) e trazer peças para a build */
   refPecas(sel: { spec?: number; itemSet?: number | string; skillSet?: number | string; configSet?: number | string }, skillName?: string): Promise<Result<import('./pecas').PecasResult & { skill?: string }>>
   trazerPecas(pecas: import('./pecas').Peca[], xGroup?: number): Promise<Result<{ build?: ImportResult; feitas: { id: string; ok: boolean; erro?: string }[] }>>
@@ -264,6 +266,7 @@ export interface AppApi {
   refCarregar(code: string): Promise<Result<{ sets: import('./montar').RefSets; profile: import('./montar').RefProfile }>>
   refEtapa(sel: { spec?: number; itemSet?: number | string; skillSet?: number | string; configSet?: number | string }): Promise<Result<import('./montar').RefProfile>>
   refMinha(): Promise<Result<import('./montar').RefProfile>>
+  refFaltaConfig(sel: { spec?: number; itemSet?: number | string; skillSet?: number | string; configSet?: number | string }): Promise<Result<import('./conditions').FaltaConfigRow[]>>
   montarAplicarPassos(passos: { id: number; attr?: number; remove?: number }[], asc?: number): Promise<Result<ImportResult>>
   /** 15g: ascensões da classe da build do app */
   montarAscensoes(): Promise<Result<{ current?: number; ascendancies: { id: number; name: string }[] }>>
@@ -292,6 +295,7 @@ export interface AppApi {
   conditions(): Promise<Result<import('./conditions').ConditionView>>
   /** liga/desliga as caixas que o app liga sozinho; devolve a lista nova e o resumo da build */
   setConditionsAuto(on: boolean): Promise<Result<{ view: import('./conditions').ConditionView; summary: BuildSummary }>>
+  setConditionsHonest(on: boolean): Promise<Result<{ view: import('./conditions').ConditionView; summary: BuildSummary }>>
   getSettings(): Promise<AppSettings>
   setSettings(s: AppSettings): Promise<AppSettings>
   onEvaluation(cb: (r: EvaluationRecord) => void): void

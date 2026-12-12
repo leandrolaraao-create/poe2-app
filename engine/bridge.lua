@@ -1224,6 +1224,63 @@ function commands.conditions_apply(p)
 	return { ligadas = ligadas, summary = commands.summary() }
 end
 
+-- Peça 4 (15i): Configuração honesta. Desliga as caixas ligadas sem nada na build que aplique o estado (só estados do
+-- grafo confirmado; caixa fora do grafo fica como está) e, com p.ligar, liga as que a build sustenta e o PoB calcula. Repete até
+-- parar de mudar (ligar uma pode criar fonte de outra). Para desfazer: set_config com o valor de antes em cada var.
+function commands.conditions_honest(p)
+	local input = build.configTab.input
+	local desligadas, ligadas = {}, {}
+	for _ = 1, 4 do
+		local r = conditionsReport(p)
+		local mudou = false
+		for _, cx in ipairs(r.caixasSemFonte) do
+			if input[cx.var] == true then
+				if originalConfig[cx.var] == nil then originalConfig[cx.var] = { value = input[cx.var] } end
+				input[cx.var] = nil
+				desligadas[#desligadas + 1] = { var = cx.var, rotulo = cx.rotulo, estados = cx.estados }
+				mudou = true
+			end
+		end
+		if mudou then build.configTab:BuildModList(); build.buildFlag = true; runCallback("OnFrame") end
+		local nl = 0
+		if p.ligar then
+			local a = commands.conditions_apply(p)
+			for _, l in ipairs(a.ligadas) do ligadas[#ligadas + 1] = l end
+			nl = #a.ligadas
+		end
+		if not mudou and nl == 0 then break end
+	end
+	return { desligadas = desligadas, ligadas = ligadas, summary = commands.summary() }
+end
+
+-- O que falta para chegar na referência: caixas que a build de referência liga (com a Configuração do autor) e que esta
+-- build não sustenta. Sem p.todas: as caixas ligadas (na referência); com p.todas: toda caixa visível (na build da pessoa).
+function commands.conditions_supported(p)
+	requireBuild()
+	local d = loadCondData(p)
+	local env = runCalc()
+	local src, skillNames = buildSources(env)
+	local aplicadores = aplicadoresDe(d, src)
+	local input = build.configTab.input
+	local out = {}
+	local vars = {}
+	for var in pairs(d.caixas) do vars[#vars + 1] = var end
+	table.sort(vars)
+	for _, var in ipairs(vars) do
+		local cx = d.caixas[var]
+		if (p.todas or input[var] == true) and caixaVisivel(cx, skillNames) then
+			local estados, quem = {}, {}
+			for estado in pairs(cx.estados) do
+				estados[#estados + 1] = estado
+				for _, a in ipairs(aplicadores[estado] or {}) do quem[#quem + 1] = a end
+			end
+			table.sort(estados)
+			out[#out + 1] = { var = var, rotulo = cx.rotulo, estados = estados, aplicadores = quem, ligada = input[var] == true }
+		end
+	end
+	return { caixas = out }
+end
+
 -- =============================================================================================
 -- Dano por segundo de cada skill pedida (grupo, ativa), cada uma calculada como principal; false = sem dado.
 local function dpsPorSkill(tracks, override)
@@ -2253,6 +2310,207 @@ function commands.support_auto_step(p)
 		metaFalta = falta15d(after, metas) > 0, after = pickStats(runCalc().player.output), dps = dpsPorSkill(tracks) }
 end
 
+-- =============================================================================================
+-- Fase 15h: auras, heralds, maldições, marcas e buffs (skills de apoio). Cada passo põe UMA coisa: uma skill de apoio
+-- nova (num grupo próprio) ou um suporte num grupo de apoio que o app pôs. Vale o que o PoB calcula para a X (metas
+-- primeiro, depois a nota). Travas: spirit livre não fica negativo, a mana livre não fica abaixo do custo da X, a X não
+-- desliga, até 5 suportes por grupo, requisito de atributo conta como meta (metas.req). "Do zero" DESLIGA os grupos de
+-- apoio que a build tinha (não apaga: os números dos grupos não mudam). Skill que não é persistente (marca, oferenda,
+-- grito, Barrage...) o PoB conta como sempre ativa: a tela avisa que precisa ser usada.
+local BUFF_TAGS = { persistent = true, aura = true, herald = true, curse = true, mark = true, buff = true, warcry = true }
+local BUFF_FORA = { minion = true, companion = true, meta = true, shapeshift = true }
+local buffAuto
+local function ehApoio(gd)
+	local t = gd and gd.tags
+	if not t or t.support then return false end
+	local sim = false
+	for k in pairs(BUFF_TAGS) do if t[k] then sim = true end end
+	if not sim then return false end
+	for k in pairs(BUFF_FORA) do if t[k] then return false end end
+	return true
+end
+local function ativaDoGrupo(g)
+	for _, gem in ipairs(g.gemList or {}) do
+		if gem.gemData and gem.gemData.grantedEffect and not gem.gemData.grantedEffect.support then return gem end
+	end
+end
+local function trackGroups(tracks)
+	local t = {}
+	for _, x in ipairs(tracks) do t[x.group] = true end
+	return t
+end
+local function buffGemOf(id, gd, lvl)
+	return { nameSpec = gd.name, gemId = id, skillId = gd.grantedEffectId, level = lvl, quality = 0, enabled = true, enableGlobal1 = true, enableGlobal2 = true, count = 1 }
+end
+local function buffInfo(g)
+	local a = ativaDoGrupo(g)
+	local sups = {}
+	for _, gem in ipairs(g.gemList or {}) do
+		if isSupport(gem) then sups[#sups + 1] = { id = gem.gemId, name = gemName(gem), level = gem.level } end
+	end
+	local gd = a and a.gemData
+	return { id = a and a.gemId, name = a and gemName(a), level = a and a.level, persistente = gd and gd.tags and gd.tags.persistent and true or false,
+		tags = gd and gd.tagString, supports = sups }
+end
+
+function commands.buff_auto_prepare(p)
+	requireBuild()
+	local tracks = validTracks(p)
+	local tg = trackGroups(tracks)
+	local desligados = {}
+	buffAuto = { grupos = {}, ruins = {}, cache = {} }
+	for i, g in ipairs(build.skillsTab.socketGroupList) do
+		local a = ativaDoGrupo(g)
+		if not g.source and not tg[i] and g.enabled ~= false and a and ehApoio(a.gemData) then
+			if p.keep then
+				buffAuto.grupos[#buffAuto.grupos + 1] = i
+			else
+				g.enabled = false
+				desligados[#desligados + 1] = { group = i, name = gemName(a) }
+			end
+		end
+	end
+	recalcPrincipal()
+	return { desligados = desligados, mantidos = #buffAuto.grupos, spiritLivre = runCalc().player.output.SpiritUnreserved }
+end
+
+function commands.buff_auto_step(p)
+	requireBuild()
+	assert(buffAuto, "rode buff_auto_prepare antes")
+	local tracks = validTracks(p)
+	local X = tracks[1]
+	assert(X, "escolha a habilidade X")
+	local metas, pesos = p.metas or {}, p.pesos or {}
+	local maxSkills = tonumber(p.maxSkills)
+	local groups = build.skillsTab.socketGroupList
+	local charLevel = build.characterLevel or 1
+	local supLevel = tonumber(p.supportLevel) or math.min(5, maxSkillGemLevel(charLevel))
+	local base = calcComX(tracks)
+	local bOut = base.player.output
+	if not base.player.mainSkill then return { done = true, reason = "o PoB não achou a habilidade X" } end
+	local bHits, bFalta = bOut.TotalNumberOfHits, falta15d(bOut, metas)
+	local bF = focoDe(bOut)
+	local attrs = { Str = bOut.Str, Dex = bOut.Dex, Int = bOut.Int }
+	local manaOk = not (type(bOut.ManaCost) == "number" and type(bOut.ManaUnreserved) == "number" and bOut.ManaCost > bOut.ManaUnreserved)
+	-- spirit: não pode ficar negativo; se a build já está negativa, não pode piorar
+	local spiritMin = type(bOut.SpiritUnreserved) == "number" and math.min(0, bOut.SpiritUnreserved) or nil
+	-- skills que já estão ligadas na build (não repete a mesma skill)
+	local tem = {}
+	for _, g in ipairs(groups) do
+		if g.enabled ~= false then
+			for _, gem in ipairs(g.gemList or {}) do if gem.gemId and not isSupport(gem) then tem[gem.gemId] = true end end
+		end
+	end
+	local cands = {}
+	local nSkills = #buffAuto.grupos
+	if not maxSkills or nSkills < maxSkills then
+		for id, gd in pairs(data.gems) do
+			local ge = gd.grantedEffect
+			if ge and not ge.support and not ge.hidden and gd.name and (gd.Tier or 0) >= 1 and not tem[id] and not buffAuto.ruins[id] and ehApoio(gd) then
+				local info = gemInfo(id, gd, charLevel, attrs, supLevel)
+				if info.usable then cands[#cands + 1] = { key = "skill:" .. id, id = id, gd = gd, level = info.level } end
+			end
+		end
+	end
+	-- suportes nos grupos de apoio (os que o app pôs ou manteve)
+	for _, gi in ipairs(buffAuto.grupos) do
+		local g = groups[gi]
+		local n, usados, fams = 0, {}, {}
+		for _, gem in ipairs(g.gemList or {}) do
+			if isSupport(gem) then
+				n = n + 1
+				usados[gem.gemId or ""] = true
+				for _, f in ipairs(gemFamilies(gem.gemData)) do fams[f] = true end
+			end
+		end
+		local act = (g.displaySkillListCalcs or g.displaySkillList or {})[1]
+		if n < 5 and act and not g.source then
+			for id, gd in pairs(data.gems) do
+				local ge = gd.grantedEffect
+				if ge and ge.support and not ge.hidden and gd.name and gd.tags and gd.tags.support and (gd.Tier or 0) >= 1 and not usados[id] then
+					local rep = false
+					for _, f in ipairs(gemFamilies(gd)) do if fams[f] then rep = true end end
+					if not rep then
+						local info = gemInfo(id, gd, charLevel, attrs, supLevel)
+						if info.usable and calcLib.canGrantedEffectSupportActiveSkill(ge, act) then
+							cands[#cands + 1] = { key = "sup:" .. gi .. ":" .. id, id = id, gd = gd, level = info.level, group = gi }
+						end
+					end
+				end
+			end
+		end
+	end
+	if #cands == 0 then return { done = true, reason = "nenhuma skill de apoio ou suporte que caiba", metaFalta = bFalta > 0 } end
+	local function por(c)
+		if c.group then
+			local g = groups[c.group]
+			g.gemList[#g.gemList + 1] = buffGemOf(c.id, c.gd, c.level)
+			build.skillsTab:ProcessSocketGroup(g)
+			return function() table.remove(g.gemList); build.skillsTab:ProcessSocketGroup(g) end
+		end
+		local g = { enabled = true, label = "", gemList = { buffGemOf(c.id, c.gd, c.level) }, mainActiveSkill = 1, mainActiveSkillCalcs = 1 }
+		groups[#groups + 1] = g
+		build.skillsTab:ProcessSocketGroup(g)
+		return function() table.remove(groups) end, #groups
+	end
+	-- a skill de apoio posta precisa funcionar (o PoB desliga, por exemplo, skill que pede outra arma)
+	local function desligada(env, c)
+		local g = c.group and groups[c.group] or groups[#groups]
+		for _, as in ipairs(env.player.activeSkillList or {}) do
+			if as.socketGroup == g and as.disableReason then return as.disableReason end
+		end
+	end
+	local calculos = 0
+	local function avaliar(c)
+		local tirar = por(c)
+		local ok, env = pcall(calcComX, tracks)
+		local off = ok and desligada(env, c)
+		tirar()
+		calculos = calculos + 1
+		c.fresh = true
+		c.r = nil
+		if not ok then return end
+		local out = env.player.output
+		local info = mainSkillInfo(env) or {}
+		local quebra = info.disableReason or off
+			or (manaOk and type(out.ManaCost) == "number" and type(out.ManaUnreserved) == "number" and out.ManaCost > out.ManaUnreserved and "mana")
+			or (spiritMin and type(out.SpiritUnreserved) == "number" and out.SpiritUnreserved < spiritMin and "spirit")
+		if quebra then buffAuto.cache[c.key] = false; return end
+		c.r = resultado15d(out, metas, bFalta, bF, bHits, pesos)
+		buffAuto.cache[c.key] = c.r
+	end
+	-- guloso preguiçoso: o resultado de um passo anterior só ordena quem refazer (como nos únicos)
+	local novos = 0
+	for _, c in ipairs(cands) do
+		local old = buffAuto.cache[c.key]
+		if old == nil then avaliar(c); novos = novos + 1 elseif old then c.r = old; c.fresh = false end
+	end
+	local pick, modo = escolher(cands, bFalta, avaliar, tonumber(p.maxEval) or 40)
+	if not pick then
+		return { done = true, reason = bFalta > 0 and "nenhuma skill de apoio ou suporte ajuda na meta nem melhora a nota" or "nenhuma skill de apoio ou suporte melhora a nota",
+			candidates = #cands, evals = calculos, metaFalta = bFalta > 0 }
+	end
+	local _, gi = por(pick)
+	if gi then buffAuto.grupos[#buffAuto.grupos + 1] = gi end
+	recalcPrincipal()
+	local after = calcComX(tracks).player.output
+	return { done = false, tipo = pick.group and "suporte" or "skill", id = pick.id, name = pick.gd.name, level = pick.level,
+		grupo = pick.group and buffInfo(groups[pick.group]).name or nil, persistente = pick.gd.tags.persistent and true or false,
+		modo = modo, nota = pick.r.nota, candidates = #cands, evals = calculos, metaFalta = falta15d(after, metas) > 0,
+		after = pickStats(runCalc().player.output), dps = dpsPorSkill(tracks) }
+end
+
+-- Grupos de apoio no fim: os que o app pôs ou manteve (com os suportes)
+function commands.buff_list()
+	requireBuild()
+	local out = {}
+	for _, gi in ipairs(buffAuto and buffAuto.grupos or {}) do
+		local g = build.skillsTab.socketGroupList[gi]
+		if g then out[#out + 1] = buffInfo(g) end
+	end
+	return { grupos = out, spiritLivre = runCalc().player.output.SpiritUnreserved }
+end
+
 -- Itens: o "molde" é um item raro na MESMA base do item equipado, com as implícitas, a qualidade e as runas dele e
 -- sem nenhum mod explícito; os mods entram pelo editor de craft do próprio PoB (Prefix/Suffix com o id do mod e a
 -- faixa). Únicos, corrompidos, frascos, patuás (charms) e joias ficam como estão.
@@ -2632,6 +2890,32 @@ function commands.support_set(p)
 	end
 	g.gemList = list
 	build.skillsTab:ProcessSocketGroup(g)
+	build.skillsTab:AddUndoState()
+	return refresh()
+end
+
+-- 15h: aplicar as skills de apoio: desliga os grupos `off` e põe os grupos novos (skill + suportes) no fim.
+function commands.buff_set(p)
+	requireBuild()
+	local groups = build.skillsTab.socketGroupList
+	for _, gi in ipairs(p.off or {}) do
+		local g = groups[gi]
+		assert(g and not g.source, "grupo inexistente ou de item")
+		g.enabled = false
+	end
+	local charLevel = build.characterLevel or 1
+	for _, s in ipairs(p.add or {}) do
+		local gd = data.gems[s.id]
+		assert(gd and gd.grantedEffect and not gd.grantedEffect.support, "skill desconhecida: " .. tostring(s.id))
+		local g = { enabled = true, label = "", gemList = { buffGemOf(s.id, gd, tonumber(s.level) or gemUseLevel(gd, charLevel) or gemMinLevel(gd)) }, mainActiveSkill = 1, mainActiveSkillCalcs = 1 }
+		for _, sp in ipairs(s.supports or {}) do
+			local sd = data.gems[sp.id]
+			assert(sd and sd.grantedEffect and sd.grantedEffect.support, "suporte desconhecido: " .. tostring(sp.id))
+			g.gemList[#g.gemList + 1] = buffGemOf(sp.id, sd, tonumber(sp.level) or gemUseLevel(sd, charLevel) or gemMinLevel(sd))
+		end
+		groups[#groups + 1] = g
+		build.skillsTab:ProcessSocketGroup(g)
+	end
 	build.skillsTab:AddUndoState()
 	return refresh()
 end
