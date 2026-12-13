@@ -70,6 +70,7 @@ const api: AppApi = {
   setEnemyType: (value) => ipcRenderer.invoke('build:setEnemyType', value),
   golpes: () => ipcRenderer.invoke('build:golpes'),
   pacotes: (tracks) => ipcRenderer.invoke('build:pacotes', JSON.parse(JSON.stringify(tracks))),
+  uniqueNames: () => ipcRenderer.invoke('build:uniqueNames'),
   nodeGains: (maxDist) => ipcRenderer.invoke('build:nodeGains', maxDist),
   conditions: () => ipcRenderer.invoke('build:conditions'),
   explain: (stat, item) => ipcRenderer.invoke('build:explain', stat, item),

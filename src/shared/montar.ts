@@ -35,7 +35,51 @@ export interface TreeGain {
 export interface TreeGains { before: Record<string, number>; beforeDps: (number | false)[]; nodes: TreeGain[] | Record<string, never> }
 
 // Fase 15a: árvore automática.
-export interface TreeMetas { res?: ('Fire' | 'Cold' | 'Lightning' | 'Chaos')[]; life?: number; mana?: number; es?: number; /** dano por segundo mínimo da skill X */ dps?: number }
+export type ResKey = 'Fire' | 'Cold' | 'Lightning' | 'Chaos'
+/** E5b: cada meta pode ter peso (padrão 1): quanto a falta dela pesa na escolha das funções automáticas */
+export type MetaKey = 'res' | 'life' | 'mana' | 'es' | 'dps' | 'tempo' | 'spirit'
+export interface TreeMetas {
+  res?: ResKey[]; life?: number; mana?: number; es?: number; /** dano por segundo mínimo da skill X */ dps?: number
+  /** E5b: tempo de sobrevivência mínimo em segundos (EHPSurvivalTime do PoB) */ tempo?: number
+  /** E5b: spirit livre mínimo (0 = nunca negativo) */ spirit?: number
+  pesos?: Partial<Record<MetaKey, number>>
+}
+const RES_KEYS: ResKey[] = ['Fire', 'Cold', 'Lightning', 'Chaos']
+export const META_KEYS: MetaKey[] = ['res', 'life', 'mana', 'es', 'dps', 'tempo', 'spirit']
+/** metas vindas da tela (IPC): só números válidos; sem `dps` quando a função não usa */
+export function metasValidas(v: unknown, comDps = true): TreeMetas {
+  const m = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+  const pos = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) && x > 0 ? x : undefined)
+  const out: TreeMetas = {
+    res: (Array.isArray(m.res) ? m.res : []).filter((x): x is ResKey => RES_KEYS.includes(x as ResKey)),
+    life: pos(m.life), mana: pos(m.mana), es: pos(m.es), tempo: pos(m.tempo),
+    spirit: typeof m.spirit === 'number' && Number.isFinite(m.spirit) && m.spirit >= 0 ? Math.floor(m.spirit) : undefined
+  }
+  if (comDps) out.dps = pos(m.dps)
+  const pw = (m.pesos && typeof m.pesos === 'object' ? m.pesos : {}) as Record<string, unknown>
+  const pesos: Partial<Record<MetaKey, number>> = {}
+  for (const k of META_KEYS) { const x = pw[k]; if (typeof x === 'number' && Number.isFinite(x) && x >= 0 && x !== 1) pesos[k] = Math.min(10, x) }
+  if (Object.keys(pesos).length) out.pesos = pesos
+  return out
+}
+export interface MetaLinha { key: MetaKey | `res${ResKey}`; alvo: number; atual?: number; ok?: boolean; /** fração que falta (0 = chegou) */ falta?: number }
+/** E5b: quanto a build chega de cada meta (os números são do PoB) */
+export function relatorioMetas(m: TreeMetas, s: Record<string, number | undefined>): MetaLinha[] {
+  const n = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : undefined)
+  const out: MetaLinha[] = []
+  for (const e of m.res ?? []) {
+    const atual = n(s[`${e}Resist`]), miss = n(s[`Missing${e}Resist`])
+    const alvo = atual !== undefined && miss !== undefined ? atual + miss : NaN
+    out.push({ key: `res${e}`, alvo, atual, ok: miss === undefined ? undefined : miss <= 0, falta: miss === undefined || !(alvo > 0) ? undefined : Math.max(0, miss) / alvo })
+  }
+  for (const [k, key] of [['life', 'Life'], ['mana', 'Mana'], ['es', 'EnergyShield'], ['dps', 'CombinedDPS'], ['tempo', 'EHPSurvivalTime'], ['spirit', 'SpiritUnreserved']] as const) {
+    const alvo = m[k]
+    if (alvo === undefined || (k !== 'spirit' && !(alvo > 0))) continue
+    const atual = n(s[key])
+    out.push({ key: k, alvo, atual, ok: atual === undefined ? undefined : atual >= alvo, falta: atual === undefined ? undefined : Math.max(0, alvo - atual) / Math.max(k === 'spirit' ? 100 : 1e-9, alvo) })
+  }
+  return out
+}
 export interface TreeAutoStep {
   done: boolean; reason?: string; id?: number; name?: string; attr?: number; cost?: number; path?: number[] | Record<string, never>
   modo?: 'meta' | 'nota'; nota?: number; candidates?: number; metaFalta?: boolean

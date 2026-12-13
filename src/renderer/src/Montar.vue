@@ -3,6 +3,7 @@ import { focoNome } from '@shared/foco'
 // Fase 12a/12b: montagem manual (escopo do Leandro, 10/12/2026: em duas partes; 12b = árvore por busca e lista).
 // Cada mudança vai para o motor do PoB e passa a valer no app inteiro, até a próxima importação.
 import { computed, onMounted, ref, watch } from 'vue'
+import Pacotes from './Pacotes.vue'
 import type { ClassList, GemEdit, GemGroup, GemGroups, TreeNode, TreeState } from '@shared/montar'
 import type { SkillRef } from '@shared/ascRank'
 import ArvoreAuto from './ArvoreAuto.vue'
@@ -133,15 +134,16 @@ const metasRef = ref<{ metas: TreeMetas; n: number }>()
 const versao = ref(0)
 const usarMetas = (m: TreeMetas) => (metasRef.value = { metas: m, n: (metasRef.value?.n ?? 0) + 1 })
 // 15e: peças-chave travadas (vale até fechar o app; voltar à build importada não destrava sozinho)
-const travas = ref<Travas>({ nos: [], slots: [], suportes: [] })
+const travas = ref<Travas>({ nos: [], slots: [], suportes: [], gemas: [] })
 function travar(t: Travas): void {
   const v = travas.value
   for (const n of t.nos) if (!v.nos.some((x) => x.id === n.id)) v.nos.push(n)
   for (const s of t.slots) { v.slots = v.slots.filter((x) => x.slot !== s.slot); v.slots.push(s) }
   for (const g of t.suportes) if (!v.suportes.some((x) => x.id === g.id)) v.suportes.push(g)
+  for (const g of t.gemas ?? []) if (!(v.gemas ??= []).some((x) => x.id === g.id)) v.gemas.push(g)
 }
-const destravar = (k: keyof Travas, i: number) => travas.value[k].splice(i, 1)
-const temTravas = computed(() => travas.value.nos.length + travas.value.slots.length + travas.value.suportes.length > 0)
+const destravar = (k: keyof Travas, i: number) => travas.value[k]?.splice(i, 1)
+const temTravas = computed(() => travas.value.nos.length + travas.value.slots.length + travas.value.suportes.length + (travas.value.gemas?.length ?? 0) > 0)
 const busca = ref('')
 const filtro = ref<'pegar' | 'pegos' | 'todos'>('pegar')
 const MAX = 20
@@ -232,6 +234,7 @@ const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JS
       </div>
 
       <Referencia :skills="props.skills" :versao="versao" @metas="usarMetas" @build="applied" @travas="travar" />
+      <div class="card"><Pacotes :skills="props.skills" aplicar @build="applied" @travas="travar" /></div>
       <div v-if="temTravas" class="card">
         <h3>Peças travadas</h3>
         <p class="muted mini">A árvore automática não tira estes nós nas trocas; os itens e suportes automáticos não mexem nestas partes e suportes. ✕ destrava.</p>
@@ -239,6 +242,7 @@ const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JS
           <span v-for="(n, i) in travas.nos" :key="'n' + n.id" class="chip">🔒 {{ n.nome }}<a href="#" title="destravar" @click.prevent="destravar('nos', i)">✕</a></span>
           <span v-for="(s, i) in travas.slots" :key="'s' + s.slot" class="chip">🔒 {{ s.nome }}<a href="#" title="destravar" @click.prevent="destravar('slots', i)">✕</a></span>
           <span v-for="(g, i) in travas.suportes" :key="'g' + g.id" class="chip">🔒 {{ g.nome }}<a href="#" title="destravar" @click.prevent="destravar('suportes', i)">✕</a></span>
+          <span v-for="(g, i) in travas.gemas ?? []" :key="'k' + g.id" class="chip">🔒 {{ g.nome }}<a href="#" title="destravar" @click.prevent="destravar('gemas', i)">✕</a></span>
         </div>
       </div>
 

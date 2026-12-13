@@ -25,6 +25,9 @@ export interface ItemStep {
   after?: Record<string, number>; dps?: (number | false)[] | Record<string, never>
 }
 export interface UniquePrepare { slots: string[] | Record<string, never>; uniques: number }
+/** E5b: modo dos únicos (Leandro 13/12): livre, sem únicos novos, ou todos menos os proibidos */
+export type ModoUnicos = 'livre' | 'sem' | 'proibidos'
+export interface UniqueCusto { medidos: number; total: number; melhores: { slot: string; name: string; nota: number; dano?: number; defesa?: number; spirit?: number }[] | Record<string, never> }
 export interface UniqueStep {
   done: boolean; reason?: string; slot?: string; name?: string; baseName?: string; raw?: string; lines?: string[] | Record<string, never>; antes?: string; level?: number
   modo?: 'meta' | 'nota'; nota?: number; prevista?: number; candidates?: number; evals?: number; metaFalta?: boolean
@@ -50,9 +53,9 @@ export interface AutoParams {
   /** itens: partes para moldar (vazio = não mexe), teto do nível dos mods, faixa (0,5 = meio; 1 = topo) */
   items?: { slots: string[]; level?: number; range?: number }
   /** 15h: skills de apoio; maxSkills vazio = sem teto (para quando nada mais ajuda) */
-  buffs?: { on: boolean; keep?: boolean; maxSkills?: number; supportLevel?: number }
+  buffs?: { on: boolean; keep?: boolean; maxSkills?: number; supportLevel?: number; /** E5b: skills travadas (gema de pacote) ficam */ keepIds?: string[] }
   /** 15f: únicos nas partes (e joias únicas nos encaixes pegos), nível exigido até `level`, faixa como nos moldes */
-  uniques?: { slots: string[]; jewels?: boolean; level?: number; range?: number; /** manter os únicos que a build já tem */ keep?: boolean }
+  uniques?: { slots: string[]; jewels?: boolean; level?: number; range?: number; /** manter os únicos que a build já tem */ keep?: boolean; modo?: ModoUnicos; proibidos?: string[]; /** medir quanto a restrição custa */ custo?: boolean }
 }
 export interface AutoUniPasso { slot: string; name: string; baseName?: string; lines: string[]; linesPt?: string[]; antes?: string; level?: number; modo: 'meta' | 'nota'; nota?: number; prevista?: number; after: Record<string, number>; dps: (number | false)[] }
 export interface AutoSupPasso { id: string; name: string; level?: number; modo: 'meta' | 'nota'; nota?: number; after: Record<string, number>; dps: (number | false)[] }
@@ -61,7 +64,7 @@ export interface AutoItemPasso { slot: string; modId: string; list: 'prefixes' |
 export interface AutoResult {
   suportes?: { removed: { id: string; name: string }[]; passos: AutoSupPasso[]; motivo: string; slots: number }
   apoio?: { desligados: { group: number; name: string }[]; mantidos: number; passos: AutoBuffPasso[]; motivo: string; grupos: BuffGrupo[]; spiritAntes?: number; spiritLivre?: number; calculos: number }
-  unicos?: { slots: string[]; candidatos: number; passos: AutoUniPasso[]; motivo: string; postos: UniquePosto[]; calculos: number }
+  unicos?: { slots: string[]; candidatos: number; passos: AutoUniPasso[]; motivo: string; postos: UniquePosto[]; calculos: number; modo?: ModoUnicos; proibidos?: number; custo?: { medidos: number; total: number; melhores: { slot: string; name: string; nota: number; dano?: number; defesa?: number; spirit?: number }[] } }
   itens?: { skipped: { slot: string; reason: string; item?: string }[]; slots: string[]; vazio: { after: Record<string, number>; dps: (number | false)[] }; passos: AutoItemPasso[]; motivo: string; molds: Mold[]; calculos: number }
   metaFalta: boolean
   cancelled?: boolean
@@ -72,9 +75,10 @@ export interface Req {
   (cmd: 'item_auto_prepare', p: { tracks: AutoParams['tracks']; slots: string[] }): Promise<ItemPrepare>
   (cmd: 'item_auto_step', p: { tracks: AutoParams['tracks']; metas: AutoMetas; pesos: AutoParams['pesos']; level?: number; range?: number; maxEval?: number }): Promise<ItemStep>
   (cmd: 'item_molds', p: Record<string, never>): Promise<{ molds: Mold[] | Record<string, never> }>
-  (cmd: 'unique_auto_prepare', p: { slots: string[]; jewels?: boolean; range?: number; keepUniques?: boolean }): Promise<UniquePrepare>
+  (cmd: 'unique_auto_prepare', p: { slots: string[]; jewels?: boolean; range?: number; keepUniques?: boolean; modo?: ModoUnicos; proibidos?: string[] }): Promise<UniquePrepare>
+  (cmd: 'unique_custo', p: { tracks: AutoParams['tracks']; metas: AutoMetas; pesos: AutoParams['pesos']; level?: number; maxEval?: number }): Promise<UniqueCusto>
   (cmd: 'unique_auto_step', p: { tracks: AutoParams['tracks']; metas: AutoMetas; pesos: AutoParams['pesos']; level?: number; maxEval?: number }): Promise<UniqueStep>
-  (cmd: 'buff_auto_prepare', p: { tracks: AutoParams['tracks']; keep?: boolean }): Promise<BuffPrepare>
+  (cmd: 'buff_auto_prepare', p: { tracks: AutoParams['tracks']; keep?: boolean; keepIds?: string[] }): Promise<BuffPrepare>
   (cmd: 'buff_auto_step', p: { tracks: AutoParams['tracks']; metas: AutoMetas; pesos: AutoParams['pesos']; maxSkills?: number; supportLevel?: number }): Promise<BuffStep>
   (cmd: 'buff_list', p: Record<string, never>): Promise<{ grupos: BuffGrupo[] | Record<string, never>; spiritLivre?: number }>
   (cmd: 'unique_list', p: Record<string, never>): Promise<{ uniques: UniquePosto[] | Record<string, never> }>
@@ -101,7 +105,7 @@ export async function runAuto(req: Req, p: AutoParams, onProgress?: (r: { fase: 
     }
   }
   if (p.buffs?.on && p.tracks.length && !res.cancelled) {
-    const prep = await req('buff_auto_prepare', { tracks: p.tracks, keep: p.buffs.keep })
+    const prep = await req('buff_auto_prepare', { tracks: p.tracks, keep: p.buffs.keep, keepIds: p.buffs.keepIds })
     const b: NonNullable<AutoResult['apoio']> = (res.apoio = { desligados: arr(prep.desligados), mantidos: prep.mantidos, passos: [], motivo: 'parou', grupos: [], spiritAntes: prep.spiritLivre, calculos: 0 })
     // cada grupo tem no máximo 1 skill + 5 suportes; o teto de passos só evita laço sem fim
     const teto = 6 * Math.max(1, (p.buffs.maxSkills ?? 8) + prep.mantidos)
@@ -121,8 +125,9 @@ export async function runAuto(req: Req, p: AutoParams, onProgress?: (r: { fase: 
   }
   const uSlots = p.uniques?.slots ?? []
   if ((uSlots.length || p.uniques?.jewels) && !res.cancelled) {
-    const prep = await req('unique_auto_prepare', { slots: uSlots, jewels: p.uniques?.jewels, range: p.uniques?.range, keepUniques: p.uniques?.keep })
-    const u: NonNullable<AutoResult['unicos']> = (res.unicos = { slots: arr(prep.slots), candidatos: prep.uniques, passos: [], motivo: 'sem parte para único', postos: [], calculos: 0 })
+    const modo = p.uniques?.modo ?? 'livre'
+    const prep = await req('unique_auto_prepare', { slots: uSlots, jewels: p.uniques?.jewels, range: p.uniques?.range, keepUniques: p.uniques?.keep, modo, proibidos: p.uniques?.proibidos })
+    const u: NonNullable<AutoResult['unicos']> = (res.unicos = { slots: arr(prep.slots), candidatos: prep.uniques, passos: [], motivo: 'sem parte para único', postos: [], calculos: 0, modo, proibidos: modo === 'proibidos' ? p.uniques?.proibidos?.length ?? 0 : undefined })
     // cada parte pode trocar de único mais de uma vez (o melhor muda quando outra parte muda), até 2 por parte
     while (u.slots.length && u.passos.length < u.slots.length * 2) {
       if (parar()) { u.motivo = 'cancelado'; break }
@@ -135,6 +140,13 @@ export async function runAuto(req: Req, p: AutoParams, onProgress?: (r: { fase: 
     }
     if (u.slots.length && u.passos.length >= u.slots.length * 2) u.motivo = 'chegou ao limite de trocas'
     u.postos = arr((await req('unique_list', {})).uniques)
+    // E5b: com restrição, quanto ela custa (os únicos de fora medidos contra a build depois dos únicos; nada muda)
+    if (modo !== 'livre' && p.uniques?.custo !== false && u.slots.length && !parar()) {
+      onProgress?.({ fase: 'custo da restrição', passos: 0, total: 1 })
+      const c = await req('unique_custo', { ...base, level: p.uniques?.level })
+      u.custo = { medidos: c.medidos, total: c.total, melhores: arr(c.melhores) }
+      u.calculos += c.medidos
+    }
   }
   const want = p.items?.slots ?? []
   if (want.length && !res.cancelled) {

@@ -13,7 +13,7 @@ import type { GameWindowState } from './overlay/attach'
 import { SLOT_PT, sealContent } from '@shared/sealFormat'
 import { bestSlot } from '@shared/ranking'
 import { pesosDe } from '@shared/nota'
-import { classPtFrom } from '@shared/montar'
+import { classPtFrom, metasValidas } from '@shared/montar'
 import { nodePt } from '@shared/nodeNames'
 import { runTreeAuto } from '@shared/treeAuto'
 import { runTreeSolver, type SolverResult } from '@shared/treeSolver'
@@ -702,7 +702,7 @@ if (firstInstance) app.whenReady().then(() => {
       const st = settings.get()
       if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
       await worker.request('set_focus', { key: st.notaFoco })
-        await worker.request('set_defense', { modo: st.notaDefesa })
+      await worker.request('set_defense', { modo: st.notaDefesa })
       if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
       await condWorker(worker, st)
       const t0 = Date.now()
@@ -721,7 +721,6 @@ if (firstInstance) app.whenReady().then(() => {
   ipcMain.handle('mods:cancel', () => { if (modRun) modRun.cancel = true })
   // Fase 15a: árvore automática num motor separado; depois a pessoa aplica os passos na build (montagem).
   let treeRun: { cancel: boolean } | undefined
-  const RES_OK = ['Fire', 'Cold', 'Lightning', 'Chaos'] as const
   ipcMain.handle('arvoreAuto:run', async (_e, budget: unknown, trk: unknown, metas: unknown, maxDist: unknown, extra: unknown) => {
     if (!builds || !buildLoaded || !builds.lastXml || !enginePaths) return { ok: false, error: 'importe a build primeiro' }
     if (treeRun) return { ok: false, error: 'já está calculando' }
@@ -730,11 +729,7 @@ if (firstInstance) app.whenReady().then(() => {
     if (b < 0 || b > 130) return { ok: false, error: 'pontos para gastar de 0 a 130' }
     if (b === 0 && !Number(ex.ascBudget) && !Number(ex.maxSwaps)) return { ok: false, error: 'nada para fazer: sem pontos, sem ascensão e sem trocas' }
     const m = (metas && typeof metas === 'object' ? metas : {}) as Record<string, unknown>
-    const num = (v: unknown) => (typeof v === 'number' && v > 0 ? v : undefined)
-    const metasOk = {
-      res: (Array.isArray(m.res) ? m.res : []).filter((x): x is (typeof RES_OK)[number] => RES_OK.includes(x)),
-      life: num(m.life), mana: num(m.mana), es: num(m.es), dps: num(m.dps)
-    }
+    const metasOk = metasValidas(m)
     const run = (treeRun = { cancel: false })
     const worker = new EngineProcess(enginePaths)
     const send = (p: unknown) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('arvoreAuto:progress', p) }
@@ -744,7 +739,7 @@ if (firstInstance) app.whenReady().then(() => {
       const st = settings.get()
       if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
       await worker.request('set_focus', { key: st.notaFoco })
-        await worker.request('set_defense', { modo: st.notaDefesa })
+      await worker.request('set_defense', { modo: st.notaDefesa })
       if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
       await condWorker(worker, st)
       const t0 = Date.now()
@@ -778,11 +773,7 @@ if (firstInstance) app.whenReady().then(() => {
     if (modo === 'livres' && livres < 1) return { ok: false, error: 'sem pontos livres para gastar' }
     const tracks = tracksOf(o.tracks)
     const m = (o.metas && typeof o.metas === 'object' ? o.metas : {}) as Record<string, unknown>
-    const num = (v: unknown) => (typeof v === 'number' && v > 0 ? v : undefined)
-    const metasOk = {
-      res: (Array.isArray(m.res) ? m.res : []).filter((x): x is (typeof RES_OK)[number] => RES_OK.includes(x)),
-      life: num(m.life), mana: num(m.mana), es: num(m.es), req: true
-    }
+    const metasOk = { ...metasValidas(m, false), req: true }
     const lock = (Array.isArray(o.lock) ? o.lock : []).filter((x): x is number => typeof x === 'number')
     const comparar = o.comparar !== false
     const highs = new HighsWorker()
@@ -797,7 +788,7 @@ if (firstInstance) app.whenReady().then(() => {
         await worker.request('load_xml', { xml: builds!.lastXml! })
         if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
         await worker.request('set_focus', { key: st.notaFoco })
-        await worker.request('set_defense', { modo: st.notaDefesa })
+      await worker.request('set_defense', { modo: st.notaDefesa })
         if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
         await condWorker(worker, st)
       }
@@ -842,11 +833,7 @@ if (firstInstance) app.whenReady().then(() => {
     const tracks = tracksOf(o.tracks)
     if (!tracks.length) return { ok: false, error: 'escolha a habilidade X' }
     const m = (o.metas && typeof o.metas === 'object' ? o.metas : {}) as Record<string, unknown>
-    const num = (v: unknown) => (typeof v === 'number' && v > 0 ? v : undefined)
-    const metasOk: AutoMetas = {
-      res: (Array.isArray(m.res) ? m.res : []).filter((x): x is (typeof RES_OK)[number] => RES_OK.includes(x)),
-      life: num(m.life), mana: num(m.mana), es: num(m.es), dps: num(m.dps), req: true
-    }
+    const metasOk: AutoMetas = { ...metasValidas(m), req: true }
     const sp = (o.supports && typeof o.supports === 'object' ? o.supports : {}) as Record<string, unknown>
     const ip = (o.items && typeof o.items === 'object' ? o.items : {}) as Record<string, unknown>
     const up = (o.uniques && typeof o.uniques === 'object' ? o.uniques : {}) as Record<string, unknown>
@@ -870,7 +857,7 @@ if (firstInstance) app.whenReady().then(() => {
       const st = settings.get()
       if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
       await worker.request('set_focus', { key: st.notaFoco })
-        await worker.request('set_defense', { modo: st.notaDefesa })
+      await worker.request('set_defense', { modo: st.notaDefesa })
       if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
       await condWorker(worker, st)
       const t0 = Date.now()
@@ -879,8 +866,13 @@ if (firstInstance) app.whenReady().then(() => {
         tracks, pesos: pesosDe(st.notaObjetivo, st.notaPesoDano), metas: metasOk,
         supports: supSlots ? { slots: supSlots, keep: sp.keep === true, keepIds: (Array.isArray(sp.keepIds) ? sp.keepIds : []).filter((x): x is string => typeof x === 'string') } : undefined,
         items: itemSlots.length ? { slots: itemSlots, level, range } : undefined,
-        buffs: buffsOn ? { on: true, keep: bp.keep === true, maxSkills } : undefined,
-        uniques: uniSlots.length || uniJewels ? { slots: uniSlots, jewels: uniJewels, level, range, keep: up.keep === true } : undefined
+        buffs: buffsOn ? { on: true, keep: bp.keep === true, maxSkills, keepIds: (Array.isArray(bp.keepIds) ? bp.keepIds : []).filter((x): x is string => typeof x === 'string') } : undefined,
+        uniques: uniSlots.length || uniJewels ? {
+          slots: uniSlots, jewels: uniJewels, level, range, keep: up.keep === true,
+          modo: up.modo === 'sem' || up.modo === 'proibidos' ? up.modo : 'livre',
+          proibidos: (Array.isArray(up.proibidos) ? up.proibidos : []).filter((x): x is string => typeof x === 'string').slice(0, 500),
+          custo: up.custo !== false
+        } : undefined
       }, send, () => run.cancel)
       // linhas dos mods em português (trade oficial); sem par = inglês com "(en)"
       const toPt = (l: string) => evaluator?.dict.toPt(l) ?? `${l} (en)`
@@ -1029,7 +1021,7 @@ if (firstInstance) app.whenReady().then(() => {
       const st = settings.get()
       if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
       await worker.request('set_focus', { key: st.notaFoco })
-        await worker.request('set_defense', { modo: st.notaDefesa })
+      await worker.request('set_defense', { modo: st.notaDefesa })
       if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
       await condWorker(worker, st)
       const t0 = Date.now()
@@ -1081,6 +1073,10 @@ if (firstInstance) app.whenReady().then(() => {
     const tracks = (Array.isArray(trk) ? trk : []).filter((t) => t && typeof t.group === 'number' && typeof t.active === 'number').map((t) => ({ group: t.group as number, active: t.active as number }))
     if (!tracks.length) return { ok: false, error: 'escolha a skill X' }
     try { return { ok: true, value: await engine.request('pacotes', { tracks }) } } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  ipcMain.handle('build:uniqueNames', async () => {
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try { const r = await engine.request('unique_names', {}); return { ok: true, value: Array.isArray(r.uniques) ? r.uniques.map((u) => u.name) : [] } } catch (err) { return { ok: false, error: (err as Error).message } }
   })
   ipcMain.handle('build:setEnemyType', async (_e, value: unknown) => {
     if (!builds || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }

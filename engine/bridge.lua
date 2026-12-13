@@ -1988,17 +1988,27 @@ end
 -- pontos, com o caminho; nós de atributo do caminho com cada uma das 3 escolhas) é calculado pelo PoB. Enquanto houver
 -- meta de defesa faltando, vence quem mais diminui a falta por ponto; depois, a maior nota por ponto (a mesma da 4b:
 -- peso do dano × variação % do dano da skill X + peso da defesa × variação % dos golpes aguentados).
+-- E5b: cada meta tem peso (padrão 1), escolhido pela pessoa
+local function pesoMeta(metas, k)
+	local w = type(metas.pesos) == "table" and tonumber(metas.pesos[k]) or nil
+	return w and w >= 0 and w or 1
+end
 local function faltaMetas(out, metas)
 	local f = 0
+	local wr = pesoMeta(metas, "res")
 	for _, e in ipairs(metas.res or {}) do
 		local miss, res = out["Missing" .. e .. "Resist"], out[e .. "Resist"]
-		if type(miss) == "number" and type(res) == "number" and miss > 0 then f = f + miss / math.max(1, res + miss) end
+		if type(miss) == "number" and type(res) == "number" and miss > 0 then f = f + wr * miss / math.max(1, res + miss) end
 	end
-	-- mínimos: vida, mana, escudo de energia e dano por segundo da skill X (CombinedDPS do cálculo com X como principal)
-	for k, key in pairs({ life = "Life", mana = "Mana", es = "EnergyShield", dps = "CombinedDPS" }) do
+	-- mínimos: vida, mana, escudo de energia, dano por segundo da skill X (CombinedDPS do cálculo com X como principal)
+	-- e (E5b) tempo de sobrevivência (EHPSurvivalTime)
+	for k, key in pairs({ life = "Life", mana = "Mana", es = "EnergyShield", dps = "CombinedDPS", tempo = "EHPSurvivalTime" }) do
 		local alvo, v = tonumber(metas[k]), out[key]
-		if alvo and alvo > 0 and type(v) == "number" and v < alvo then f = f + (alvo - v) / alvo end
+		if alvo and alvo > 0 and type(v) == "number" and v < alvo then f = f + pesoMeta(metas, k) * (alvo - v) / alvo end
 	end
+	-- E5b: spirit livre mínimo (pode ser 0: "nunca negativo"); a falta é em fração de 100 de spirit ou do alvo
+	local sp, v = tonumber(metas.spirit), out.SpiritUnreserved
+	if sp and sp >= 0 and type(v) == "number" and v < sp then f = f + pesoMeta(metas, "spirit") * (sp - v) / math.max(100, sp) end
 	return f
 end
 local function pctOf(b, a)
@@ -2517,11 +2527,14 @@ function commands.buff_auto_prepare(p)
 	local tracks = validTracks(p)
 	local tg = trackGroups(tracks)
 	local desligados = {}
+	-- E5b: skills travadas pela pessoa (ex.: a gema de um pacote aplicado) ficam, mesmo sem "manter"
+	local fica = {}
+	for _, id in ipairs(p.keepIds or {}) do fica[id] = true end
 	buffAuto = { grupos = {}, ruins = {}, cache = {} }
 	for i, g in ipairs(build.skillsTab.socketGroupList) do
 		local a = ativaDoGrupo(g)
 		if not g.source and not tg[i] and g.enabled ~= false and a and ehApoio(a.gemData) then
-			if p.keep then
+			if p.keep or fica[a.gemId or ""] then
 				buffAuto.grupos[#buffAuto.grupos + 1] = i
 			else
 				g.enabled = false
@@ -2944,8 +2957,65 @@ function commands.unique_auto_prepare(p)
 	local slots = slotsUnicosLivres(p)
 	-- saiu: o que já saiu de cada parte não volta (a nota é % contra a build do passo, então A→B e B→A podem "melhorar"
 	-- os dois, por exemplo trocando dano por defesa: sem isso a troca anda em círculo)
-	uniqAuto = { slots = slots, stale = {}, ruins = {}, saiu = {}, postos = {}, range = range }
-	return { slots = slots, uniques = #uniquesComFaixa(range) }
+	-- E5b (Leandro 13/12): modo dos únicos. "livre" = qualquer único; "sem" = nenhum único novo (os que a build tem e a
+	-- pessoa manteve ficam); "proibidos" = todos menos os da lista (pelo nome do PoB)
+	local modo = (p.modo == "sem" or p.modo == "proibidos") and p.modo or "livre"
+	local proib = {}
+	if modo == "proibidos" then for _, n in ipairs(p.proibidos or {}) do if type(n) == "string" then proib[n] = true end end end
+	uniqAuto = { slots = slots, stale = {}, ruins = {}, saiu = {}, postos = {}, range = range, modo = modo, proib = proib }
+	local n = 0
+	for _, t in ipairs(uniquesComFaixa(range)) do if not (modo == "sem" or proib[t.name]) then n = n + 1 end end
+	return { slots = slots, uniques = n }
+end
+local function uniqueProibido(nome)
+	return uniqAuto and (uniqAuto.modo == "sem" or uniqAuto.proib[nome]) or false
+end
+
+-- E5b: os nomes dos únicos que o app pode sugerir (para a lista de proibidos)
+function commands.unique_names()
+	local out = {}
+	for _, t in ipairs(uniquesComFaixa(0.5)) do out[#out + 1] = { name = t.name, type = t.type } end
+	return { uniques = out }
+end
+
+-- E5b: quanto a restrição custa. Mede, contra a build de agora, cada único que a pessoa deixou de fora nas partes
+-- escolhidas (só informação: nada é trocado). Devolve os melhores pela nota.
+function commands.unique_custo(p)
+	requireBuild()
+	assert(uniqAuto, "prepare os únicos primeiro")
+	if uniqAuto.modo == "livre" then return { medidos = 0, total = 0, melhores = {} } end
+	local tracks = validTracks(p)
+	local metas, pesos = p.metas or {}, p.pesos or {}
+	local nivel = math.floor(tonumber(p.level) or build.characterLevel or 1)
+	local maxEval = math.floor(tonumber(p.maxEval) or 400)
+	local bOut = calcComX(tracks).player.output
+	local bHits, bFalta, bF = defesaDe(bOut), falta15d(bOut, metas), focoDe(bOut)
+	local cands = {}
+	for _, name in ipairs(uniqAuto.slots) do
+		for _, t in ipairs(uniquesComFaixa(uniqAuto.range)) do
+			if uniqueProibido(t.name) and uniqueCabe(t, name, nivel) then cands[#cands + 1] = { slot = name, item = t } end
+		end
+	end
+	local melhores, medidos = {}, 0
+	for _, c in ipairs(cands) do
+		if medidos >= maxEval then break end
+		medidos = medidos + 1
+		local ok, out = pcall(function() return calcComX(tracks, { repSlotName = c.slot, repItem = c.item }).player.output end)
+		if ok and out then
+			local r = resultado15d(out, metas, bFalta, bF, bHits, pesos)
+			if r.nota and r.nota > 1e-9 and not r.piora then
+				melhores[#melhores + 1] = { slot = c.slot, name = c.item.name, nota = r.nota, dano = pctFoco(bF, out), defesa = pctOf(bHits, defesaDe(out)),
+					spirit = finito(out.SpiritUnreserved) }
+			end
+		end
+	end
+	table.sort(melhores, function(a, b) return a.nota > b.nota end)
+	-- um por nome (o melhor encaixe dele), no máximo 5
+	local top, visto = {}, {}
+	for _, m in ipairs(melhores) do
+		if not visto[m.name] and #top < 5 then visto[m.name] = true; top[#top + 1] = m end
+	end
+	return { medidos = medidos, total = #cands, melhores = top }
 end
 
 function commands.unique_auto_step(p)
@@ -2983,7 +3053,7 @@ function commands.unique_auto_step(p)
 	for _, name in ipairs(uniqAuto.slots) do
 		for _, t in ipairs(lista) do
 			local key = name .. "|" .. t.name
-			if not uniqAuto.ruins[key] and not uniqAuto.saiu[key] and uniqueCabe(t, name, nivel) then
+			if not uniqAuto.ruins[key] and not uniqAuto.saiu[key] and not uniqueProibido(t.name) and uniqueCabe(t, name, nivel) then
 				local c = { key = key, slot = name, item = t }
 				c.r = uniqAuto.stale[key]
 				cands[#cands + 1] = c
@@ -2991,7 +3061,9 @@ function commands.unique_auto_step(p)
 			end
 		end
 	end
-	if #cands == 0 then return { done = true, reason = "nenhum único cabe nas partes escolhidas" } end
+	if #cands == 0 then
+		return { done = true, reason = uniqAuto.modo == "sem" and "sem únicos novos (escolha sua)" or "nenhum único cabe nas partes escolhidas" .. (uniqAuto.modo == "proibidos" and " (fora os proibidos)" or "") }
+	end
 	for _ = 1, 3 do
 		local pick, modo = escolher(cands, bFalta, avaliar, maxEval)
 		local evalsTot = calculos
@@ -3625,7 +3697,9 @@ end
 -- (quanto ele vale hoje). Nó de atributo não pego: as 3 escolhas. O solver junta os nós ligados dentro dos pontos.
 local MED_KEYS = { "CombinedDPS", "TotalNumberOfHits", "Life", "Mana", "EnergyShield", "FireResist", "ColdResist", "LightningResist", "ChaosResist",
 	"FireResistTotal", "ColdResistTotal", "LightningResistTotal", "ChaosResistTotal",
-	"MissingFireResist", "MissingColdResist", "MissingLightningResist", "MissingChaosResist", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt" }
+	"MissingFireResist", "MissingColdResist", "MissingLightningResist", "MissingChaosResist", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt",
+	-- E5b: metas de tempo de sobrevivência e spirit livre
+	"EHPSurvivalTime", "SpiritUnreserved" }
 local function medArvore(out, ref, pesos)
 	local t = { nota = notaOf(pctFoco(ref.Foco, out), pctOf(ref.Defesa, defesaDe(out)), pesos) }
 	for _, k in ipairs(MED_KEYS) do t[k] = finito(out[k]) end

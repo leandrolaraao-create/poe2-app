@@ -200,10 +200,12 @@ export interface EngineCommands {
   item_auto_prepare: { params: { tracks?: { group: number; active: number }[]; slots: string[] }; result: import('./itemAuto').ItemPrepare }
   item_auto_step: { params: { tracks?: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; pesos: { dano: number; defesa: number }; level?: number; range?: number; maxEval?: number }; result: import('./itemAuto').ItemStep }
   item_molds: { params: { slots?: string[] }; result: { molds: import('./itemAuto').Mold[] | Record<string, never> } }
-  unique_auto_prepare: { params: { slots: string[]; jewels?: boolean; range?: number; keepUniques?: boolean }; result: import('./itemAuto').UniquePrepare }
+  unique_auto_prepare: { params: { slots: string[]; jewels?: boolean; range?: number; keepUniques?: boolean; modo?: import('./itemAuto').ModoUnicos; proibidos?: string[] }; result: import('./itemAuto').UniquePrepare }
+  unique_custo: { params: { tracks?: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; pesos: { dano: number; defesa: number }; level?: number; maxEval?: number }; result: import('./itemAuto').UniqueCusto }
+  unique_names: { params: Record<string, never>; result: { uniques: { name: string; type?: string }[] | Record<string, never> } }
   unique_auto_step: { params: { tracks?: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; pesos: { dano: number; defesa: number }; level?: number; maxEval?: number }; result: import('./itemAuto').UniqueStep }
   unique_list: { params: Record<string, never>; result: { uniques: import('./itemAuto').UniquePosto[] | Record<string, never> } }
-  buff_auto_prepare: { params: { tracks?: { group: number; active: number }[]; keep?: boolean }; result: import('./itemAuto').BuffPrepare }
+  buff_auto_prepare: { params: { tracks?: { group: number; active: number }[]; keep?: boolean; keepIds?: string[] }; result: import('./itemAuto').BuffPrepare }
   buff_auto_step: { params: { tracks?: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; pesos: { dano: number; defesa: number }; maxSkills?: number; supportLevel?: number }; result: import('./itemAuto').BuffStep }
   buff_list: { params: Record<string, never>; result: { grupos: import('./itemAuto').BuffGrupo[] | Record<string, never>; spiritLivre?: number } }
   buff_set: { params: { off?: number[]; add?: { id: string; level?: number; supports?: { id: string; level?: number }[] }[] }; result: BuildSummary }

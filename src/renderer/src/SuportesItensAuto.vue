@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MetasCampos from './MetasCampos.vue'
 import { linhaFoco } from '@shared/foco'
 // Fase 15d (pedido do Leandro, 10/12/2026): o app escolhe os suportes da habilidade X e os mods de item, com as
 // mesmas metas e a mesma nota da árvore automática. Os mods vêm dos dados do jogo que o PoB traz, pelo tier que cabe
@@ -8,7 +9,7 @@ import type { GemGroups, TreeMetas } from '@shared/montar'
 import type { SkillRef } from '@shared/ascRank'
 import type { EquippedSlot } from '@shared/engine'
 import type { ImportResult } from '@shared/ipc'
-import type { AutoMetas, AutoResult } from '@shared/itemAuto'
+import type { AutoMetas, AutoResult, ModoUnicos } from '@shared/itemAuto'
 import { pctDe } from '@shared/modRank'
 import { pctTxt } from '@shared/nota'
 import { gameNum } from '@shared/numFormat'
@@ -47,6 +48,20 @@ const fazUni = ref(true)
 const joias = ref(true)
 // manter os únicos que a build já tem (partes e encaixes de joia com único ficam de fora)
 const manterUnicos = ref(false)
+// E5b (Leandro 13/12): sem únicos novos, ou todos menos os proibidos; o app mede quanto a restrição custa
+const modoUni = ref<ModoUnicos>('livre')
+const proibidos = ref<string[]>([])
+const nomesUni = ref<string[]>([])
+const novoProib = ref('')
+async function lerNomes(): Promise<void> { if (nomesUni.value.length) return; const r = await window.app.uniqueNames(); if (r.ok) nomesUni.value = r.value }
+watch(modoUni, (m) => { if (m === 'proibidos') void lerNomes() })
+function addProib(): void {
+  const n = novoProib.value.trim()
+  const achado = nomesUni.value.find((x) => x.toLowerCase() === n.toLowerCase())
+  if (achado && !proibidos.value.includes(achado)) proibidos.value = [...proibidos.value, achado]
+  novoProib.value = ''
+}
+const medirCusto = ref(true)
 const partesUni = computed(() => SLOTS.map((s) => {
   const it = props.items.find((i) => i.slot === s)?.item
   return { slot: s, nome: it?.name ?? 'vazio', motivo: props.travas?.slots.some((t) => t.slot === s) ? '🔒 travada' : manterUnicos.value && (it?.rarity === 'UNIQUE' || it?.rarity === 'RELIC') ? 'único seu: fica' : undefined }
@@ -61,17 +76,12 @@ watch(() => props.level, (v) => { if (v) nivel.value = v })
 const faixa = ref<0.5 | 1>(0.5)
 
 const RES = [{ k: 'Fire', pt: 'fogo' }, { k: 'Cold', pt: 'frio' }, { k: 'Lightning', pt: 'raio' }, { k: 'Chaos', pt: 'caos' }] as const
-const res = ref<string[]>(['Fire', 'Cold', 'Lightning'])
-const life = ref<number>()
-const mana = ref<number>()
-const es = ref<number>()
-const dps = ref<number>()
+const metas = ref<TreeMetas>({ res: ['Fire', 'Cold', 'Lightning'] })
 const daRef = ref(false)
 watch(() => props.metasRef?.n, () => {
   const m = props.metasRef?.metas
   if (!m) return
-  res.value = [...(m.res ?? [])]
-  life.value = m.life; mana.value = m.mana; es.value = m.es; dps.value = m.dps
+  metas.value = { ...m, res: [...(m.res ?? [])] }
   daRef.value = true
 }, { immediate: true })
 
@@ -90,11 +100,11 @@ async function calcular(): Promise<void> {
   try {
     const r = await window.app.autoItens({
       tracks: props.skills.map((s) => ({ group: s.group, active: s.active })),
-      metas: { res: [...res.value] as TreeMetas['res'], life: life.value || undefined, mana: mana.value || undefined, es: es.value || undefined, dps: dps.value || undefined },
+      metas: JSON.parse(JSON.stringify(metas.value)),
       supports: fazSup.value && !grupoX.value?.source ? { slots: nSup.value, keep: manter.value, keepIds: travadosX.value.map((g) => g.id!) } : undefined,
-      buffs: fazApoio.value ? { on: true, keep: manterApoio.value, maxSkills: maxApoio.value || undefined } : undefined,
+      buffs: fazApoio.value ? { on: true, keep: manterApoio.value, maxSkills: maxApoio.value || undefined, keepIds: (props.travas?.gemas ?? []).map((g) => g.id) } : undefined,
       items: marcadas.value.length ? { slots: [...marcadas.value], level: nivel.value, range: faixa.value } : undefined,
-      uniques: fazUnicos.value ? { slots: [...marcadasUni.value], jewels: joias.value, level: nivel.value, range: faixa.value, keep: manterUnicos.value } : undefined
+      uniques: fazUnicos.value ? { slots: [...marcadasUni.value], jewels: joias.value, level: nivel.value, range: faixa.value, keep: manterUnicos.value, modo: modoUni.value, proibidos: [...proibidos.value], custo: medirCusto.value } : undefined
     })
     if (r.ok) result.value = r.value
     else erro.value = r.error
@@ -204,6 +214,22 @@ const lista = (l: 'prefixes' | 'suffixes') => (l === 'prefixes' ? 'prefixo' : 's
         <label><input v-model="manterUnicos" type="checkbox" :disabled="busy || !fazUni" /> Manter os únicos que já tenho</label>
       </div>
       <div class="opts">
+        <label>Únicos novos
+          <select v-model="modoUni" :disabled="busy || !fazUni">
+            <option value="livre">livre (qualquer único)</option>
+            <option value="sem">sem únicos novos</option>
+            <option value="proibidos">todos menos os que eu proibir</option>
+          </select></label>
+        <label v-if="modoUni !== 'livre'"><input v-model="medirCusto" type="checkbox" :disabled="busy || !fazUni" /> Mostrar quanto a restrição custa (mede os únicos de fora, sem trocar nada; mais lento)</label>
+      </div>
+      <div v-if="modoUni === 'proibidos'" class="opts">
+        <input v-model="novoProib" list="nomes-unicos" placeholder="Nome do único (en)" :disabled="busy || !fazUni" @keydown.enter="addProib" />
+        <datalist id="nomes-unicos"><option v-for="n in nomesUni" :key="n" :value="n" /></datalist>
+        <button :disabled="busy || !novoProib.trim()" @click="addProib">Proibir</button>
+        <span v-for="n in proibidos" :key="n" class="chip">{{ n }} <button class="x" :disabled="busy" @click="proibidos = proibidos.filter((x) => x !== n)">×</button></span>
+        <span v-if="!proibidos.length" class="muted mini">nenhum proibido ainda</span>
+      </div>
+      <div class="opts">
         <label v-for="p in partesUni" :key="p.slot" :title="p.nome"><input v-model="marcadasUni" type="checkbox" :value="p.slot" :disabled="busy || !fazUni || !!p.motivo" /> {{ slotPt(p.slot) }}<span v-if="p.motivo" class="muted mini"> ({{ p.motivo }})</span></label>
       </div>
       <p class="muted mini">
@@ -230,16 +256,7 @@ const lista = (l: 'prefixes' | 'suffixes') => (l === 'prefixes' ? 'prefixo' : 's
       </p>
 
       <p v-if="daRef" class="muted mini">Metas preenchidas pela build de referência.</p>
-      <div class="opts">
-        <span>Resistência no limite:</span>
-        <label v-for="x in RES" :key="x.k"><input v-model="res" type="checkbox" :value="x.k" :disabled="busy" /> {{ x.pt }}</label>
-      </div>
-      <div class="opts">
-        <label>Vida mínima <input v-model.number="life" type="number" min="0" class="num2" :disabled="busy" /></label>
-        <label>Mana mínima <input v-model.number="mana" type="number" min="0" class="num2" :disabled="busy" /></label>
-        <label>Escudo de energia mínimo <input v-model.number="es" type="number" min="0" class="num2" :disabled="busy" /></label>
-        <label>Dano por segundo mínimo de {{ skillNome(X) }} <input v-model.number="dps" type="number" min="0" class="num2" :disabled="busy" /></label>
-      </div>
+      <MetasCampos v-model="metas" :busy="busy" :skill-nome="skillNome(X)" />
       <div class="opts">
         <button :disabled="busy || (!fazSup && !marcadas.length && !fazUnicos && !fazApoio)" @click="calcular">{{ busy && !result ? 'Calculando…' : 'Calcular' }}</button>
         <button v-if="busy && !result" @click="cancelar">Cancelar</button>
@@ -295,6 +312,13 @@ const lista = (l: 'prefixes' | 'suffixes') => (l === 'prefixes' ? 'prefixo' : 's
               <div class="mini muted">{{ (p.linesPt ?? p.lines).join(' / ') }}</div>
             </li>
           </ol>
+          <template v-if="result.unicos.custo">
+            <p class="mini"><b>Quanto a restrição custa</b> ({{ result.unicos.modo === 'sem' ? 'sem únicos novos' : `${result.unicos.proibidos} proibido(s)` }}; {{ result.unicos.custo.medidos }} de {{ result.unicos.custo.total }} encaixes medidos no PoB contra a build do fim, sem trocar nada):</p>
+            <p v-if="!result.unicos.custo.melhores.length" class="muted mini">Nenhum único de fora melhoraria a nota: a restrição não custa nada aqui.</p>
+            <ul v-else class="mini">
+              <li v-for="c in result.unicos.custo.melhores" :key="c.name + c.slot">{{ slotPt(c.slot) }}: {{ c.name }} (en): nota {{ pctTxt(c.nota) }}<template v-if="c.dano !== undefined">, dano {{ pctTxt(c.dano) }}</template><template v-if="c.defesa !== undefined">, defesa {{ pctTxt(c.defesa) }}</template></li>
+            </ul>
+          </template>
           <p v-if="result.unicos.passos.length" class="muted mini">Fica no fim: {{ result.unicos.postos.map((u) => `${slotPt(u.slot)}: ${u.name}`).join('; ') || 'nada (trocas desfeitas)' }}.</p>
         </template>
         <template v-if="result.itens">
@@ -323,6 +347,8 @@ h4 { margin: 8px 0 4px; color: #e8cd8e; }
 .opts { display: flex; gap: 0.8rem; align-items: center; flex-wrap: wrap; margin: 0.4rem 0; }
 .num { width: 4em; }
 .num2 { width: 6em; }
+.chip { border: 1px solid var(--bronze); border-radius: 4px; padding: 0 0.3em; }
+.chip .x { padding: 0 0.3em; margin-left: 0.2em; }
 .mini { font-size: .85em; }
 .res td, .res th { padding: 2px 12px 2px 0; text-align: left; }
 .passos li { margin: 3px 0; }

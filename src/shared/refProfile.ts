@@ -51,14 +51,20 @@ export function refRows(ref: RefProfile, mine: RefProfile, maxSkills = 6): RefRo
  * limite (o PoB diz quanto falta); dano mínimo só se a habilidade X da build do app existe na referência (outra
  * habilidade não serve de comparação).
  */
-export function metasDaRef(ref: RefProfile, skillX?: string): { metas: TreeMetas; semDano?: string } {
+/** E4/E5b: valores iniciais das metas sobre a referência (a pessoa muda): 80% do dano, 90% do tempo de sobrevivência */
+export const PCT_REF_PADRAO = { dps: 80, tempo: 90 }
+export function metasDaRef(ref: RefProfile, skillX?: string, pct: { dps?: number; tempo?: number } = PCT_REF_PADRAO): { metas: TreeMetas; semDano?: string } {
   const r = ref.summary.stats as Record<string, number | undefined>
   const pos = (v?: number) => (v !== undefined && v > 0 ? Math.round(v) : undefined)
   const metas: TreeMetas = {
     life: pos(num(r.Life)), mana: pos(num(r.Mana)), es: pos(num(r.EnergyShield)),
     res: RES.map(([k]) => k).filter((k) => ref.missingResist?.[k] === 0)
   }
+  // 0 ou vazio = meta desligada
+  const fr = (p?: number) => (p !== undefined && p > 0 ? p / 100 : 0)
+  const t = num(r.EHPSurvivalTime)
+  if (t !== undefined && t > 0 && fr(pct.tempo) > 0) metas.tempo = Math.round(t * fr(pct.tempo) * 100) / 100
   const d = skillX ? danoPorSkill(ref).get(skillX) : undefined
-  if (d !== undefined && d > 0) metas.dps = Math.round(d)
+  if (d !== undefined && d > 0 && fr(pct.dps) > 0) metas.dps = Math.round(d * fr(pct.dps))
   return { metas, semDano: skillX && d === undefined ? skillX : undefined }
 }

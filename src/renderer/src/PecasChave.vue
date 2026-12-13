@@ -11,7 +11,7 @@ import { gemPt } from '@shared/gemNames'
 import { nodePt } from '@shared/nodeNames'
 import { SLOT_PT } from '@shared/sealFormat'
 
-export interface Travas { nos: { id: number; nome: string }[]; slots: { slot: string; nome: string }[]; suportes: { id: string; nome: string }[] }
+export interface Travas { nos: { id: number; nome: string }[]; slots: { slot: string; nome: string }[]; suportes: { id: string; nome: string }[]; /** E5b: skills de apoio travadas (gema de um pacote aplicado) */ gemas?: { id: string; nome: string }[] }
 const props = defineProps<{ skills: SkillRef[]; sel: { spec?: number; itemSet?: number | string; skillSet?: number | string; configSet?: number | string }; versao: number }>()
 const emit = defineEmits<{ (e: 'build', r: ImportResult): void; (e: 'travas', t: Travas): void }>()
 

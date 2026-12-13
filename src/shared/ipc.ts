@@ -267,7 +267,7 @@ export interface AppApi {
   onArvoreSolverProgress(cb: (p: { fase: string; rodada: number; rodadas: number }) => void): void
   aplicarArvoreSolver(nodes: { id: number; attr?: number }[]): Promise<Result<ImportResult>>
   /** fase 15d: suportes e mods de item automáticos (motor separado) e aplicar o resultado na build */
-  autoItens(params: { tracks: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; supports?: { slots: number; keep?: boolean; keepIds?: string[] }; items?: { slots: string[]; level?: number; range?: number }; buffs?: { on: boolean; keep?: boolean; maxSkills?: number }; uniques?: { slots: string[]; jewels?: boolean; level?: number; range?: number; keep?: boolean } }): Promise<Result<import('./itemAuto').AutoResult & { before: Record<string, number>; beforeDps: (number | false)[]; metas: import('./itemAuto').AutoMetas }>>
+  autoItens(params: { tracks: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; supports?: { slots: number; keep?: boolean; keepIds?: string[] }; items?: { slots: string[]; level?: number; range?: number }; buffs?: { on: boolean; keep?: boolean; maxSkills?: number; keepIds?: string[] }; uniques?: { slots: string[]; jewels?: boolean; level?: number; range?: number; keep?: boolean; modo?: import('./itemAuto').ModoUnicos; proibidos?: string[]; custo?: boolean } }): Promise<Result<import('./itemAuto').AutoResult & { before: Record<string, number>; beforeDps: (number | false)[]; metas: import('./itemAuto').AutoMetas }>>
   cancelAutoItens(): Promise<void>
   onAutoItensProgress(cb: (p: { fase: string; passos: number; total: number }) => void): void
   aplicarAutoItens(p: { group?: number; supports?: { id: string; level?: number }[]; molds?: { slot: string; mods: { list: 'prefixes' | 'suffixes'; modId: string; range?: number }[] }[]; uniques?: { slot: string; raw: string }[]; buffs?: { off: number[]; add: { id: string; level?: number; supports: { id: string; level?: number }[] }[] } }): Promise<Result<ImportResult>>
@@ -302,6 +302,8 @@ export interface AppApi {
   golpes(): Promise<Result<Golpes>>
   /** E5a: pacotes (escalonador + conversor) para as skills escolhidas */
   pacotes(tracks: { group: number; active: number }[]): Promise<Result<import('./pacotes').PacotesResult>>
+  /** E5b: nomes dos únicos que o app pode sugerir (para a lista de proibidos) */
+  uniqueNames(): Promise<Result<string[]>>
   /** ganho de cada nó da árvore até maxDist pontos de distância */
   nodeGains(maxDist: number): Promise<Result<NodeGainRow[]>>
   /** "Por que esse número?": a conta do PoB e de onde vem cada parte; com item = com ele no slot */

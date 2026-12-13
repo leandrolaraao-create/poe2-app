@@ -4,7 +4,7 @@
 import { computed, ref } from 'vue'
 import type { RefProfile, RefSets, TreeMetas } from '@shared/montar'
 import type { SkillRef } from '@shared/ascRank'
-import { metasDaRef, refRows } from '@shared/refProfile'
+import { metasDaRef, PCT_REF_PADRAO, refRows } from '@shared/refProfile'
 import { gameNum } from '@shared/numFormat'
 import { gemPt } from '@shared/gemNames'
 import PecasChave, { type Travas } from './PecasChave.vue'
@@ -69,10 +69,13 @@ function dif(r: (typeof linhas.value)[number]): string {
 }
 const nomeLinha = (r: (typeof linhas.value)[number]) => (r.key.startsWith('dps:') ? `Dano por segundo de ${gemPt(r.label) ?? r.label}` : r.label)
 const titulo = (t: string, extra?: string) => (t === 'Default' ? 'Padrão' : t) + (extra ? ` (${extra})` : '')
+// E5b: quanto da referência vira meta (a pessoa escolhe; 0 = sem meta)
+const pctDps = ref<number>(PCT_REF_PADRAO.dps)
+const pctTempo = ref<number>(PCT_REF_PADRAO.tempo)
 function usarMetas(): void {
   if (!perfil.value) return
   const x = props.skills[0]?.name
-  const { metas, semDano } = metasDaRef(perfil.value, x)
+  const { metas, semDano } = metasDaRef(perfil.value, x, { dps: pctDps.value, tempo: pctTempo.value })
   aviso.value = semDano ? `A referência não usa ${gemPt(semDano) ?? semDano}: o dano mínimo ficou vazio (outra habilidade não serve de comparação).` : ''
   emit('metas', metas)
 }
@@ -114,8 +117,10 @@ function usarMetas(): void {
         </tr>
       </table>
       <div class="opts">
-        <button :disabled="busy" @click="usarMetas">Usar como metas da árvore automática</button>
-        <span class="muted mini">Vida, mana e escudo da referência; resistência no limite onde ela está no limite; dano mínimo da habilidade {{ gemPt(props.skills[0]?.name) ?? props.skills[0]?.name ?? 'X' }} se a referência usa a mesma.</span>
+        <label>Dano: <input v-model.number="pctDps" type="number" min="0" max="200" class="num1" :disabled="busy" />% da referência</label>
+        <label>Tempo de sobrevivência: <input v-model.number="pctTempo" type="number" min="0" max="200" class="num1" :disabled="busy" />% da referência</label>
+        <button :disabled="busy" @click="usarMetas">Usar como metas das funções automáticas</button>
+        <span class="muted mini">Vida, mana e escudo da referência; resistência no limite onde ela está no limite; dano mínimo da habilidade {{ gemPt(props.skills[0]?.name) ?? props.skills[0]?.name ?? 'X' }} (só se a referência usa a mesma) e tempo de sobrevivência na porcentagem escolhida (0 = sem meta). Depois dá para mudar cada meta e o peso dela na tela da função.</span>
       </div>
       <p v-if="aviso" class="muted mini">{{ aviso }}</p>
       <div class="faltaBox">
@@ -141,6 +146,7 @@ function usarMetas(): void {
 </template>
 
 <style scoped>
+.num1 { width: 4.5em; }
 .card { border: 1px solid #3a3027; border-radius: 8px; padding: 8px 14px 12px; margin: 12px 0; background: #1c1a1d; }
 .card h3 { margin: 4px 0 8px; }
 .opts { display: flex; gap: 0.8rem; align-items: center; flex-wrap: wrap; margin: 0.4rem 0; }
