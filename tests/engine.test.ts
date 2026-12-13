@@ -31,8 +31,8 @@ describe.skipIf(!hasEngine)('motor do PoB (real)', () => {
     const s = await engine.request('load_xml', { xml })
     expect(s.className).toBe('Druid')
     expect(s.mainSkill?.name).toBe('Orb of Storms')
-    expect(s.stats.CombinedDPS).toBeCloseTo(75882.87, 1)
-    expect(s.stats.Life).toBe(1736)
+    expect(s.stats.CombinedDPS).toBeCloseTo(43443.2, 1) // PoB 868135a (dados da 1.0); era 75882.87 no 0.24.0 (dados 0.5)
+    expect(s.stats.Life).toBe(1715) // 1.0; era 1736
     // números a mais vindos do PoB
     expect(s.stats.TotalEHP).toBeGreaterThan(0)
     expect(s.stats.MinMaximumHitTaken).toBeGreaterThan(0)

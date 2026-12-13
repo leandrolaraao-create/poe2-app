@@ -139,7 +139,7 @@ async function startEngine(): Promise<void> {
       bundled: paths,
       selfTestXml: readFileSync(selfTest, 'utf8'),
       userAgent: `poe2-app/${app.getVersion()}`,
-      approved: pobAprovado.aprovadas.map((a) => a.versao)
+      approved: (pobAprovado.aprovadas as { versao: string }[]).map((a) => a.versao)
     })
     const ign = updater.ignoredVersion()
     if (ign) log(`motor do PoB ${ign} baixado antes não está aprovado nos testes do app: usando o do instalador`)

@@ -76,7 +76,9 @@ describe.skipIf(!hasTestEngine())('fase 15e (motor)', () => {
     const nomeDe = (id: string) => pecas.find((p) => p.id === id)?.nome ?? ''
     const sin = pares.filter((p) => p.tipo === 'sinergia').map((p) => `${nomeDe(p.a)} × ${nomeDe(p.b)}`)
     console.log('15e sinergias:', sin.slice(0, 5).join(' | '))
-    expect(sin.some((s) => s.includes('Archmage') && s.includes('Eldritch Battery'))).toBe(true)
+    // PoB 0.24 (dados 0.5): Archmage × Eldritch Battery. Com os dados da 1.0 (PoB 868135a) o grupo do Archmage
+    // rende 15% sozinho e fica fora dos pares medidos; as sinergias achadas com a Bateria são Mind Over Matter e Arcane Intensity.
+    expect(sin.some((s) => s.includes('Eldritch Battery'))).toBe(true)
     // nós travados: as trocas não tiram nenhum
     const st = await a.request('tree_state', {})
     const lock = st.nodes.filter((n) => n.alloc).map((n) => n.id)

@@ -15,7 +15,7 @@
  "06-raro-botas.txt": {
   "veredito": "pior",
   "linhas": [
-   "+25 vida · −211 escudo de energia · −630 vida efetiva · −5,7% velocidade de movimento"
+   "+25 vida · −211 escudo de energia · −626 vida efetiva · −5,7% velocidade de movimento"
   ],
   "dps": [
    [
@@ -28,8 +28,8 @@
  "08-raro-anel.txt": {
   "veredito": "misto",
   "linhas": [
-   "Anel 1 (nota −17,7%): ⚠ fogo sai do limite: 79%→64% · ⚠ frio sai do limite: 79%→51% · +52 vida · −28% frio (79%→51%)",
-   "Anel 2 (nota −16,4%): ⚠ falta 6 de Força para Momento de Necessidade · ⚠ frio sai do limite: 79%→43% · +2% raio (77%→79%) (no limite) · −20 vida"
+   "Anel 1 (nota −17,3%): ⚠ fogo sai do limite: 79%→64% · ⚠ frio sai do limite: 79%→51% · +52 vida · −28% frio (79%→51%)",
+   "Anel 2 (nota −16%): ⚠ falta 6 de Força para Momento de Necessidade · ⚠ frio sai do limite: 79%→43% · +2% raio (77%→79%) (no limite) · −20 vida"
   ],
   "dps": [
    [

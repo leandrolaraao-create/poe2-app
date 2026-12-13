@@ -60,13 +60,13 @@ describe.skipIf(!hasTestEngine())('grafo de condições (motor real)', () => {
     const r = await engine.request('conditions', { dataPath })
     const linhas = lista(r.linhas)
     const st = (t: string) => linhas.find((l) => l.texto.startsWith(t))?.status
-    expect(st('30% increased Critical Hit Chance against Blinded Enemies')).toBe('pode-ligar')
+    // dados da 1.0 (PoB 868135a): a linha de cegueira ("30% increased Critical Hit Chance against Blinded Enemies") saiu da build A
     expect(st('Supported Skills Consume Freeze on enemies to deal 40% more Damage')).toBe('pode-ligar')
-    // Spell Totem consome cargas: o PoB não calcula -> sem dado
-    expect(st('Socketed Skills deal 10% more damage per Power Charge Consumed')).toBe('sem-dado')
+    // Spell Totem consome cargas: o PoB não calcula -> sem dado (1.0: 20%, como na nota oficial; era 10%)
+    expect(st('Socketed Skills deal 20% more damage per Power Charge Consumed')).toBe('sem-dado')
     const ap = await engine.request('conditions_apply', { dataPath })
     const vars = lista(ap.ligadas).map((l) => l.var).sort()
-    expect(vars).toEqual(['conditionEnemyBlinded', 'conditionEnemyFrozen', 'conditionEnemyShocked'])
+    expect(vars).toEqual(['conditionEnemyFrozen', 'conditionEnemyShocked'])
   })
 
   it('build A: ganho de cada caixa (100% do tempo), duração do PoB nos aplicadores e condições de nós não pegos', async () => {
