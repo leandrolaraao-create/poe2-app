@@ -245,6 +245,7 @@ export interface AppApi {
   montarGrupo(group: number | null, gems: import('./montar').GemEdit[]): Promise<Result<ImportResult>>
   montarTirarGrupo(group: number): Promise<Result<ImportResult>>
   montarEquipar(text: string, slot: string): Promise<Result<ImportResult>>
+  montarArmaBase(types: string[], level: number): Promise<Result<{ name: string; build: ImportResult }>>
   montarTirarItem(slot: string): Promise<Result<ImportResult>>
   montarItens(): Promise<Result<import('./engine').EquippedSlot[]>>
   /** código de exportação do PoB da build atual; também vai para a área de transferência */

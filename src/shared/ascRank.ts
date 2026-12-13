@@ -96,7 +96,10 @@ export function ascRows(g: AscGains, pesos: Pesos, by = 0): { pegar: AscRow[]; t
 /** X = a skill principal; Y = a de maior dano por segundo entre as outras (lista do PoB) */
 export function skillsPadrao(groups: { index: number; enabled?: boolean; actives: { index: number; name?: string; CombinedDPS?: number }[] }[], mainGroup?: number, mainName?: string): SkillRef[] {
   const all = groups.filter((g) => g.enabled !== false).flatMap((g) => arr(g.actives).filter((a) => a.name).map((a) => ({ group: g.index, active: a.index, name: a.name!, dps: a.CombinedDPS ?? 0 })))
-  const x = all.find((s) => s.group === mainGroup && s.name === mainName) ?? all.find((s) => s.group === mainGroup) ?? [...all].sort((a, b) => b.dps - a.dps)[0]
+  let x = all.find((s) => s.group === mainGroup && s.name === mainName) ?? all.find((s) => s.group === mainGroup) ?? [...all].sort((a, b) => b.dps - a.dps)[0]
+  // correção 1 (teste no Windows): a skill escolhida não dá dano (ex.: Balista de Cerco, o totem) e outra do mesmo
+  // grupo dá (a Artilharia que ele dispara): a X é a que dá dano
+  if (x && !(x.dps > 0)) { const outra = all.filter((s) => s.group === x!.group && s.dps > 0).sort((a, b) => b.dps - a.dps)[0]; if (outra) x = outra }
   if (!x) return []
   const y = all.filter((s) => s.name !== x.name && s.dps > 0).sort((a, b) => b.dps - a.dps)[0]
   return [x, y].filter((s): s is NonNullable<typeof s> => !!s).map(({ group, active, name }) => ({ group, active, name }))

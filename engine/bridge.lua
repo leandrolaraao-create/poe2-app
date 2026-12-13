@@ -815,18 +815,53 @@ local function maxSkillGemLevel(charLevel)
 	return best
 end
 
+-- correção 11: tipos de arma que a skill aceita (dado do PoB, weaponTypes da skill), em ordem fixa
+local function armasDe(gd)
+	local ge = gd.grantedEffect
+	if not ge or not ge.weaponTypes then return nil end
+	local l = {}
+	for t in pairs(ge.weaponTypes) do l[#l + 1] = t end
+	table.sort(l)
+	return l
+end
+
+-- correção 11: a base comum mais forte de um tipo de arma que o nível libera (para a build nova não ficar sem arma)
+function commands.base_arma(p)
+	local melhor, nivelMelhor
+	for chave, b in pairs(data.itemBases) do
+		local nome = b.name or chave
+		local rl = b.req and b.req.level or 0
+		if b.type == p.type and b.weapon and not b.hidden and rl <= (p.level or 1) and (not nivelMelhor or rl > nivelMelhor or (rl == nivelMelhor and nome < melhor)) then
+			melhor, nivelMelhor = nome, rl
+		end
+	end
+	return { name = melhor }
+end
+
 local function gemInfo(id, gd, charLevel, attrs, supportLevel)
 	local isSup = gd.grantedEffect and gd.grantedEffect.support and true or false
 	local lvl, reqLevel = gemUseLevel(gd, charLevel)
 	local useLvl = lvl or gemMinLevel(gd)
 	local needSupport = nil
 	if isSup and (gd.Tier or 0) > supportLevel then lvl = nil; reqLevel = nil; needSupport = gd.Tier end
-	local reqLv = gd.grantedEffect.levels[useLvl] and gd.grantedEffect.levels[useLvl].levelRequirement or 0
-	local req = {
-		str = calcLib.getGemStatRequirement(reqLv, gd.reqStr or 0, isSup),
-		dex = calcLib.getGemStatRequirement(reqLv, gd.reqDex or 0, isSup),
-		int = calcLib.getGemStatRequirement(reqLv, gd.reqInt or 0, isSup),
-	}
+	local function reqDe(l)
+		local rl = gd.grantedEffect.levels[l] and gd.grantedEffect.levels[l].levelRequirement or 0
+		return {
+			str = calcLib.getGemStatRequirement(rl, gd.reqStr or 0, isSup),
+			dex = calcLib.getGemStatRequirement(rl, gd.reqDex or 0, isSup),
+			int = calcLib.getGemStatRequirement(rl, gd.reqInt or 0, isSup),
+		}
+	end
+	local function cabe(r) return r.str <= (attrs.Str or 0) and r.dex <= (attrs.Dex or 0) and r.int <= (attrs.Int or 0) end
+	local req = reqDe(useLvl)
+	-- correção 9: se os atributos não aguentam o nível mais alto, a gema serve num nível menor (o requisito cai com o
+	-- nível); só fica travada se nem o nível mínimo cabe
+	if lvl and not cabe(req) then
+		for l = lvl - 1, gemMinLevel(gd), -1 do
+			local r = reqDe(l)
+			if cabe(r) then lvl = l; useLvl = l; req = r; break end
+		end
+	end
 	local missing = {}
 	if req.str > (attrs.Str or 0) then missing.str = req.str - (attrs.Str or 0) end
 	if req.dex > (attrs.Dex or 0) then missing.dex = req.dex - (attrs.Dex or 0) end
@@ -834,7 +869,7 @@ local function gemInfo(id, gd, charLevel, attrs, supportLevel)
 	return {
 		id = id, name = gd.name, support = isSup, level = lvl, needLevel = (not lvl) and reqLevel or nil, needSupportGem = needSupport,
 		req = req, missing = next(missing) and missing or nil, usable = lvl ~= nil and next(missing) == nil,
-		tags = gd.tagString, tier = gd.Tier,
+		tags = gd.tagString, tier = gd.Tier, weaponTypes = armasDe(gd),
 	}
 end
 
@@ -1602,6 +1637,9 @@ function commands.new_build(p)
 	local asc = tonumber(p.ascendClassId) or 0
 	assert(asc == 0 or spec.curClass.classes[asc], "ascensão desconhecida para essa classe")
 	spec:SelectAscendClass(asc)
+	-- correção 3: a build do zero começa contra inimigo comum (o padrão do PoB é chefe pináculo, que no nível baixo dá
+	-- 21% de acerto e 0 golpe aguentado); a pessoa muda em "Alvo das contas"
+	pcall(commands.set_config, { name = "enemyIsBoss", value = "None" })
 	commands.set_level(p)
 	return refresh()
 end

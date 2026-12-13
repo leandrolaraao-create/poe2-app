@@ -1235,6 +1235,15 @@ if (firstInstance) app.whenReady().then(() => {
     if (!out.ok || !out.pobRaw) throw new Error(out.error ?? 'não consegui ler o item')
     return montarFeito(await builds!.montar('equip', { raw: out.pobRaw, slot }))
   }))
+  // correção 11: build nova sem arma: põe a base comum mais forte do tipo que a skill pede, que o nível libera
+  ipcMain.handle('montar:armaBase', (_e, types: unknown, level: unknown) => tenta(async () => {
+    const tipos = (Array.isArray(types) ? types : []).filter((x): x is string => typeof x === 'string')
+    for (const type of tipos) {
+      const { name } = await engine!.request('base_arma', { type, level: typeof level === 'number' ? level : 1 })
+      if (name) return { name, build: await montarFeito(await builds!.montar('equip', { raw: `Rarity: Normal\n${name}\n`, slot: 'Weapon 1' })) }
+    }
+    throw new Error('não achei arma base do tipo que a skill pede para este nível')
+  }))
   ipcMain.handle('montar:tirarItem', (_e, slot: unknown) => tenta(async () => {
     if (typeof slot !== 'string') throw new Error('parte do equipamento inválida')
     return montarFeito(await builds!.montar('unequip', { slot }))

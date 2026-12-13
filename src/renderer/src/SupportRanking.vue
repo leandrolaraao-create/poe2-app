@@ -2,6 +2,7 @@
 import { gameNum } from '@shared/numFormat'
 // Ranking de skills e suportes (só as gemas que já estão na build; tudo calculado pelo PoB).
 import { gemPt } from '@shared/gemNames'
+import { motivoPt } from '@shared/motivoPt'
 import { ref } from 'vue'
 import type { SupportView } from '@shared/supportRanking'
 
@@ -40,7 +41,7 @@ async function run(): Promise<void> {
       <table class="rank">
         <thead><tr><th>#</th><th>Habilidade</th><th class="n">Dano por segundo (PoB)</th></tr></thead>
         <tbody>
-          <tr v-for="(k, i) in view.skills" :key="k.group"><td>{{ i + 1 }}º</td><td>{{ gemPt(k.name) }}<span v-if="k.disableReason" class="erro"> (desligada: {{ k.disableReason }})</span></td><td class="n">{{ num(k.dps) }}</td></tr>
+          <tr v-for="(k, i) in view.skills" :key="k.group"><td>{{ i + 1 }}º</td><td>{{ gemPt(k.name) }}<span v-if="k.disableReason" class="erro"> (desligada: {{ motivoPt(k.disableReason) }})</span></td><td class="n">{{ num(k.dps) }}</td></tr>
         </tbody>
       </table>
       <p v-if="view.noDps.length" class="muted">Sem dano por segundo no PoB (auras, maldições, gatilhos; o efeito delas já entra no dano por segundo das outras): {{ view.noDps.join(', ') }}.</p>

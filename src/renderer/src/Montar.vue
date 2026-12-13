@@ -28,9 +28,11 @@ const ok = ref('')
 const classes = ref<ClassList>()
 const classId = ref<number>()
 const ascId = ref(0)
-const newLevel = ref(1)
+// correção 2: "Começar" parte do nível da build atual, e o aviso de uma ação antiga some quando a build muda
+const newLevel = ref(props.level ?? 1)
 const level = ref(props.level ?? 1)
-watch(() => props.level, (v) => { if (v) level.value = v })
+watch(() => props.level, (v) => { if (v) { level.value = v; newLevel.value = v } })
+watch(() => props.source, () => (ok.value = ''))
 const groups = ref<GemGroups>()
 const catalog = ref<GemCatalog>()
 const items = ref<EquippedSlot[]>([])
@@ -45,11 +47,16 @@ const addSup = ref<Record<number, string>>({})
 const arr = <T>(v: T[] | Record<string, never> | undefined): T[] => (Array.isArray(v) ? v : [])
 const cls = computed(() => classes.value?.classes.find((c) => c.id === classId.value))
 const clsName = (c: { name: string; pt?: string }) => c.pt ?? `${c.name} (en)`
-const actives = computed(() => arr<GemInfo>(catalog.value?.actives).filter((g) => (g.tier ?? 0) >= 1).sort((a, b) => (gemPt(a.name) ?? '').localeCompare(gemPt(b.name) ?? '')))
-const supports = computed(() => arr<GemInfo>(catalog.value?.supports).filter((g) => (g.tier ?? 0) >= 1).sort((a, b) => (gemPt(a.name) ?? '').localeCompare(gemPt(b.name) ?? '')))
+// correções 9 e 12: as que dá para usar agora primeiro; com "mostrar todas" desligado, só elas
+const todasGemas = ref(false)
+const ordem = (a: GemInfo, b: GemInfo) => Number(!!b.usable) - Number(!!a.usable) || (gemPt(a.name) ?? '').localeCompare(gemPt(b.name) ?? '')
+const actives = computed(() => arr<GemInfo>(catalog.value?.actives).filter((g) => (g.tier ?? 0) >= 1 && (todasGemas.value || g.usable)).sort(ordem))
+const supports = computed(() => arr<GemInfo>(catalog.value?.supports).filter((g) => (g.tier ?? 0) >= 1 && (todasGemas.value || g.usable)).sort(ordem))
 const gemById = computed(() => new Map([...actives.value, ...supports.value].map((g) => [g.id, g])))
 const nomeGema = (id?: string, name?: string) => gemPt(gemById.value.get(id ?? '')?.name ?? name) ?? 'sem dado'
-const gemLabel = (g: GemInfo) => `${gemPt(g.name)}${g.usable ? '' : g.needLevel ? ` · 🔒 Nv ${g.needLevel}` : ' · 🔒'}`
+const ATTR_PT: Record<string, string> = { str: 'Força', dex: 'Destreza', int: 'Inteligência' }
+const faltaTxt = (g: GemInfo) => Object.entries(g.missing ?? {}).filter(([, v]) => v).map(([k, v]) => `faltam ${v} de ${ATTR_PT[k] ?? k}`).join(', ')
+const gemLabel = (g: GemInfo) => `${gemPt(g.name)}${g.usable ? (g.level ? ` · Nv ${g.level}` : '') : g.needLevel ? ` · 🔒 Nv ${g.needLevel}` : ` · 🔒 ${faltaTxt(g) || 'sem dado'}`}`
 const SLOTS = ['Weapon 1', 'Weapon 2', 'Helmet', 'Body Armour', 'Gloves', 'Boots', 'Amulet', 'Ring 1', 'Ring 2', 'Belt']
 const slotPt = (s: string) => SLOT_PT[s] ?? s
 
@@ -96,6 +103,8 @@ onMounted(async () => {
   await reload()
 })
 watch(() => props.hasBuild, () => void reload())
+// correção 14: trocar a habilidade principal no painel muda o grupo PRINCIPAL
+watch(() => props.skills.map((s) => `${s.group}.${s.active}`).join(), () => void reload())
 
 const criar = async () => applied(await call(window.app.montarNova(classId.value!, ascId.value, newLevel.value), 'Build nova criada.'))
 const nivel = async () => applied(await call(window.app.montarNivel(level.value), `Nível ${level.value}.`))
@@ -317,7 +326,7 @@ const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JS
 
       <div class="card">
         <h3>Gemas</h3>
-        <p class="muted mini">Lista de gemas do PoB (só as que caem no jogo). 🔒 = o seu nível ou atributo ainda não libera; dá para pôr mesmo assim, e o PoB avisa no painel.</p>
+        <p class="muted mini">Lista de gemas do PoB (só as que caem no jogo), primeiro as que você usa agora, no maior nível que seu nível e seus atributos aguentam. <label><input v-model="todasGemas" type="checkbox" /> mostrar também as travadas</label> (🔒 = nível ou atributo que falta; dá para pôr mesmo assim, e o PoB avisa no painel).</p>
         <div v-for="g in arr(groups?.groups)" :key="g.index" class="grupo">
           <div class="gtop">
             <b>Grupo {{ g.index }}</b>

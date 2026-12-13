@@ -27,6 +27,8 @@ import ExplainDialog, { type ExplainRequest } from './ExplainDialog.vue'
 import type { ExplainStat } from '@shared/engine'
 import { provide } from 'vue'
 import Pacotes from './Pacotes.vue'
+import Guiado from './Guiado.vue'
+import { motivoPt } from '@shared/motivoPt'
 
 const status = ref<EngineStatus>({ state: 'parado' })
 const code = ref('')
@@ -39,13 +41,13 @@ const settings = ref<AppSettings>()
 const savedMsg = ref('')
 const itemText = ref('')
 const diag = ref<Diagnostics>()
-type Tab = 'personagem' | 'danodefesa' | 'itens' | 'gemas' | 'atributos' | 'otimizador' | 'montar' | 'arvore' | 'condicoes' | 'criterios' | 'config' | 'diag'
+type Tab = 'guiado' | 'personagem' | 'danodefesa' | 'itens' | 'gemas' | 'atributos' | 'otimizador' | 'montar' | 'arvore' | 'condicoes' | 'criterios' | 'config' | 'diag'
 const TABS: { id: Tab; label: string; icon: string }[] = [
-  { id: 'personagem', label: 'Personagem', icon: '👤' }, { id: 'danodefesa', label: 'Dano e defesa', icon: '⚔' }, { id: 'itens', label: 'Itens avaliados', icon: '🛡' },
+  { id: 'guiado', label: 'Meu personagem', icon: '🧙' }, { id: 'personagem', label: 'Importar', icon: '👤' }, { id: 'danodefesa', label: 'Dano e defesa', icon: '⚔' }, { id: 'itens', label: 'Itens avaliados', icon: '🛡' },
   { id: 'gemas', label: 'Gemas', icon: '💎' }, { id: 'atributos', label: 'Atributos', icon: '📊' }, { id: 'otimizador', label: 'Otimizador', icon: '🧭' }, { id: 'montar', label: 'Montar build', icon: '🛠' }, { id: 'arvore', label: 'Árvore', icon: '✦' }, { id: 'condicoes', label: 'Condições', icon: '🔗' }, { id: 'criterios', label: 'Critérios', icon: '⚖' },
   { id: 'config', label: 'Configurações', icon: '⚙' }, { id: 'diag', label: 'Diagnóstico', icon: '🩺' }
 ]
-const tab = ref<Tab>('personagem')
+const tab = ref<Tab>('guiado')
 /** fase 10: habilidades da build (uma por nome) e as escolhidas como X e Y */
 const skillOptions = computed<SkillRef[]>(() => {
   const seen = new Set<string>()
@@ -160,7 +162,11 @@ async function chooseSkill(ev: Event): Promise<void> {
   const [g, a] = (ev.target as HTMLSelectElement).value.split('.').map(Number)
   const r = await window.app.setMainSkill(g!, a!)
   if (r.ok && build.value) build.value = { ...build.value, summary: r.value }
-  if (r.ok) { const s = await window.app.getSkills(); skills.value = s.ok ? s.value : undefined }
+  if (r.ok) {
+    const s = await window.app.getSkills(); skills.value = s.ok ? s.value : undefined
+    // correção 14: as funções automáticas (Otimizador, Montar, Pacotes) seguem a habilidade principal escolhida aqui
+    if (s.ok) otimSkills.value = skillsPadrao(s.value.groups, s.value.mainGroup, r.value.mainSkill?.name)
+  }
   else if (!r.ok) error.value = r.error
 }
 
@@ -251,6 +257,9 @@ onMounted(async () => {
     <p v-if="error" class="erro barra">{{ error }} <button class="x" @click="error = ''">✕</button></p>
     <div class="corpo">
     <div class="frame conteudo">
+      <div v-show="tab === 'guiado'" class="pane">
+        <Guiado :has-build="!!build" :level="build?.summary.level" :source="build ? formatSource(build.source) : undefined" @build="(r) => applyImport({ ok: true, value: r })" @avancado="tab = 'montar'" />
+      </div>
       <div v-show="tab === 'personagem'" class="pane">
     <section>
       <h2>{{ build ? 'Reimportar personagem' : 'Importar personagem' }}</h2>
@@ -294,7 +303,7 @@ onMounted(async () => {
         <span class="muted mini">(como o "Convert" do PoB: os nós que não existem mais saem, e o app mostra quais)</span>
       </p>
       <p v-if="perdidosConversao" class="muted">Árvore convertida. {{ perdidosConversao.length ? `Saíram ${perdidosConversao.length} nó(s): ${perdidosConversao.slice(0, 30).join(', ')}${perdidosConversao.length > 30 ? '…' : ''}.` : 'Nenhum nó saiu.' }}</p>
-      <p v-if="build.summary.mainSkill?.disableReason" class="erro">A habilidade principal está desligada no PoB: {{ build.summary.mainSkill.disableReason }}</p>
+      <p v-if="build.summary.mainSkill?.disableReason" class="erro">A habilidade principal está desligada no PoB: {{ motivoPt(build.summary.mainSkill.disableReason) }}</p>
       <p v-if="build.summary.equippedItems === 0 && build.summary.skillGroups === 0" class="erro">
         Este código veio vazio (sem itens e sem habilidades): parece que foi gerado antes de trazer o personagem para o PoB.
         No PoB, escolha o personagem, clique em "Passive Tree and Jewels" e em "Items and Skills", depois em "Generate"
@@ -509,7 +518,7 @@ onMounted(async () => {
               :value="g.index + '.' + a.index"
             >
               {{ gemPt(a.name) ?? '?' }} — dano por segundo {{ gameNum(a.CombinedDPS) }}
-              {{ a.disableReason ? '(desligada: ' + a.disableReason + ')' : '' }}
+              {{ a.disableReason ? '(desligada: ' + motivoPt(a.disableReason) + ')' : '' }}
             </option>
           </template>
         </select>

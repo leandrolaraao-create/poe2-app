@@ -20,7 +20,8 @@ const SO = process.env.BANCO_SO
 const PD = Number(process.env.PESO_DANO ?? '0.5')
 // E5: o app também usa os pacotes (pensar como criador); BANCO_E5=0 roda só as funções de antes da E5
 const E5 = process.env.BANCO_E5 !== '0'
-const METAS_REF = process.env.BANCO_METAS === 'ref'
+// correção 8: a régua padrão é a do desenho E4 (80% do dano, 90% do tempo da referência); BANCO_METAS=antiga volta à régua velha
+const METAS_REF = process.env.BANCO_METAS !== 'antiga'
 const OUT = resolve(DIR, 'resultado', process.env.BANCO_TAG ?? new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-'))
 const CHAVES = ['CombinedDPS', 'EHPSurvivalTime', 'TotalEHP', 'Life', 'EnergyShield', 'SpiritUnreserved'] as const
 

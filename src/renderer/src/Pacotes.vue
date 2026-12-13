@@ -74,7 +74,7 @@ async function aplicarPacote(p: Pacote): Promise<void> {
     <p v-if="feito" class="ganho">{{ feito }}</p>
     <template v-if="result">
       <h3>Pacotes</h3>
-      <p v-if="!pacotes.length" class="muted">Nenhum pacote: nenhum conversor chega no recurso de um escalonador desta skill.</p>
+      <p v-if="!pacotes.length" class="muted">Nenhum pacote: nenhum conversor ao alcance transforma outro recurso no recurso que os escalonadores desta skill usam. Não é erro: é comum em nível baixo ou quando a skill não escala com recurso. As peças sozinhas aparecem abaixo e as funções automáticas já testam cada uma.</p>
       <table v-else class="res">
         <tr><th>Recurso</th><th>Escalonador</th><th>Conversor</th><th>Dano junto</th><th>Defesa junto</th><th>Junto x sozinhos</th><th>Buracos</th><th v-if="props.aplicar"></th></tr>
         <tr v-for="(p, i) in pacotes" :key="i">

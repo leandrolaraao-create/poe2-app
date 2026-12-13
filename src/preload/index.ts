@@ -28,6 +28,7 @@ const api: AppApi = {
   montarGrupo: (group, gems) => ipcRenderer.invoke('montar:grupo', group, JSON.parse(JSON.stringify(gems))),
   montarTirarGrupo: (group) => ipcRenderer.invoke('montar:tirarGrupo', group),
   montarEquipar: (text, slot) => ipcRenderer.invoke('montar:equipar', text, slot),
+  montarArmaBase: (types, level) => ipcRenderer.invoke('montar:armaBase', [...types], level),
   montarTirarItem: (slot) => ipcRenderer.invoke('montar:tirarItem', slot),
   montarItens: () => ipcRenderer.invoke('montar:itens'),
   montarExportar: () => ipcRenderer.invoke('montar:exportar'),

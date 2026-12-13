@@ -56,11 +56,23 @@ const modoUni = ref<ModoUnicos>('livre')
 const proibidos = ref<string[]>([])
 const nomesUni = ref<string[]>([])
 const novoProib = ref('')
-async function lerNomes(): Promise<void> { if (nomesUni.value.length) return; const r = await window.app.uniqueNames(); if (r.ok) nomesUni.value = r.value }
-watch(modoUni, (m) => { if (m === 'proibidos') void lerNomes() })
-function addProib(): void {
-  const n = novoProib.value.trim()
-  const achado = nomesUni.value.find((x) => x.toLowerCase() === n.toLowerCase())
+// correção 6: lista visível com busca (o datalist vinha vazio no Windows) e o erro aparece quando a leitura falha
+const erroNomes = ref('')
+async function lerNomes(): Promise<void> {
+  if (nomesUni.value.length) return
+  erroNomes.value = ''
+  const r = await window.app.uniqueNames()
+  if (r.ok) nomesUni.value = r.value
+  else erroNomes.value = r.error ?? 'não consegui ler a lista de únicos do PoB'
+}
+watch(modoUni, (m) => { if (m === 'proibidos') void lerNomes() }, { immediate: true })
+const achadosUni = computed(() => {
+  const q = novoProib.value.trim().toLowerCase()
+  return nomesUni.value.filter((x) => !proibidos.value.includes(x) && (!q || x.toLowerCase().includes(q))).slice(0, 40)
+})
+function addProib(nome?: string): void {
+  const n = (nome ?? novoProib.value).trim()
+  const achado = nomesUni.value.find((x) => x.toLowerCase() === n.toLowerCase()) ?? (nome ? undefined : achadosUni.value.length === 1 ? achadosUni.value[0] : undefined)
   if (achado && !proibidos.value.includes(achado)) proibidos.value = [...proibidos.value, achado]
   novoProib.value = ''
 }
@@ -234,9 +246,9 @@ const lista = (l: 'prefixes' | 'suffixes') => (l === 'prefixes' ? 'prefixo' : 's
         <label v-if="modoUni !== 'livre'"><input v-model="medirCusto" type="checkbox" :disabled="busy || !fazUni" /> Mostrar quanto a restrição custa (mede os únicos de fora, sem trocar nada; mais lento)</label>
       </div>
       <div v-if="modoUni === 'proibidos'" class="opts">
-        <input v-model="novoProib" list="nomes-unicos" placeholder="Nome do único (en)" :disabled="busy || !fazUni" @keydown.enter="addProib" />
-        <datalist id="nomes-unicos"><option v-for="n in nomesUni" :key="n" :value="n" /></datalist>
-        <button :disabled="busy || !novoProib.trim()" @click="addProib">Proibir</button>
+        <input v-model="novoProib" placeholder="Buscar único pelo nome (en)" :disabled="busy || !fazUni" @keydown.enter="addProib()" />
+        <span class="muted mini">{{ erroNomes ? `Erro: ${erroNomes}` : nomesUni.length ? `${nomesUni.length} únicos; clique para proibir` : 'lendo a lista…' }}</span>
+        <div class="lista-uni"><button v-for="n in achadosUni" :key="n" class="chip" :disabled="busy || !fazUni" @click="addProib(n)">+ {{ n }}</button></div>
         <span v-for="n in proibidos" :key="n" class="chip">{{ n }} <button class="x" :disabled="busy" @click="proibidos = proibidos.filter((x) => x !== n)">×</button></span>
         <span v-if="!proibidos.length" class="muted mini">nenhum proibido ainda</span>
       </div>
@@ -372,4 +384,5 @@ h4 { margin: 8px 0 4px; color: #e8cd8e; }
 .tag { border: 1px solid #6b5a3e; color: #e8cd8e; font-size: .75em; padding: 0 5px; border-radius: 4px; text-transform: uppercase; letter-spacing: .06em; }
 .ganho { color: #5fd3b5; }
 .perda { color: #f2884b; }
+.lista-uni { max-height: 9rem; overflow-y: auto; display: flex; flex-wrap: wrap; gap: 4px; width: 100%; }
 </style>

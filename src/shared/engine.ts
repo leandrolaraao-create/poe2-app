@@ -161,6 +161,7 @@ export interface EngineCommands {
   set_main_skill: { params: { group: number; active?: number }; result: BuildSummary }
   equipped: { params: Record<string, never>; result: EquippedSlot[] }
   gem_catalog: { params: { supportLevel?: number }; result: GemCatalog }
+  base_arma: { params: { type: string; level: number }; result: { name?: string } }
   gem_actives: { params: { ids: string[] }; result: ComboResult[] | Record<string, never> }
   gem_singles: { params: { active: string; candidates: string[] }; result: { base: ComboResult; singles: ComboResult[] | Record<string, never> } }
   gem_combos: { params: { active: string; combos: string[][] }; result: ComboResult[] | Record<string, never> }
@@ -396,6 +397,8 @@ export interface GemInfo {
   tags?: string
   /** tier da gema no jogo (0 = não cai como gema comum: linhagem, skill de item, antiga) */
   tier?: number
+  /** correção 11: tipos de arma que a skill aceita (weaponTypes do PoB) */
+  weaponTypes?: string[]
 }
 
 export interface GemCatalog {
