@@ -65,7 +65,8 @@ export interface AutoSupPasso { id: string; name: string; level?: number; modo: 
 export interface AutoBuffPasso { tipo: 'skill' | 'suporte'; id: string; name: string; level?: number; grupo?: string; persistente?: boolean; modo: 'meta' | 'nota'; nota?: number; after: Record<string, number>; dps: (number | false)[] }
 export interface AutoItemPasso { slot: string; modId: string; list: 'prefixes' | 'suffixes'; affix?: string; level?: number; lines: string[]; linesPt?: string[]; modo: 'meta' | 'nota'; nota?: number; after: Record<string, number>; dps: (number | false)[] }
 export interface AutoResult {
-  suportes?: { removed: { id: string; name: string }[]; passos: AutoSupPasso[]; motivo: string; slots: number; /** E5c */ trocasTier?: SupportTroca[]; /** E5c: suportes da X que rendem 0 no PoB */ zero?: { id: string; name: string }[]; fim?: { after: Record<string, number>; dps: (number | false)[] } }
+  suportes?: { removed: { id: string; name: string }[]; passos: AutoSupPasso[]; motivo: string; slots: number; /** E5c */ trocasTier?: SupportTroca[]
+    /** E5c: linhagem que trava os outros encaixes: os conjuntos medidos (o 1º é o guloso) e o escolhido */ linhagemSozinha?: { tentativas: { suportes: string[]; nota?: number }[]; escolhida: number }; /** E5c: suportes da X que rendem 0 no PoB */ zero?: { id: string; name: string }[]; fim?: { after: Record<string, number>; dps: (number | false)[] } }
   apoio?: { desligados: { group: number; name: string }[]; mantidos: number; passos: AutoBuffPasso[]; motivo: string; grupos: BuffGrupo[]; spiritAntes?: number; spiritLivre?: number; calculos: number }
   unicos?: { slots: string[]; candidatos: number; passos: AutoUniPasso[]; motivo: string; postos: UniquePosto[]; calculos: number; modo?: ModoUnicos; proibidos?: number; custo?: { medidos: number; total: number; melhores: { slot: string; name: string; nota: number; dano?: number; defesa?: number; spirit?: number }[] } }
   itens?: { skipped: { slot: string; reason: string; item?: string }[]; slots: string[]; vazio: { after: Record<string, number>; dps: (number | false)[] }; passos: AutoItemPasso[]; motivo: string; molds: Mold[]; calculos: number }
@@ -74,9 +75,12 @@ export interface AutoResult {
 }
 export interface Req {
   (cmd: 'support_auto_prepare', p: { tracks: AutoParams['tracks']; keep?: boolean; keepIds?: string[] }): Promise<SupportPrepare>
-  (cmd: 'support_auto_step', p: { tracks: AutoParams['tracks']; metas: AutoMetas; pesos: AutoParams['pesos']; slots: number; supportLevel?: number; linhagem?: boolean }): Promise<SupportStep>
+  (cmd: 'support_auto_step', p: { tracks: AutoParams['tracks']; metas: AutoMetas; pesos: AutoParams['pesos']; slots: number; supportLevel?: number; linhagem?: boolean; proibidos?: string[] }): Promise<SupportStep>
   (cmd: 'support_upgrade', p: { tracks: AutoParams['tracks']; metas: AutoMetas; pesos: AutoParams['pesos']; supportLevel?: number; keepIds?: string[] }): Promise<{ trocas: SupportTroca[] | Record<string, never>; after?: Record<string, number>; dps?: (number | false)[] | Record<string, never> }>
   (cmd: 'support_zero', p: { tracks: AutoParams['tracks'] }): Promise<{ zero: { id: string; name: string }[] | Record<string, never> }>
+  (cmd: 'support_snapshot', p: { tracks: AutoParams['tracks'] }): Promise<{ id: number }>
+  (cmd: 'support_restore', p: { tracks: AutoParams['tracks']; id: number }): Promise<{ ok: boolean }>
+  (cmd: 'tree_measure', p: { tracks: AutoParams['tracks']; pesos: AutoParams['pesos']; metas: AutoMetas; ref?: { Foco?: number; Defesa?: number } }): Promise<{ nota?: number; falta?: number; Foco?: number; Defesa?: number }>
   (cmd: 'item_auto_prepare', p: { tracks: AutoParams['tracks']; slots: string[] }): Promise<ItemPrepare>
   (cmd: 'item_auto_step', p: { tracks: AutoParams['tracks']; metas: AutoMetas; pesos: AutoParams['pesos']; level?: number; range?: number; maxEval?: number }): Promise<ItemStep>
   (cmd: 'item_molds', p: Record<string, never>): Promise<{ molds: Mold[] | Record<string, never> }>
@@ -100,14 +104,54 @@ export async function runAuto(req: Req, p: AutoParams, onProgress?: (r: { fase: 
   if (slots > 0 && p.tracks.length) {
     const prep = await req('support_auto_prepare', { tracks: p.tracks, keep: p.supports?.keep, keepIds: p.supports?.keepIds })
     const s: NonNullable<AutoResult['suportes']> = (res.suportes = { removed: arr(prep.removed), passos: [] as AutoSupPasso[], motivo: prep.fromItem ? 'a habilidade vem de um item' : 'fez o número pedido', slots })
-    for (let n = prep.supports; n < slots && !prep.fromItem; n++) {
-      if (parar()) { s.motivo = 'cancelado'; break }
-      onProgress?.({ fase: 'suportes', passos: n, total: slots })
-      const st = await req('support_auto_step', { ...base, slots, supportLevel: p.supports?.supportLevel, linhagem: p.supports?.linhagem })
-      if (st.done || !st.id) { s.motivo = st.reason ?? 'parou'; res.metaFalta = !!st.metaFalta; break }
-      s.passos.push({ id: st.id, name: st.name ?? st.id, level: st.level, modo: st.modo ?? 'nota', nota: st.nota, linhagem: st.linhagem, after: st.after ?? {}, dps: arr(st.dps) })
-      res.metaFalta = !!st.metaFalta
+    const guloso = async (proibidos: string[]) => {
+      const g = { passos: [] as AutoSupPasso[], motivo: s.motivo, metaFalta: false }
+      for (let n = prep.supports; n < slots && !prep.fromItem; n++) {
+        if (parar()) { g.motivo = 'cancelado'; break }
+        onProgress?.({ fase: 'suportes', passos: n, total: slots })
+        const st = await req('support_auto_step', { ...base, slots, supportLevel: p.supports?.supportLevel, linhagem: p.supports?.linhagem, proibidos })
+        if (st.done || !st.id) { g.motivo = st.reason ?? 'parou'; g.metaFalta = !!st.metaFalta; break }
+        g.passos.push({ id: st.id, name: st.name ?? st.id, level: st.level, modo: st.modo ?? 'nota', nota: st.nota, linhagem: st.linhagem, after: st.after ?? {}, dps: arr(st.dps) })
+        g.metaFalta = !!st.metaFalta
+      }
+      return g
     }
+    const snap0 = prep.fromItem ? undefined : await req('support_snapshot', { tracks: p.tracks })
+    const m0 = snap0 ? await req('tree_measure', { tracks: p.tracks, pesos: p.pesos, metas: p.metas }) : undefined
+    let ga = await guloso([])
+    // E5c: um suporte de linhagem que só rende sozinho (ex.: Uhtred's Exodus, "desde que nenhum outro suporte apoie")
+    // trava os outros encaixes. Se a linhagem entrou e sobrou encaixe, mede também o conjunto sem ela e fica o melhor
+    // (primeiro a meta, depois a nota, as duas contra a mesma partida).
+    // A família do Uhtred tem 3 (nenhum, exatamente 1 e exatamente 2 outros suportes): até 3 tentativas, cada uma sem as
+    // linhagens que pararam a anterior.
+    if (snap0 && m0) {
+      const ref = { Foco: m0.Foco, Defesa: m0.Defesa }
+      const medir = () => req('tree_measure', { tracks: p.tracks, pesos: p.pesos, metas: p.metas, ref })
+      const melhor = (x: { falta?: number; nota?: number }, y: { falta?: number; nota?: number }) =>
+        (x.falta ?? 0) < (y.falta ?? 0) - 1e-9 || (Math.abs((x.falta ?? 0) - (y.falta ?? 0)) <= 1e-9 && (x.nota ?? -Infinity) > (y.nota ?? -Infinity))
+      const proib: string[] = []
+      const tentativas: { suportes: string[]; nota?: number; falta?: number; snap: number; g: typeof ga }[] = []
+      let atual = ga
+      for (let tent = 0; tent < 4 && !parar(); tent++) {
+        const m = await medir()
+        tentativas.push({ suportes: atual.passos.map((x) => x.name), nota: m.nota, falta: m.falta, snap: (await req('support_snapshot', { tracks: p.tracks })).id, g: atual })
+        const lin = atual.passos.filter((x) => x.linhagem && !proib.includes(x.id))
+        if (tent === 3 || !lin.length || prep.supports + atual.passos.length >= slots) break
+        proib.push(...lin.map((x) => x.id))
+        await req('support_restore', { tracks: p.tracks, id: snap0.id })
+        atual = await guloso([...proib])
+      }
+      if (tentativas.length > 1) {
+        let best = 0
+        tentativas.forEach((t, i) => { if (melhor(t, tentativas[best]!)) best = i })
+        await req('support_restore', { tracks: p.tracks, id: tentativas[best]!.snap })
+        ga = tentativas[best]!.g
+        s.linhagemSozinha = { tentativas: tentativas.map((t) => ({ suportes: t.suportes, nota: t.nota })), escolhida: best }
+      }
+    }
+    s.passos = ga.passos
+    s.motivo = ga.motivo
+    res.metaFalta = ga.metaFalta
     // E5c: depois dos passos, subir o tier dos suportes que ficaram (ex.: os de hoje, mantidos) e avisar os que rendem 0
     if (!prep.fromItem && !parar()) {
       if (p.supports?.subirTier !== false) {

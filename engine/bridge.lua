@@ -2400,6 +2400,33 @@ function commands.support_auto_prepare(p)
 	return { removed = removed, supports = n }
 end
 
+-- E5c: guardar e voltar a lista de gemas do grupo da X (para comparar dois conjuntos de suportes, ex.: com e sem um
+-- suporte de linhagem que só rende sozinho, como o Uhtred's Exodus)
+local snapSup = {}
+function commands.support_snapshot(p)
+	requireBuild()
+	local X = validTracks(p)[1]
+	assert(X, "escolha a habilidade X")
+	local g = build.skillsTab.socketGroupList[X.group]
+	local copia = {}
+	for i, gem in ipairs(g.gemList or {}) do local c = {}; for k, v in pairs(gem) do c[k] = v end; copia[i] = c end
+	snapSup[#snapSup + 1] = copia
+	return { id = #snapSup }
+end
+function commands.support_restore(p)
+	requireBuild()
+	local X = validTracks(p)[1]
+	assert(X, "escolha a habilidade X")
+	local copia = assert(snapSup[tonumber(p.id) or 0], "cópia inexistente")
+	local g = build.skillsTab.socketGroupList[X.group]
+	local list = {}
+	for i, gem in ipairs(copia) do local c = {}; for k, v in pairs(gem) do c[k] = v end; list[i] = c end
+	g.gemList = list
+	build.skillsTab:ProcessSocketGroup(g)
+	recalcPrincipal()
+	return { ok = true }
+end
+
 -- Um suporte por passo no grupo da X: o que mais ajuda nas metas e, com as metas batidas, o de maior nota.
 -- Candidatos: gemas de suporte comuns (tier 1+) até o tier `supportLevel`, que o PoB deixa apoiar a X, e (E5c, com
 -- p.linhagem) as de linhagem (tier 0 nos dados, uma cópia na build toda, como o PoB avisa); outro tier 0 não é obtível
@@ -2436,6 +2463,9 @@ function commands.support_auto_step(p)
 	local manaOk = not (type(bOut.ManaCost) == "number" and type(bOut.ManaUnreserved) == "number" and bOut.ManaCost > bOut.ManaUnreserved)
 	local spiritOk = not (type(bOut.SpiritUnreserved) == "number" and bOut.SpiritUnreserved < 0)
 	local cands = {}
+	-- E5c: suportes que este passo não pode pôr (ex.: a segunda tentativa sem a linhagem que bloqueia os outros)
+	local proib = {}
+	for _, id in ipairs(p.proibidos or {}) do proib[id] = true end
 	-- E5c: linhagem só uma cópia na build toda (o PoB avisa "too many lineage support gems")
 	local linhaUsada = {}
 	if p.linhagem then
@@ -2446,7 +2476,7 @@ function commands.support_auto_step(p)
 	for id, gd in pairs(data.gems) do
 		local ge = gd.grantedEffect
 		local lin = p.linhagem and gd.tags and gd.tags.lineage and not linhaUsada[id]
-		if ge and ge.support and not ge.hidden and gd.name and gd.tags and gd.tags.support and ((gd.Tier or 0) >= 1 or lin) and not usados[id] then
+		if not proib[id] and ge and ge.support and not ge.hidden and gd.name and gd.tags and gd.tags.support and ((gd.Tier or 0) >= 1 or lin) and not usados[id] then
 			local rep = false
 			for _, f in ipairs(gemFamilies(gd)) do if fams[f] then rep = true end end
 			if not rep then

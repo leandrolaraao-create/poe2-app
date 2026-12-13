@@ -11,12 +11,15 @@ import { HighsWorker } from '../src/main/build/HighsWorker'
 import { runTreeAuto } from '../src/shared/treeAuto'
 import { runTreeSolver } from '../src/shared/treeSolver'
 import { runAuto } from '../src/shared/itemAuto'
+import { ehSinergia } from '../src/shared/pacotes'
 
 interface BuildDef { nome: string; arquivo: string; origem: string; travas: number[]; cega?: boolean }
 const DIR = resolve(__dirname)
 const defs: BuildDef[] = JSON.parse(readFileSync(resolve(DIR, 'builds.json'), 'utf8')).builds
 const SO = process.env.BANCO_SO
 const PD = Number(process.env.PESO_DANO ?? '0.5')
+// E5: o app também usa os pacotes (pensar como criador); BANCO_E5=0 roda só as funções de antes da E5
+const E5 = process.env.BANCO_E5 !== '0'
 const OUT = resolve(DIR, 'resultado', process.env.BANCO_TAG ?? new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-'))
 const CHAVES = ['CombinedDPS', 'EHPSurvivalTime', 'TotalEHP', 'Life', 'EnergyShield', 'SpiritUnreserved'] as const
 
@@ -73,25 +76,51 @@ it('banco de provas', async () => {
     const metas = { res: ['Fire', 'Cold', 'Lightning'] as any, req: true }
     for (const id of d.travas) await req('tree_alloc', { id })
     const ascIds = asc ? { ascEscolha: { ids: [asc.id] } } : {}
-    const lock = d.travas.length ? { lock: d.travas } : {}
+    const travas = [...d.travas]
+    const gemasTravadas: string[] = []
+    // E5: spirit nunca negativo (regra do desenho E4, passo 5), não é meta de dano nem de defesa
+    const metasE5 = E5 ? { ...metas, spirit: 0 } : metas
+    const supE5 = E5 ? { linhagem: true, subirTier: true } : { linhagem: false, subirTier: false }
     await runTreeAuto(req, { budget: 0, ascBudget: 8, maxSwaps: 0, maxDist: 3, tracks, pesos, metas, ...ascIds })
-    await runAuto(req, { tracks, pesos, metas, supports: { slots: 5 }, buffs: { on: true } })
+    await runAuto(req, { tracks, pesos, metas, supports: { slots: 5, ...supE5 }, buffs: { on: true } })
+    let pacote = ''
+    if (E5) {
+      // o melhor pacote que rende mais junto (sinergia, mesma régua da tela) entra inteiro e fica travado; sem pacote
+      // com sinergia, nada entra (as peças sozinhas o solver e as gemas já testam)
+      const pr = await req('pacotes', { tracks })
+      const lista = (Array.isArray(pr.pacotes) ? pr.pacotes : []).filter((x: any) => typeof x.junto?.dps === 'number' && x.junto.dps > 0 && ehSinergia(x))
+      lista.sort((x: any, y: any) => y.junto.dps - x.junto.dps)
+      const best = lista[0]
+      if (best) {
+        for (const x of [best.escalonador, best.conversor]) {
+          try {
+            if (x.tipo === 'no') { await req('tree_alloc', { id: x.id }); travas.push(x.id) }
+            else { await req('gem_group_set', { gems: [{ id: x.id, level: x.nivel ?? 1, quality: 0 }] }); gemasTravadas.push(x.id) }
+          } catch (err) { LOG(`${d.nome}: pacote, ${x.nome}: ${(err as Error).message}`) }
+        }
+        pacote = `${best.escalonador.nome} + ${best.conversor.nome} (junto ${Math.round(best.junto.dps)}%, sinergia ${best.sinergia?.toFixed(2) ?? 'sem dado'})`
+        LOG(`${d.nome}: pacote aplicado ${pacote}`)
+      } else { pacote = 'nenhum com sinergia'; LOG(`${d.nome}: nenhum pacote com sinergia`) }
+    }
+    const lock = travas.length ? { lock: travas } : {}
     for (let volta = 0; volta < 2; volta++) {
       const st = await req('tree_state', {})
-      await runTreeSolver(req, solve, { modo: 'zero', livres: st.points.levelMax - st.points.used, tracks, pesos, metas, ...lock })
-      await runTreeAuto(req, { budget: 0, ascBudget: 8, maxSwaps: 0, maxDist: 3, tracks, pesos, metas, ...ascIds })
-      await runAuto(req, { tracks, pesos, metas, supports: { slots: 5 } })
+      await runTreeSolver(req, solve, { modo: 'zero', livres: st.points.levelMax - st.points.used, tracks, pesos, metas: metasE5, ...lock })
+      await runTreeAuto(req, { budget: 0, ascBudget: 8, maxSwaps: 0, maxDist: 3, tracks, pesos, metas: metasE5, ...ascIds, ...lock })
+      await runAuto(req, { tracks, pesos, metas: metasE5, supports: { slots: 5, ...supE5 }, ...(volta === 1 && E5 ? { buffs: { on: true, keepIds: gemasTravadas } } : {}) })
     }
     const app = await numeros()
     const min = Math.round((Date.now() - t0) / 6000) / 10
     LOG(`${d.nome}: app ${JSON.stringify(app)} em ${min} min`)
     writeFileSync(resolve(OUT, `${d.nome}-app.xml`), (await req('export_xml', {})).xml)
-    linhas.push({ nome: d.nome, cega: !!d.cega, arvore: tv.atual, ref, app, min,
+    linhas.push({ nome: d.nome, cega: !!d.cega, arvore: tv.atual, ref, app, min, pacote,
       grupos: (await req('gem_groups', {})).groups.map((g: any) => g.gems.map((m: any) => m.name).join(' + ')) })
   }
   const pct = (a: number | null, b: number | null) => (a != null && b ? Math.round((a / b) * 100) + '%' : 'sem dado')
   const f = (n: number | null) => (n == null ? 'sem dado' : Math.abs(n) >= 1000 ? Math.round(n).toLocaleString('pt-BR') : String(Math.round(n * 10) / 10))
-  let md = `# Banco de provas, ${OUT.split('/').at(-1)}\n\nPeso dano ${PD}. App = funções atuais (itens da referência; gemas, árvore e ascensão do zero).\n\n`
+  let md = `# Banco de provas, ${OUT.split('/').at(-1)}\n\nPeso dano ${PD}. App = funções atuais (itens da referência; gemas, árvore e ascensão do zero)${E5 ? '; com pacotes (E5)' : ''}.\n\n`
+  for (const l of linhas) if (l.pacote) md += `- ${l.nome}: pacote ${l.pacote}\n`
+  md += '\n'
   md += '| Build | Medida | Referência | App | App/Ref |\n|---|---|---|---|---|\n'
   for (const l of linhas) for (const k of CHAVES) md += `| ${l.nome}${l.cega ? ' (cega)' : ''} | ${k} | ${f(l.ref[k])} | ${f(l.app[k])} | ${k === 'SpiritUnreserved' ? '' : pct(l.app[k], l.ref[k])} |\n`
   writeFileSync(resolve(OUT, 'tabela.md'), md)

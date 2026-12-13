@@ -63,3 +63,25 @@ describe.skipIf(!hasTestEngine())('E5c: gemas', () => {
     for (const p of lin) expect(outros).not.toContain(p.id)
   }, 900000)
 })
+
+describe.skipIf(!hasTestEngine())('E5c: linhagem que só rende sozinha', () => {
+  const a = new EngineProcess(testEnginePaths(), 900000)
+  beforeAll(async () => { await a.start() }, 120000)
+  afterAll(async () => { await a.stop() })
+  it('Uhtred\'s Exodus trava os outros encaixes: o app mede o conjunto sem ela e fica o melhor', async () => {
+    await a.request('load_xml', { xml: readFileSync(join(resolve(__dirname, 'fixtures', 'e5'), 'gemling-app-0.1.72.xml'), 'utf8') })
+    const gg = await a.request('gem_groups', {})
+    const tracks = [{ group: gg.mainGroup!, active: 2 }]
+    const req = ((c: string, p: unknown) => a.request(c as 'item_molds', p as Record<string, never>)) as never
+    const r = await runAuto(req, { tracks, pesos: { dano: 0.5, defesa: 0.5 }, metas: { res: [], req: false }, supports: { slots: 5, linhagem: true, subirTier: false } })
+    const s = r.suportes!
+    const final = (await a.request('gem_groups', {})).groups.find((g) => g.index === gg.mainGroup)!.gems.filter((g) => g.support).map((g) => g.id)
+    expect(s.linhagemSozinha).toBeDefined()
+    const { tentativas, escolhida } = s.linhagemSozinha!
+    expect(tentativas.length).toBeGreaterThan(1)
+    // o escolhido é o de nota maior entre os medidos, e é o que ficou na build
+    expect(Math.max(...tentativas.map((t) => t.nota ?? -Infinity))).toBe(tentativas[escolhida]!.nota)
+    expect(final.length).toBe(tentativas[escolhida]!.suportes.length)
+    expect(s.passos.map((p) => p.name)).toEqual(tentativas[escolhida]!.suportes)
+  }, 900000)
+})
