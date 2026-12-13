@@ -75,9 +75,12 @@ describe.skipIf(!hasTestEngine())('ranking de gemas: personagem nível 2 (tiers 
     expect(dd.usable).toBe(false)
     expect(dd.needLevel).toBe(22)
     expect(act.find((g) => g.name === 'Spark')!.level).toBe(1)
-    const fp2 = sup.find((g) => g.name === 'Fire Penetration II')!
-    expect(fp2.usable).toBe(false)
-    expect(fp2.needSupportGem).toBe(5)
+    // 1.0: Fire Penetration II "can no longer be obtained" (nota oficial) e veio com Tier 0 no PoB; o ranking deixa
+    // de fora tier 0. A checagem de tier passa para o Chain III (tier 5 na 1.0).
+    expect(sup.find((g) => g.name === 'Fire Penetration II')!.tier).toBe(0)
+    const ep = sup.find((g) => g.name === 'Chain III')!
+    expect(ep.usable).toBe(false)
+    expect(ep.needSupportGem).toBe(5)
   })
 
   it('par Centelha + Parede de Fogo: o PoB liga a caixa da travessia e o DPS da Centelha sobe', async () => {

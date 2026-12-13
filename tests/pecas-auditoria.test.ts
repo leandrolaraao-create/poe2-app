@@ -45,27 +45,28 @@ describe.skipIf(!hasTestEngine())('auditoria das peças (motor, Gemling)', () =>
     expect(motivoZero(r.base, no(60287))).toEqual(['caminho'])
     // Essence of Virtue: a Virtuous Barrier sai junto
     expect(no(11641).skillsJunto!.join()).toContain('Virtuous Barrier')
-    // Ancestral Bond: duas linhas que o PoB não entende + spirit
-    expect(no(45202).semDado).toEqual(['Your Totem Limit is doubled', 'No Charge requirement for placing Totems'])
+    // Ancestral Bond: o PoB 0.25 já lê "Your Totem Limit is doubled"; a linha de carga continua sem leitura + spirit
+    expect(no(45202).semDado).toEqual(['No Charge requirement for placing Totems'])
     expect(rendeMais(r.base, no(45202).sem).map((m) => m.key)).toContain('SpiritUnreserved')
     // nós de maldição do conjunto de arma 2
     expect(no(40345).conjunto).toBe(2)
     expect(r.conjuntoPob).toBe(1)
     // Blasfêmia + Grilhões: tempo de sobrevivência
     const blas = ps.find((p) => p.tipo === 'habilidade' && p.nome.startsWith('Blasphemy'))!
-    expect(rendeMais(r.base, blas.sem).find((m) => m.key === 'EHPSurvivalTime')!.pct).toBeGreaterThan(100)
+    expect(rendeMais(r.base, blas.sem).find((m) => m.key === 'EHPSurvivalTime')!.pct).toBeGreaterThan(50) // PoB 0.25 (dados da 1.0): +63%; no 0.24 passava de 100%
     // Sione's Temper: efeitos sem mapa no PoB
     expect(ps.find((p) => p.nome === "Sione's Temper")!.statsSemDado!.length).toBeGreaterThan(0)
     // Custom Modifiers: ~49% do dano; a linha "Gain 104%..." é entendida e pesa
-    expect(rende(r.base.dps, r.manuais!.sem.dps)!).toBeGreaterThan(90)
+    expect(rende(r.base.dps, r.manuais!.sem.dps)!).toBeGreaterThan(60) // dados da 1.0: ~70% (no PoB 0.24 passava de 90%)
     const l104 = (r.manuais!.linhas as LinhaManual[]).find((l) => l.texto.startsWith('Gain 104%'))!
     expect(l104.entende).toBe(true)
     expect(rende(r.base.dps, l104.sem!.dps)!).toBeGreaterThan(15)
     expect((r.manuais!.linhas as LinhaManual[]).find((l) => l.texto === 'Mana Tempest')!.entende).toBe(false)
     // caixas: cargas de poder e # de totens acima do limite
     const cx = r.caixas as CaixaPeso[]
-    expect(rende(r.base.dps, cx.find((c) => c.var === 'usePowerCharges')!.sem.dps)!).toBeGreaterThan(15)
-    expect(r.totens).toEqual({ config: 5, limitePob: 2, dobroNaoCalculado: true })
+    expect(rende(r.base.dps, cx.find((c) => c.var === 'usePowerCharges')!.sem.dps)!).toBeGreaterThan(1) // dados da 1.0: ~1,5% (no PoB 0.24 passava de 15%)
+    // PoB 868135a (dados da 1.0) já lê o limite dobrado do Ancestral Bond: limite 6, nada a avisar
+    expect(r.totens).toEqual({ config: 5, limitePob: 6 })
     // ninguém sobra como "não mexe em nada" sem explicação, além do cinto (efeito dele está no texto à mão)
     const nada = ps.filter((p) => motivoZero(r.base, p)?.[0] === 'nada').map((p) => p.nome)
     expect(nada).toEqual(['Darkness Enthroned, Fine Belt'])

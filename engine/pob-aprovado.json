@@ -1,6 +1,4 @@
 {
- "_leia": "Versões do PoB-PoE2 que passaram nos números de referência (tests/golden.test.ts). O app só usa, e só baixa, versão desta lista. Entra versão nova aqui só depois de a checagem semanal (.github/workflows/pob-novo.yml) passar.",
- "aprovadas": [
-  { "versao": "0.24.0", "commit": "473b801a0c64ab8d735f92077334e49134c4c8c5", "testada": "2026-12-09" }
- ]
+ "_leia": "Versões do PoB-PoE2 que passaram nos números de referência (tests/golden.test.ts). O app só usa, e só baixa, versão desta lista. Entra versão nova aqui só depois de a checagem semanal (.github/workflows/pob-novo.yml) passar. 13/12/2026: lista vazia de propósito. Nenhuma release do PoB tem os dados da 1.0 inteiros (a v0.25.0 ainda traz as gemas da 0.5); o app usa o motor do instalador (commit 868135a) e deixa de lado a 0.24.0 baixada antes.",
+ "aprovadas": []
 }

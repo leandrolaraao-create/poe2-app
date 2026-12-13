@@ -2,38 +2,40 @@
  "level": 96,
  "mods": {
   "Weapon 1": [
-   "ChaosDamagePrefixOnWeapon8",
-   "ColdDamagePrefixOnWeapon8",
-   "FireDamagePrefixOnWeapon8_",
+   "ChanceForAdditionalPower1",
+   "CurseMagnitude2",
+   "DecayGain2",
+   "ExposureEffect2",
    "FreezeDamageIncrease5",
-   "GlobalChaosSpellGemsLevelWeapon5",
-   "GlobalColdSpellGemsLevelWeapon5",
-   "GlobalFireSpellGemsLevelWeapon5",
-   "GlobalLightningSpellGemsLevelWeapon5",
-   "GlobalPhysicalSpellGemsLevelWeapon5",
-   "GlobalSpellGemsLevelWeapon4",
+   "GlobalChaosSpellGemsLevelWeaponPrefix4",
+   "GlobalColdSpellGemsLevelWeaponPrefix4",
+   "GlobalFireSpellGemsLevelWeaponPrefix4",
+   "GlobalLightningSpellGemsLevelWeaponPrefix4",
+   "GlobalPhysicalSpellGemsLevelWeaponPrefix4",
+   "GlobalSpellGemsLevelWeaponPrefix3",
    "IgniteChanceIncrease5",
    "IncreasedCastSpeed7",
    "IncreasedMana11",
    "Intelligence8",
    "LifeGainedFromEnemyDeath8",
    "LightRadiusAndManaRegeneration3",
-   "LightningDamagePrefixOnWeapon8",
    "ManaGainedFromEnemyDeath8",
    "ManaRegeneration6",
-   "PhysicalDamagePrefixOnWeapon8",
+   "MaximumInfusions2",
+   "MoreSpellDamageAndManaOnWeapon7",
+   "MoreSpellDamageOnWeapon8",
    "ReducedLocalAttributeRequirements5",
    "ShockChanceIncrease5",
+   "SpellChanceForTwoAdditionalProjectiles2",
    "SpellCriticalStrikeChance6_",
    "SpellCriticalStrikeMultiplier6",
-   "SpellDamageAndManaOnWeapon7",
    "SpellDamageGainedAsCold6",
    "SpellDamageGainedAsFire6",
    "SpellDamageGainedAsLightning6",
-   "SpellDamageOnWeapon8_"
+   "WitherEffect2"
   ],
   "Weapon 2": [
-   "GlobalMinionSpellSkillGemLevelWeapon4",
+   "GlobalMinionSpellSkillGemLevelWeaponPrefix4",
    "IncreasedMana11",
    "Intelligence8",
    "LightRadiusAndManaRegeneration3",
@@ -108,7 +110,7 @@
    "AddedPhysicalDamage9",
    "ChaosResist6",
    "ColdResist8",
-   "CriticalMultiplier5",
+   "CriticalStrikeChance5",
    "Dexterity9",
    "EnergyShieldRechargeRate4",
    "FireResist8",
@@ -169,6 +171,7 @@
    "GlobalMinionSpellSkillGemLevel3",
    "GlobalProjectileSkillGemLevel3",
    "GlobalSpellGemsLevel3",
+   "GlobalTrapSkillGemLevel3",
    "IncreasedAccuracy8",
    "IncreasedEnergyShield10",
    "IncreasedEnergyShieldPercent7",
@@ -286,6 +289,7 @@
   ],
   "Belt": [
    "AttackerTakesDamage7",
+   "BeltFlaskChargeGeneration5",
    "BeltFlaskLifeRecoveryRate6",
    "BeltFlaskManaRecoveryRate6",
    "BeltIncreasedCharmChargesGained6",
@@ -321,29 +325,29 @@
   ]
  },
  "ganhos": {
-  "Weapon 1|ChaosDamagePrefixOnWeapon8": {
+  "Weapon 1|ChanceForAdditionalPower1": {
    "CombinedDPS": 0,
-   "TotalNumberOfHits": 2.5122761773565
+   "TotalNumberOfHits": 2.4918825746678
   },
-  "Weapon 1|SpellDamageOnWeapon8_": {
+  "Weapon 1|WitherEffect2": {
    "CombinedDPS": 0,
-   "TotalNumberOfHits": 2.5122761773565
+   "TotalNumberOfHits": 2.4918825746678
   },
-  "Weapon 2|GlobalMinionSpellSkillGemLevelWeapon4": {
+  "Weapon 2|GlobalMinionSpellSkillGemLevelWeaponPrefix4": {
    "CombinedDPS": 0,
-   "TotalNumberOfHits": 2.5122761773565
+   "TotalNumberOfHits": 2.4918825746678
   },
   "Weapon 2|Strength8": {
    "CombinedDPS": 0,
-   "TotalNumberOfHits": 2.5559804234558
+   "TotalNumberOfHits": 2.5353901762403
   },
   "Helmet|ChaosResist6": {
    "CombinedDPS": 0,
-   "TotalNumberOfHits": 2.8068054465119
+   "TotalNumberOfHits": 2.7836820574498
   },
   "Helmet|ReducedLocalAttributeRequirements5": {
    "CombinedDPS": 0,
-   "TotalNumberOfHits": 2.5122761773565
+   "TotalNumberOfHits": 2.4918825746678
   }
  }
 }

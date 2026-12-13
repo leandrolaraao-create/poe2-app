@@ -397,6 +397,15 @@ function commands.golpes()
 	return res
 end
 
+-- Opção de nó de atributo liberada? (PoB 0.25: opções com unlockedBy só valem com um desses nós pego)
+local function attrOptionUnlocked(spec, opt)
+	if not opt.unlockedBy then return true end
+	for _, uid in ipairs(opt.unlockedBy) do
+		if spec.allocNodes[uid] then return true end
+	end
+	return false
+end
+
 -- Ganho de cada nó da árvore ainda não pego, até maxDist pontos de distância (como o "mapa de calor" do PoB).
 -- O ganho conta o caminho inteiro até o nó (node.path do PoB). Nomes e textos vêm em inglês (dados da árvore do PoB).
 function commands.node_gains(p)
@@ -417,6 +426,9 @@ function commands.node_gains(p)
 			-- Nó de atributo: o jogador escolhe Força, Destreza ou Inteligência. Uma linha por opção,
 			-- com o nó trocado do mesmo jeito que o PoB faz (PassiveSpec:SwitchAttributeNode).
 			for _, opt in ipairs(node.options) do
+				-- Opção com "unlockedBy" (árvore 0.5/1.0 do PoB 0.25: Dano, Defesas, Eficiência de custo) só vale
+				-- se um dos nós que a liberam estiver pego, como no jogo (PassiveSpec:SwitchAttributeNode).
+				if attrOptionUnlocked(spec, opt) then
 				local nn = copyTableSafe(spec.tree.nodes[id], true, true)
 				spec:ReplaceNode(nn, opt)
 				spec.tree:ProcessStats(nn)
@@ -424,6 +436,7 @@ function commands.node_gains(p)
 				for _, n in pairs(node.path) do pathNodes[n == node and nn or n] = true end
 				local after = pickStats(runCalc({ addNodes = pathNodes }).player.output)
 				out[#out + 1] = { id = id, name = opt.dn or opt.name, type = "Attribute", dist = node.pathDist, stats = opt.sd or opt.stats, after = after }
+				end
 			end
 		elseif eligible(id, node) and node.modKey and node.modKey ~= "" then
 			local pathNodes, key = {}, {}
@@ -486,7 +499,8 @@ end
 function commands.base_info(p)
 	local out = {}
 	for _, name in ipairs(p.names or {}) do
-		local b = data.itemBases[name]
+		-- PoB 0.25: data.itemBases é indexado pelo id de metadados; pelo nome, data.getItemBase (a base padrão do nome)
+		local b = (data.getItemBase and data.getItemBase(name)) or data.itemBases[name]
 		if b then
 			local e = { name = name, type = b.type }
 			if b.weapon then
@@ -3276,7 +3290,13 @@ function commands.pecas_chave(p)
 	local cfgTot = build.configTab.input.TotemsSummoned
 	local lim = finito(env.player.output.ActiveTotemLimit)
 	if type(cfgTot) == "number" and lim then
-		local dobro = env.player.modDB:Flag(nil, "AncestralBond") and true or false
+		-- "dobro não calculado" só quando o PoB não leu a linha do limite dobrado (o PoB 868135a já lê;
+		-- antes ela caía em "sem dado" na peça da keystone)
+		local naoLida = false
+		for _, pc in ipairs(pecas) do
+			for _, l in ipairs(pc.semDado or {}) do if l:find("Totem Limit is doubled", 1, true) then naoLida = true end end
+		end
+		local dobro = env.player.modDB:Flag(nil, "AncestralBond") and naoLida
 		totens = { config = cfgTot, limitePob = lim, dobroNaoCalculado = dobro or nil }
 	end
 	return { base = base, pecas = pecas, pares = out, candidatos = #pares,
