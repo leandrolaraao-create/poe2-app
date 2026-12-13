@@ -155,6 +155,7 @@ const ganhou = computed(() => {
         <b v-else>O solver não achou árvore melhor que a de agora (a de agora fica).</b>
         <span v-if="result.depois.falta > 1e-9" class="perda"> Alguma meta não foi batida só com a árvore.</span>
       </p>
+      <p v-if="result.avisoCargas" class="perda mini">Atenção: {{ result.avisoCargas }}</p>
       <p v-if="result.passouTempo" class="perda mini">Em {{ result.passouTempo }} rodada(s) o solver passou do tempo e foi parado (a árvore é grande demais para ele nesse tempo). A árvore abaixo é a melhor das outras rodadas{{ result.melhorou ? '' : ' (nenhuma melhorou a sua: compare com a árvore automática na tabela)' }}.</p>
       <p v-if="result.soltos" class="perda mini">{{ result.soltos }} nó(s) da sua árvore não se ligam ao início da classe na árvore do PoB (a build pode ser de outra versão da árvore). O PoB conta os números deles; o solver não passa por eles e pode tirá-los.</p>
       <p v-if="result.guloso" class="mini">

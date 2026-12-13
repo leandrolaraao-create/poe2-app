@@ -1197,6 +1197,14 @@ if (firstInstance) app.whenReady().then(() => {
     if (typeof level !== 'number') throw new Error('nível inválido')
     return montarFeito(await builds!.montar('set_level', { level }))
   }))
+  ipcMain.handle('montar:converterArvore', () => tenta(async () => {
+    const r = await builds!.montar('tree_convert', {})
+    const c = r.summary.conversao
+    log(`árvore convertida de ${c?.de} para ${c?.para}: ${Array.isArray(c?.perdidos) ? c.perdidos.length : 0} nó(s) saíram`)
+    const f = await montarFeito(r)
+    // o resumo pode vir refeito (Configuração derivada): a lista do que saiu vem da conversão
+    return { ...f, summary: { ...f.summary, conversao: c } }
+  }))
   ipcMain.handle('montar:gemas', () => tenta(() => engine!.request('gem_groups', {})))
   ipcMain.handle('montar:grupo', (_e, group: unknown, gems: unknown) => tenta(async () => {
     const list = (Array.isArray(gems) ? gems : []).filter((g) => g && typeof g.id === 'string').map((g) => ({ id: g.id as string, level: Number(g.level) || 1, quality: Number(g.quality) || 0 }))

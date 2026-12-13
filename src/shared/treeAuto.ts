@@ -1,6 +1,7 @@
 // Fase 15a/15b: árvore automática. Ordem: (1) nós da ascensão com os pontos de ascensão que a pessoa diz ter,
 // (2) nós da árvore com os pontos livres, (3) trocas de nós fracos. Cada passo do motor pega o nó que mais ajuda nas
 // metas e, com as metas batidas, o de maior nota por ponto. Estimativa gulosa: não é prova de que é a melhor árvore.
+import { travaCargas, type ExigeCargas } from './cargas'
 import type { TreeAutoStep, TreeMetas, TreeSwapStep } from './montar'
 import type { Medida } from './treeSolver'
 
@@ -28,6 +29,8 @@ export interface TreeAutoPasso {
   after: Record<string, number>; dps: (number | false)[]
 }
 export interface TreeAutoResult {
+  /** E1: a skill exige cargas e a build não tem o nó que tira a exigência (o PoB não confere) */
+  avisoCargas?: string
   passos: TreeAutoPasso[]
   gastos: number
   budget: number
@@ -56,6 +59,7 @@ export interface Req {
   (cmd: 'export_xml', p: Record<string, never>): Promise<{ xml: string }>
   (cmd: 'load_xml', p: { xml: string }): Promise<unknown>
   (cmd: 'tree_measure', p: { tracks: TreeAutoParams['tracks']; pesos: TreeAutoParams['pesos']; metas: TreeMetas; ref?: Record<string, number | undefined> }): Promise<Medida>
+  (cmd: 'exige_cargas', p: { tracks: TreeAutoParams['tracks'] }): Promise<ExigeCargas>
 }
 const arr = <T>(v: T[] | Record<string, never> | undefined): T[] => (Array.isArray(v) ? v : [])
 const MAX_PASSOS = 80
@@ -65,6 +69,12 @@ export async function runTreeAuto(req: Req, p: TreeAutoParams, onProgress?: (r: 
   const res: TreeAutoResult = { passos: [], gastos: 0, budget: p.budget, ascGastos: 0, ascBudget, motivo: 'sem pontos', metaFalta: false }
   const base = { maxDist: p.maxDist, tracks: p.tracks, pesos: p.pesos, metas: p.metas }
   const parar = () => { if (cancelled?.()) { res.cancelled = true; return true } return false }
+  // E1: trocas não tiram o nó que libera a exigência de cargas da skill (Ancestral Bond), e a tela avisa quando falta
+  if (p.tracks.length) {
+    const cargas = travaCargas(await req('exige_cargas', { tracks: p.tracks }))
+    if (cargas.lock.length) p = { ...p, lock: [...new Set([...(p.lock ?? []), ...cargas.lock])] }
+    if (cargas.aviso) res.avisoCargas = cargas.aviso
+  }
   // 1) ascensão (gulosa com os pontos livres; 15g: do zero em cada ascensão pedida, fica a melhor medida)
   const ascGuloso = async (pontos = ascBudget): Promise<{ passos: TreeAutoPasso[]; gastos: number; motivo?: string; metaFalta: boolean }> => {
     const o = { passos: [] as TreeAutoPasso[], gastos: 0, motivo: pontos > 0 ? 'sem pontos' : undefined as string | undefined, metaFalta: false }
@@ -74,7 +84,11 @@ export async function runTreeAuto(req: Req, p: TreeAutoParams, onProgress?: (r: 
       // ascensão: a árvore é pequena e o notável costuma ficar atrás de nós sem valor; olha até 8 pontos
       const s = await req('tree_auto_step', { ...base, maxDist: Math.max(base.maxDist ?? 3, 8), asc: true, budget: pontos - o.gastos })
       if (s.done || s.id === undefined) { o.motivo = s.reason ?? 'parou'; o.metaFalta = !!s.metaFalta; break }
+      // E1: nós que se excluem (Neurological/Motoric Implants): pegar um solta o outro sem gastar ponto, e o passo
+      // seguinte voltava ao primeiro até o teto de passos. Nó que já entrou nesta rodada encerra a parte.
+      const repetido = o.passos.some((x) => x.id === s.id)
       o.passos.push(passo('ascensao', s))
+      if (repetido) { o.motivo = 'parou: nós que se excluem (pegar um solta o outro)'; o.metaFalta = !!s.metaFalta; break }
       o.gastos += s.cost ?? 0
       o.metaFalta = !!s.metaFalta
     }
@@ -127,7 +141,9 @@ export async function runTreeAuto(req: Req, p: TreeAutoParams, onProgress?: (r: 
     onProgress?.({ gastos: res.gastos, budget: p.budget, passos: res.passos.length, fase: 'árvore' })
     const s = await req('tree_auto_step', { ...base, budget: p.budget - res.gastos })
     if (s.done || s.id === undefined) { res.motivo = s.reason ?? 'parou'; res.metaFalta = !!s.metaFalta; break }
+    const repetido = res.passos.some((x) => x.tipo === 'arvore' && x.id === s.id)
     res.passos.push(passo('arvore', s))
+    if (repetido) { res.motivo = 'parou: nós que se excluem (pegar um solta o outro)'; res.metaFalta = !!s.metaFalta; break }
     res.gastos += s.cost ?? 0
     res.metaFalta = !!s.metaFalta
   }

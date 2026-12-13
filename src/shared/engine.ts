@@ -70,6 +70,10 @@ export interface BuildSummary {
   resistPenalty?: number
   /** fase 3: o inimigo que o PoB usa na conta */
   alvo?: AlvoInfo
+  /** E1: versão da árvore da build (ex. "0_5") e a mais nova que o motor tem (ex. "1_0") */
+  arvore?: { atual?: string; ultima?: string }
+  /** E1: resultado de tree_convert */
+  conversao?: { de: string; para: string; perdidos: { id: number; name: string }[] | Record<string, never> }
 }
 
 /** As 4 opções da caixa "Is the enemy a Boss?" do PoB */
@@ -207,6 +211,12 @@ export interface EngineCommands {
   set_focus: { params: { key: string }; result: { key: string } }
   tree_model: { params: { tracks?: { group: number; active: number }[]; pesos: { dano: number; defesa: number }; maxDist?: number; fixos?: number[]; fixosPegos?: boolean }; result: import('./treeSolver').TreeModel }
   tree_set: { params: { nodes: { id: number; attr?: number }[]; soltosOk?: number[] }; result: BuildSummary }
+  /** E1: versão da árvore da build e a mais nova */
+  tree_version: { params: Record<string, never>; result: { atual: string; ultima: string } }
+  /** E1: passa a build para a árvore mais nova (nós que não existem mais saem) */
+  tree_convert: { params: Record<string, never>; result: BuildSummary }
+  /** E1: skills das tracks que exigem cargas (o PoB não confere) e os nós que tiram a exigência (pegos e não pegos) */
+  exige_cargas: { params: { tracks?: { group: number; active: number }[] }; result: import('./cargas').ExigeCargas }
   tree_measure: { params: { tracks?: { group: number; active: number }[]; pesos: { dano: number; defesa: number }; metas: import('./treeSolver').SolverOpts['metas']; ref?: Record<string, number | undefined> }; result: import('./treeSolver').Medida }
   pecas_chave: { params: { tracks?: { group: number; active: number }[]; pesos: { dano: number; defesa: number }; condData?: string; dataPath?: string; maxPares?: number }; result: import('./pecas').PecasResult }
   /** fase 10: nós da ascensão atual (pegar, tirar, trocar), com o dano de cada skill pedida */

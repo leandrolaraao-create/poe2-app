@@ -23,6 +23,7 @@ const api: AppApi = {
   montarClasses: () => ipcRenderer.invoke('montar:classes'),
   montarNova: (classId, asc, level) => ipcRenderer.invoke('montar:nova', classId, asc, level),
   montarNivel: (level) => ipcRenderer.invoke('montar:nivel', level),
+  montarConverterArvore: () => ipcRenderer.invoke('montar:converterArvore'),
   montarGemas: () => ipcRenderer.invoke('montar:gemas'),
   montarGrupo: (group, gems) => ipcRenderer.invoke('montar:grupo', group, JSON.parse(JSON.stringify(gems))),
   montarTirarGrupo: (group) => ipcRenderer.invoke('montar:tirarGrupo', group),

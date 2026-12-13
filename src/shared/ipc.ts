@@ -229,6 +229,8 @@ export interface AppApi {
   montarClasses(): Promise<Result<import('./montar').ClassList>>
   montarNova(classId: number, ascendClassId: number, level: number): Promise<Result<ImportResult>>
   montarNivel(level: number): Promise<Result<ImportResult>>
+  /** E1: passa a build para a árvore mais nova do motor */
+  montarConverterArvore(): Promise<Result<ImportResult>>
   montarGemas(): Promise<Result<import('./montar').GemGroups>>
   montarGrupo(group: number | null, gems: import('./montar').GemEdit[]): Promise<Result<ImportResult>>
   montarTirarGrupo(group: number): Promise<Result<ImportResult>>

@@ -3,6 +3,7 @@
 // como restrição (quem falta paga uma multa alta). Somar o efeito de cada nó sozinho é uma aproximação (nós que se
 // multiplicam ou passam do limite de resistência não somam), por isso a árvore escolhida é aplicada no motor e medida
 // de verdade, e o laço refaz o modelo em volta dela algumas vezes. Fica a melhor medida, nunca pior que a de partida.
+import { travaCargas, type ExigeCargas } from './cargas'
 import type { TreeMetas } from './montar'
 
 export type Med = Partial<Record<string, number>> & { nota?: number }
@@ -349,6 +350,7 @@ export interface SolverReq {
   (cmd: 'tree_model', p: { tracks: Track[]; pesos: Pesos; maxDist?: number; fixos?: number[]; fixosPegos?: boolean }): Promise<TreeModel>
   (cmd: 'tree_set', p: { nodes: Escolha[]; soltosOk?: number[] }): Promise<unknown>
   (cmd: 'tree_measure', p: { tracks: Track[]; pesos: Pesos; metas: SolverOpts['metas']; ref?: Med }): Promise<Medida>
+  (cmd: 'exige_cargas', p: { tracks: Track[] }): Promise<ExigeCargas>
 }
 type Track = { group: number; active: number }
 type Pesos = { dano: number; defesa: number }
@@ -357,6 +359,8 @@ export interface SolverRodada { n: number; metodo: 'exato' | 'camadas'; estimada
   /** zero: no máximo quantos nós saíam nesta rodada; global = todos podiam mudar */
   maxSaem?: number; global?: boolean; melhorou?: boolean }
 export interface SolverResult {
+  /** E1: a skill exige cargas e a build não tem o nó que tira a exigência (o PoB não confere) */
+  avisoCargas?: string
   /** rodadas em que o solver passou do tempo e foi parado (a árvore final é a melhor das outras rodadas) */
   passouTempo?: number
   modo: SolverOpts['modo']
@@ -386,6 +390,9 @@ const melhor = (a: Medida, b: Medida): boolean => a.falta < b.falta - 1e-9 || (M
 export async function runTreeSolver(req: SolverReq, solve: Solve, p: SolverParams, onProgress?: (s: { fase: string; rodada: number; rodadas: number }) => void, cancelled?: () => boolean): Promise<SolverResult> {
   const rodadas = Math.max(1, Math.min(10, Math.floor(p.rodadas ?? (p.modo === 'zero' ? 8 : 3))))
   const base = { tracks: p.tracks, pesos: p.pesos }
+  // E1: o nó que tira a exigência de cargas da skill (Ancestral Bond) fica travado quando a build já o tem
+  const cargas = travaCargas(await req('exige_cargas', { tracks: p.tracks }))
+  if (cargas.lock.length) p = { ...p, lock: [...new Set([...(p.lock ?? []), ...cargas.lock])] }
   onProgress?.({ fase: 'medindo a árvore de agora', rodada: 0, rodadas })
   const antes = await req('tree_measure', { ...base, metas: p.metas })
   const ref: Med = { ...antes }
@@ -397,7 +404,7 @@ export async function runTreeSolver(req: SolverReq, solve: Solve, p: SolverParam
   let fixosNo: ModelNode[] = []
   let soltosOk: number[] = []
   let budget = 0
-  const res: SolverResult = { modo: p.modo, budget: 0, antes: a0, depois: a0, arvore: [], entrou: [], saiu: [], trocouAttr: [], rodadas: [], melhorou: false, semValor: 0, soltos: 0 }
+  const res: SolverResult = { ...(cargas.aviso ? { avisoCargas: cargas.aviso } : {}), modo: p.modo, budget: 0, antes: a0, depois: a0, arvore: [], entrou: [], saiu: [], trocouAttr: [], rodadas: [], melhorou: false, semValor: 0, soltos: 0 }
   let best = { arvore: [] as Escolha[], med: a0 }
   /** melhor de todas (a global entra aqui); "best" é a base das rodadas locais */
   let melhorTodas = best

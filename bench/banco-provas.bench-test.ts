@@ -1,0 +1,101 @@
+// Banco de provas (plano de evolução, E0c): para cada build de referência, o app monta a build com as funções
+// que já tem (itens da referência; gemas, árvore e ascensão do zero) e a tabela compara com a referência.
+// Mesma Configuração e mesma versão de árvore nos dois lados. Saída: bench/resultado/<data>/ (tabela.md + json + xml).
+// Uso: npm run banco   (BANCO_SO=nome para uma build só; PESO_DANO=0.5 padrão)
+import { mkdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { it } from 'vitest'
+import { testEnginePaths } from '../tests/enginePaths'
+import { EngineProcess } from '../src/main/engine/EngineProcess'
+import { HighsWorker } from '../src/main/build/HighsWorker'
+import { runTreeAuto } from '../src/shared/treeAuto'
+import { runTreeSolver } from '../src/shared/treeSolver'
+import { runAuto } from '../src/shared/itemAuto'
+
+interface BuildDef { nome: string; arquivo: string; origem: string; travas: number[]; cega?: boolean }
+const DIR = resolve(__dirname)
+const defs: BuildDef[] = JSON.parse(readFileSync(resolve(DIR, 'builds.json'), 'utf8')).builds
+const SO = process.env.BANCO_SO
+const PD = Number(process.env.PESO_DANO ?? '0.5')
+const OUT = resolve(DIR, 'resultado', process.env.BANCO_TAG ?? new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-'))
+const CHAVES = ['CombinedDPS', 'EHPSurvivalTime', 'TotalEHP', 'Life', 'EnergyShield', 'SpiritUnreserved'] as const
+
+it('banco de provas', async () => {
+  mkdirSync(OUT, { recursive: true })
+  const LOG = (m: string) => appendFileSync(resolve(OUT, 'log.txt'), new Date().toISOString().slice(11, 19) + ' ' + m + '\n')
+  const e = new EngineProcess(testEnginePaths(), 1800000)
+  await e.start()
+  const highs = new HighsWorker()
+  const solve = async (lp: string) => {
+    const r: any = await Promise.race([highs.solve(lp, 30), new Promise<any>((ok) => setTimeout(() => ok({ status: 'TRAVOU', cols: {} }), 60000))])
+    if (r.status === 'TRAVOU') LOG('solver travou (60 s)')
+    return r
+  }
+  const req = ((c: string, p: object) => e.request(c as never, p as never)) as any
+  const numeros = async () => {
+    const s = (await req('summary', {})).stats ?? {}
+    return Object.fromEntries(CHAVES.map((k) => [k, typeof s[k] === 'number' ? s[k] : null])) as Record<(typeof CHAVES)[number], number | null>
+  }
+  const linhas: any[] = []
+  for (const d of defs.filter((x) => !SO || x.nome === SO)) {
+    const t0 = Date.now()
+    const xml = readFileSync(resolve(DIR, 'builds', d.arquivo), 'utf8')
+    const cfg = xml.match(/<Config[\s\S]*?<\/Config>/)![0]
+    // referência
+    const sum = await req('load_xml', { xml })
+    const tv = await req('tree_version', {})
+    const gg0 = await req('gem_groups', {})
+    const principal = gg0.groups.find((g: any) => g.index === gg0.mainGroup)
+    const ativas = principal.gems.filter((m: any) => !m.support && m.enabled)
+    const ref = await numeros()
+    LOG(`${d.nome}: referência ${JSON.stringify(ref)} árvore ${tv.atual}`)
+    // o app monta: tira os grupos que não vêm de item ou nó, a árvore e a ascensão; mantém itens e Configuração
+    const cls = await req('classes', {})
+    const asc = cls.classes.flatMap((c: any) => c.ascendancies).find((a: any) => a.name === sum.ascendancy)
+    for (;;) { const gg = await req('gem_groups', {}); const g = gg.groups.find((x: any) => !x.source); if (!g) break; await req('gem_group_remove', { group: g.index }) }
+    if (asc) await req('asc_set', { ascendClassId: asc.id })
+    const st0 = await req('tree_state', {})
+    for (const n of st0.nodes.filter((n: any) => n.alloc && n.type !== 'ClassStart' && !n.ascendancy)) { try { await req('tree_dealloc', { id: n.id }) } catch { /* nó que sai junto com outro */ } }
+    await req('set_level', { level: sum.level })
+    await req('load_xml', { xml: (await req('export_xml', {})).xml.replace(/<Config[\s\S]*?<\/Config>/, cfg) })
+    // skill principal: as mesmas gemas ativas do grupo principal da referência; suportes o app escolhe
+    await req('gem_group_set', { gems: ativas.map((m: any) => ({ id: m.id, level: m.level, quality: Math.min(20, m.quality ?? 0) })) })
+    const gg = await req('gem_groups', {})
+    const grupo = gg.groups.filter((g: any) => !g.source).at(-1).index
+    const sk = await req('skills', {})
+    const g0 = (Array.isArray(sk.groups) ? sk.groups : []).find((g: any) => g.index === grupo)
+    const nomePrincipal = sum.mainSkill?.name
+    let active = 1
+    if (g0) { const i = (g0.actives ?? []).findIndex((a: any) => a.name === nomePrincipal); if (i >= 0) active = i + 1 }
+    await req('set_main_skill', { group: grupo, active })
+    const tracks = [{ group: grupo, active }]
+    const pesos = { dano: PD, defesa: 1 - PD }
+    const metas = { res: ['Fire', 'Cold', 'Lightning'] as any, req: true }
+    for (const id of d.travas) await req('tree_alloc', { id })
+    const ascIds = asc ? { ascEscolha: { ids: [asc.id] } } : {}
+    const lock = d.travas.length ? { lock: d.travas } : {}
+    await runTreeAuto(req, { budget: 0, ascBudget: 8, maxSwaps: 0, maxDist: 3, tracks, pesos, metas, ...ascIds })
+    await runAuto(req, { tracks, pesos, metas, supports: { slots: 5 }, buffs: { on: true } })
+    for (let volta = 0; volta < 2; volta++) {
+      const st = await req('tree_state', {})
+      await runTreeSolver(req, solve, { modo: 'zero', livres: st.points.levelMax - st.points.used, tracks, pesos, metas, ...lock })
+      await runTreeAuto(req, { budget: 0, ascBudget: 8, maxSwaps: 0, maxDist: 3, tracks, pesos, metas, ...ascIds })
+      await runAuto(req, { tracks, pesos, metas, supports: { slots: 5 } })
+    }
+    const app = await numeros()
+    const min = Math.round((Date.now() - t0) / 6000) / 10
+    LOG(`${d.nome}: app ${JSON.stringify(app)} em ${min} min`)
+    writeFileSync(resolve(OUT, `${d.nome}-app.xml`), (await req('export_xml', {})).xml)
+    linhas.push({ nome: d.nome, cega: !!d.cega, arvore: tv.atual, ref, app, min,
+      grupos: (await req('gem_groups', {})).groups.map((g: any) => g.gems.map((m: any) => m.name).join(' + ')) })
+  }
+  const pct = (a: number | null, b: number | null) => (a != null && b ? Math.round((a / b) * 100) + '%' : 'sem dado')
+  const f = (n: number | null) => (n == null ? 'sem dado' : Math.abs(n) >= 1000 ? Math.round(n).toLocaleString('pt-BR') : String(Math.round(n * 10) / 10))
+  let md = `# Banco de provas, ${OUT.split('/').at(-1)}\n\nPeso dano ${PD}. App = funções atuais (itens da referência; gemas, árvore e ascensão do zero).\n\n`
+  md += '| Build | Medida | Referência | App | App/Ref |\n|---|---|---|---|---|\n'
+  for (const l of linhas) for (const k of CHAVES) md += `| ${l.nome}${l.cega ? ' (cega)' : ''} | ${k} | ${f(l.ref[k])} | ${f(l.app[k])} | ${k === 'SpiritUnreserved' ? '' : pct(l.app[k], l.ref[k])} |\n`
+  writeFileSync(resolve(OUT, 'tabela.md'), md)
+  writeFileSync(resolve(OUT, 'resultado.json'), JSON.stringify(linhas, null, 1))
+  highs.stop()
+  await e.stop()
+}, 7200000)

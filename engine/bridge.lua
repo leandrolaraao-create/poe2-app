@@ -278,6 +278,7 @@ function commands.summary()
 		className = build.spec and build.spec.curClassName,
 		ascendancy = build.spec and build.spec.curAscendClassName,
 		level = build.characterLevel,
+		arvore = { atual = build.spec and build.spec.treeVersion, ultima = latestTreeVersion },
 		mainSkill = mainSkillInfo(env),
 		stats = pickStats(env.player.output),
 		-- Para avisar de build vazia (código exportado antes de importar o personagem no PoB).
@@ -1755,6 +1756,75 @@ function commands.tree_state()
 		end
 	end
 	return { points = treePoints(), nodes = nodes, attributes = attrs }
+end
+
+-- E1: versão da árvore da build e a mais nova que o PoB tem (build salva na 0.5 fica na árvore 0.5 até converter).
+function commands.tree_version()
+	requireBuild()
+	return { atual = build.spec.treeVersion, ultima = latestTreeVersion }
+end
+
+-- Passa a build para a árvore mais nova (como o botão "Convert" do PoB) e devolve o resumo com os nós que se perderam
+-- na troca (nós que não existem mais na árvore nova).
+function commands.tree_convert()
+	requireBuild()
+	local de, ultima = build.spec.treeVersion, latestTreeVersion
+	local perdidos = {}
+	if de ~= ultima then
+		local antes = {}
+		for id, node in pairs(build.spec.allocNodes) do
+			if node.type ~= "ClassStart" and node.type ~= "AscendClassStart" then antes[id] = node.dn or node.name end
+		end
+		-- com o nível automático, o PoB recalcula o nível pelos pontos gastos: sem os nós perdidos o personagem
+		-- "cairia" de nível. O nível do personagem não muda com a árvore: fica o de antes.
+		local nivel = build.characterLevel
+		build.treeTab:ConvertToVersion(ultima, true, false)
+		build.buildFlag = true
+		runCallback("OnFrame")
+		if build.characterLevel ~= nivel then commands.set_level({ level = nivel }) end
+		for id, nome in pairs(antes) do
+			if not build.spec.allocNodes[id] then perdidos[#perdidos + 1] = { id = id, name = nome } end
+		end
+		table.sort(perdidos, function(a, b) return a.id < b.id end)
+	end
+	local res = commands.summary()
+	res.conversao = { de = de, para = ultima, perdidos = perdidos }
+	return res
+end
+
+-- E1: skill que exige cargas para usar (Spell Totem: "active_skill_requires_X_power_or_endurance_charges" = 3, dado do
+-- jogo em Data/Skills). O PoB não confere essa exigência. Nós da árvore cujo texto tira a exigência ("No Charge
+-- requirement for placing Totems", Ancestral Bond) liberam; os pegos voltam em `nos` (o app trava esses nós).
+function commands.exige_cargas(p)
+	requireBuild()
+	local out = { skills = {}, nos = {}, candidatos = {} }
+	local groups = build.skillsTab.socketGroupList
+	for _, t in ipairs(validTracks(p)) do
+		for _, gem in ipairs(groups[t.group].gemList or {}) do
+			local ge = gem.gemData and gem.gemData.grantedEffect
+			if gem.enabled ~= false and ge and ge.skillTypes and ge.skillTypes[SkillType.RequiresCharges] then
+				for _, set in pairs(ge.statSets or {}) do
+					for _, cs in ipairs(set.constantStats or {}) do
+						if cs[1] == "active_skill_requires_X_power_or_endurance_charges" then
+							out.skills[#out.skills + 1] = { group = t.group, skill = ge.name, cargas = cs[2] }
+						end
+					end
+				end
+			end
+		end
+	end
+	if #out.skills == 0 then return out end
+	for id, node in pairs(build.spec.nodes) do
+		for _, line in ipairs(node.sd or {}) do
+			if line:match("^No Charge requirement") then
+				if node.alloc then out.nos[#out.nos + 1] = id else out.candidatos[#out.candidatos + 1] = { id = id, name = node.dn or node.name } end
+				break
+			end
+		end
+	end
+	table.sort(out.nos)
+	table.sort(out.candidatos, function(a, b) return a.id < b.id end)
+	return out
 end
 
 -- Cópia de um nó de atributo com a opção escolhida (como SwitchAttributeNode, sem gravar na build).
@@ -3808,6 +3878,36 @@ function commands.explain(p)
 	return res
 end
 
+-- Número de grupo estável (E1, defeito achado em 13/12/2026). O PoB tira o grupo da skill dada por um item quando o
+-- item sai e põe um grupo novo no fim da lista quando ele volta (CalcSetup: t_insert / remoção dos não marcados).
+-- Assim, moldar ou trocar uma arma que dá skill muda o número dos grupos que vinham depois, e as funções passavam a
+-- medir a skill errada (ou DPS 0). Aqui, o número que o app usa fica preso ao grupo (o objeto) da primeira vez que
+-- aparece, e cada pedido é traduzido para a posição atual desse grupo. Grupo que sumiu vira 0 (não existe: fica fora).
+-- As âncoras recomeçam quando o app lê ou muda a lista de propósito (aí o número que ele tem é o atual).
+local ancoras = {}
+local RELE_GRUPOS = { load_xml = true, load_character_json = true, new_build = true, gem_group_set = true,
+	gem_group_remove = true, buff_set = true, skills = true, gem_groups = true }
+local function grupoAtual(i)
+	if type(i) ~= "number" or not build or not build.skillsTab then return i end
+	local list = build.skillsTab.socketGroupList
+	local g = ancoras[i]
+	if g == nil then
+		if list[i] then ancoras[i] = list[i] end
+		return i
+	end
+	for j, x in ipairs(list) do if x == g then return j end end
+	return 0
+end
+local function traduzGrupos(cmd, p)
+	if type(p) ~= "table" then return end
+	for _, key in ipairs({ "tracks", "track" }) do
+		if type(p[key]) == "table" then
+			for _, t in ipairs(p[key]) do if type(t) == "table" then t.group = grupoAtual(t.group) end end
+		end
+	end
+	if type(p.group) == "number" then p.group = grupoAtual(p.group) end
+end
+
 local function encode(t)
 	return json.encode(t, { exception = function() return "null" end })
 end
@@ -3832,7 +3932,10 @@ for line in io.stdin:lines() do
 			if not fn then
 				reply({ id = req.id, ok = false, error = "comando desconhecido: " .. tostring(req.cmd) })
 			else
-				local ok, result = xpcall(function() return fn(req.params or {}) end, debug.traceback)
+				local params = req.params or {}
+				if buildLoaded then traduzGrupos(req.cmd, params) end
+				local ok, result = xpcall(function() return fn(params) end, debug.traceback)
+				if RELE_GRUPOS[req.cmd] then ancoras = {} end
 				if ok then
 					reply({ id = req.id, ok = true, result = result })
 				else

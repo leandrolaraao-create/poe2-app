@@ -164,6 +164,7 @@ const linhas = computed(() => {
       <p>
         <b>{{ result.passos.length }} passo(s): {{ result.gastos }} de {{ result.budget }} pontos da árvore<template v-if="result.ascBudget">, {{ result.ascGastos }} de {{ result.ascBudget }} de ascensão</template><template v-if="nTrocas">, {{ nTrocas }} troca(s)</template><template v-if="result.devolvidos">, {{ result.devolvidosGastos }} de {{ result.devolvidos }} ponto(s) que as trocas devolveram</template>.</b>
         <span class="muted"> Árvore parou: {{ result.motivo }}.<template v-if="result.motivoAsc"> Ascensão: {{ result.motivoAsc }}.</template><template v-if="result.motivoTrocas"> Trocas: {{ result.motivoTrocas }}.</template></span>
+        <span v-if="result.avisoCargas" class="perda"> Atenção: {{ result.avisoCargas }}</span>
         <span v-if="result.metaFalta" class="perda"> Alguma meta não foi batida só com a árvore.</span>
       </p>
       <template v-if="result.ascEscolha">

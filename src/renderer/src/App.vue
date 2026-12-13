@@ -125,6 +125,19 @@ async function applyImport(r: Result<ImportResult>): Promise<void> {
   skills.value = s.ok ? s.value : undefined
 }
 
+// E1: build salva numa árvore antiga (ex. 0.5) com o motor na 1.0
+const arvoreVelha = computed(() => { const a = build.value?.summary.arvore; return !!a?.atual && !!a.ultima && a.atual !== a.ultima })
+const arvoreNome = (v?: string) => (v ?? '').replace('_', '.')
+const perdidosConversao = ref<string[] | undefined>()
+async function converterArvore(): Promise<void> {
+  busy.value = true
+  error.value = ''
+  const r = await window.app.montarConverterArvore()
+  busy.value = false
+  if (r.ok) { const p = r.value.summary.conversao?.perdidos; perdidosConversao.value = Array.isArray(p) ? p.map((x) => x.name) : [] }
+  await applyImport(r)
+}
+
 async function importCode(): Promise<void> {
   busy.value = true
   error.value = ''
@@ -273,6 +286,13 @@ onMounted(async () => {
       <button :disabled="busy || !code.trim() || status.state !== 'pronto'" @click="importCode">{{ busy ? 'Calculando…' : 'Importar' }}</button>
     </section>
     <section v-if="build">
+      <p v-if="arvoreVelha" class="erro">
+        Esta build usa a árvore da versão {{ arvoreNome(build.summary.arvore?.atual) }} do jogo, e o app já calcula com a {{ arvoreNome(build.summary.arvore?.ultima) }}.
+        Os nós que mudaram de lugar ou deixaram de existir não batem com o jogo de agora.
+        <button :disabled="busy" @click="converterArvore">Converter para a árvore {{ arvoreNome(build.summary.arvore?.ultima) }}</button>
+        <span class="muted mini">(como o "Convert" do PoB: os nós que não existem mais saem, e o app mostra quais)</span>
+      </p>
+      <p v-if="perdidosConversao" class="muted">Árvore convertida. {{ perdidosConversao.length ? `Saíram ${perdidosConversao.length} nó(s): ${perdidosConversao.slice(0, 30).join(', ')}${perdidosConversao.length > 30 ? '…' : ''}.` : 'Nenhum nó saiu.' }}</p>
       <p v-if="build.summary.mainSkill?.disableReason" class="erro">A habilidade principal está desligada no PoB: {{ build.summary.mainSkill.disableReason }}</p>
       <p v-if="build.summary.equippedItems === 0 && build.summary.skillGroups === 0" class="erro">
         Este código veio vazio (sem itens e sem habilidades): parece que foi gerado antes de trazer o personagem para o PoB.
