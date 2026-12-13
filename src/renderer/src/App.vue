@@ -88,6 +88,31 @@ const mainSel = computed(() => {
 })
 function openLogs(): void { void window.app.openLogs() }
 async function loadDiag(): Promise<void> { diag.value = await window.app.getDiagnostics() }
+// Leandro 13/12: exportar o estado. Lê cada campo de cada aba (também as escondidas) com o título da seção e o rótulo.
+// Texto colado (itens, códigos) vai só com o tamanho.
+const exportMsg = ref('')
+function lerTela(): unknown[] {
+  const out: unknown[] = []
+  document.querySelectorAll('.pane').forEach((pane) => {
+    const id = (pane as HTMLElement).dataset.aba
+    const aba = TABS.find((t) => t.id === id)?.label ?? id ?? 'sem aba'
+    pane.querySelectorAll('input, select, textarea').forEach((el) => {
+      const e = el as HTMLInputElement
+      if (e.type === 'password' || e.type === 'file') return
+      const sec = e.closest('section, details, .campo, div')?.querySelector('h2, h3, h4, summary, b')?.textContent?.trim()
+      const rot = (e.closest('label')?.textContent ?? e.getAttribute('placeholder') ?? '').trim().replace(/\s+/g, ' ').slice(0, 120)
+      const valor = e.tagName === 'TEXTAREA' ? `(${e.value.length} caracteres)` : e.type === 'checkbox' || e.type === 'radio' ? e.checked : e.tagName === 'SELECT' ? ((e as unknown as HTMLSelectElement).selectedOptions[0]?.textContent ?? e.value) : e.value
+      if ((e.type === 'radio') && !e.checked) return
+      out.push({ aba, secao: sec?.slice(0, 80), rotulo: rot, tipo: e.type || e.tagName.toLowerCase(), valor, desligado: e.disabled || undefined })
+    })
+  })
+  return out
+}
+async function exportarEstado(): Promise<void> {
+  exportMsg.value = 'exportando…'
+  const r = await window.app.exportarEstado({ abaAberta: tab.value, campos: lerTela() })
+  exportMsg.value = r.ok ? (r.value.salvo ? `Salvo em ${r.value.salvo}` : 'cancelado') : `Erro: ${r.error}`
+}
 const mb = (v: number | undefined): string => (v !== undefined ? Math.round(v) + ' MB' : 'sem dado')
 
 async function evaluatePasted(): Promise<void> {
@@ -257,10 +282,10 @@ onMounted(async () => {
     <p v-if="error" class="erro barra">{{ error }} <button class="x" @click="error = ''">✕</button></p>
     <div class="corpo">
     <div class="frame conteudo">
-      <div v-show="tab === 'guiado'" class="pane">
+      <div v-show="tab === 'guiado'" class="pane" data-aba="guiado">
         <Guiado :has-build="!!build" :level="build?.summary.level" :source="build ? formatSource(build.source) : undefined" @build="(r) => applyImport({ ok: true, value: r })" @avancado="tab = 'montar'" />
       </div>
-      <div v-show="tab === 'personagem'" class="pane">
+      <div v-show="tab === 'personagem'" class="pane" data-aba="personagem">
     <section>
       <h2>{{ build ? 'Reimportar personagem' : 'Importar personagem' }}</h2>
       <p>
@@ -311,7 +336,7 @@ onMounted(async () => {
       </p>
     </section>
       </div>
-      <div v-show="tab === 'itens'" class="pane">
+      <div v-show="tab === 'itens'" class="pane" data-aba="itens">
     <section>
       <h2>Itens avaliados</h2>
       <p class="muted">Com o jogo aberto, passe o mouse num item e aperte Ctrl+C (ou Ctrl+Alt+C). Ou cole aqui o texto de um item:</p>
@@ -320,24 +345,24 @@ onMounted(async () => {
       <EvaluationCard v-for="r in evaluations" :key="r.at" :record="r" />
     </section>
       </div>
-      <div v-show="tab === 'gemas'" class="pane">
+      <div v-show="tab === 'gemas'" class="pane" data-aba="gemas">
         <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
     <SupportRanking v-if="build" />
     <GemRanking v-if="build" />
       </div>
-      <div v-show="tab === 'atributos'" class="pane">
+      <div v-show="tab === 'atributos'" class="pane" data-aba="atributos">
         <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
         <ModRanking v-if="build" :objetivo="objetivoTxt" :pesos="pesosAgora" :alvo="alvoNome(build.summary.alvo?.tipo)" :level="build.summary.level" :skills="otimSkills" />
       </div>
-      <div v-show="tab === 'otimizador'" class="pane">
+      <div v-show="tab === 'otimizador'" class="pane" data-aba="otimizador">
         <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
         <Otimizador v-if="build" v-model="otimSkills" :options="skillOptions" :objetivo="objetivoTxt" :pesos="pesosAgora" :alvo="alvoNome(build.summary.alvo?.tipo)" @tab="(t) => (tab = t as Tab)" />
         <Pacotes v-if="build" :skills="otimSkills" />
       </div>
-      <div v-show="tab === 'montar'" class="pane">
+      <div v-show="tab === 'montar'" class="pane" data-aba="montar">
         <Montar :skills="otimSkills" :pesos="pesosAgora" :foco="settings?.notaFoco" :has-build="!!build" :level="build?.summary.level" :source="build ? formatSource(build.source) : undefined" @build="(r) => applyImport({ ok: true, value: r })" />
       </div>
-      <div v-show="tab === 'arvore'" class="pane">
+      <div v-show="tab === 'arvore'" class="pane" data-aba="arvore">
         <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
     <section v-if="build">
       <h2>Ganho por nó da árvore</h2>
@@ -374,15 +399,15 @@ onMounted(async () => {
       <label v-if="nParados"><input v-model="showParados" type="checkbox" /> mostrar também {{ nParados }} nó(s) com todo o efeito parado (nada na sua build aplica o estado; ficam no fim)</label>
     </section>
       </div>
-      <div v-show="tab === 'danodefesa'" class="pane">
+      <div v-show="tab === 'danodefesa'" class="pane" data-aba="danodefesa">
         <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
         <DanoDefesa v-else :summary="build.summary" :escolhido="settings?.enemyType ?? null" :busy="alvoBusy" :pob-version="status.pobVersion" @alvo="onAlvo" />
       </div>
-      <div v-show="tab === 'condicoes'" class="pane">
+      <div v-show="tab === 'condicoes'" class="pane" data-aba="condicoes">
         <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
         <Conditions v-show="build" ref="condRef" @counts="(a, b, c) => (condCounts = [a, b, c])" />
       </div>
-      <div v-show="tab === 'criterios'" class="pane">
+      <div v-show="tab === 'criterios'" class="pane" data-aba="criterios">
     <section v-if="settings">
       <h2>Critérios do ranking da janela de análise</h2>
       <p class="muted">Quem quebra algo da build fica sempre abaixo. Depois, cada slot usa primeiro os critérios próprios dele (se tiver) e em seguida os gerais, na ordem. O app só passa ao próximo critério quando empata no anterior.</p>
@@ -428,7 +453,7 @@ onMounted(async () => {
       <p><button class="pri" @click="saveSettings">Salvar critérios</button> <span class="muted">{{ savedMsg }}</span></p>
     </section>
       </div>
-      <div v-show="tab === 'config'" class="pane">
+      <div v-show="tab === 'config'" class="pane" data-aba="config">
     <section v-if="settings">
       <h2>Configurações</h2>
       <p class="muted">O app só escuta estas teclas; quem copia o item é o próprio jogo.</p>
@@ -466,11 +491,13 @@ onMounted(async () => {
       <p class="muted">O título da janela vale a partir da próxima vez que o app abrir.</p>
     </section>
       </div>
-      <div v-show="tab === 'diag'" class="pane">
+      <div v-show="tab === 'diag'" class="pane" data-aba="diag">
     <section>
       <h2>Diagnóstico</h2>
       <button @click="loadDiag">Medir agora</button>
       <button @click="openLogs">Abrir pasta do registro (logs)</button>
+      <button @click="exportarEstado">Exportar o estado do app</button> <span class="muted mini">{{ exportMsg }}</span>
+      <p class="muted">"Exportar" salva um arquivo com tudo o que está ativo: versão, configurações, a build carregada (código do PoB, habilidade principal, alvo, gemas, itens) e cada campo e marcação de cada aba. Mande o arquivo para a gente conferir como você está usando.</p>
       <p class="muted">Se algo parar de funcionar, mande o arquivo app.log dessa pasta. Ele não guarda o texto dos itens nem o que você digita.</p>
       <table v-if="diag" class="stats">
         <tr><th>Sistema</th><td>{{ diag.platform }}</td></tr>

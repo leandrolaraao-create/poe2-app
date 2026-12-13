@@ -220,6 +220,7 @@ export interface AppApi {
   getDiagnostics(): Promise<Diagnostics>
   /** abre a pasta do registro (logs) no Explorer */
   openLogs(): Promise<void>
+  exportarEstado(tela: unknown): Promise<Result<{ salvo: string }>>
   getEngineStatus(): Promise<EngineStatus>
   importPobCode(code: string): Promise<Result<ImportResult>>
   /** escolhe o arquivo da build salvo pelo PoB (abre a janela de arquivos) e importa */

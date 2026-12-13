@@ -82,6 +82,7 @@ const api: AppApi = {
   evaluateText: (text) => ipcRenderer.invoke('item:evaluateText', text),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   openLogs: () => ipcRenderer.invoke('app:openLogs'),
+  exportarEstado: (tela) => ipcRenderer.invoke('diag:exportar', JSON.parse(JSON.stringify(tela))),
   setSettings: (s) => ipcRenderer.invoke('settings:set', s),
   onRefreshed: (cb) => {
     ipcRenderer.on('build:refreshed', (_e, r) => cb(r))

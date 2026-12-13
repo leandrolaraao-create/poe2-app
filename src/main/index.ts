@@ -1,5 +1,5 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, screen, shell, globalShortcut } from 'electron'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { initLog, log } from './log'
 import { APP_EXE, ENGINE_EXE, isStale, killIfNamed, readAlive, writeAlive } from './instance'
@@ -590,6 +590,30 @@ if (firstInstance) app.whenReady().then(() => {
   ipcMain.handle('app:openLogs', () => shell.openPath(join(app.getPath('userData'), 'logs')))
   ipcMain.handle('engine:status', () => ({ ...engineStatus, appVersion: app.getVersion(), appCommit: typeof __APP_COMMIT__ === 'string' ? __APP_COMMIT__ : undefined }))
   ipcMain.handle('settings:get', () => settings.get())
+  // Leandro 13/12: exportar tudo o que está ativo no app (configurações, build, campos de cada aba) num arquivo,
+  // para ver se ele está usando errado. Nada de senha/token: chaves com esses nomes saem.
+  ipcMain.handle('diag:exportar', (_e, tela: unknown) => tenta(async () => {
+    const limpa = (v: unknown): unknown => {
+      if (Array.isArray(v)) return v.map(limpa)
+      if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).filter(([k]) => !/token|secret|cookie|senha|password|sessid/i.test(k)).map(([k, x]) => [k, limpa(x)]))
+      return v
+    }
+    let build: unknown = 'nenhuma build carregada'
+    if (engine && buildLoaded) {
+      const [summary, grupos, itens, xml] = await Promise.all([
+        engine.request('summary', {}).catch((e: Error) => `erro: ${e.message}`),
+        engine.request('gem_groups', {}).catch((e: Error) => `erro: ${e.message}`),
+        engine.request('equipped', {}).catch((e: Error) => `erro: ${e.message}`),
+        engine.request('export_xml', {}).then((r) => encodePobCode(r.xml)).catch((e: Error) => `erro: ${e.message}`)
+      ])
+      build = { summary, grupos, itens, codigoPoB: xml }
+    }
+    const dados = { app: app.getVersion(), plataforma: `${process.platform} ${process.arch}`, quando: new Date().toISOString(), configuracoes: limpa(settings.get()), build, tela: limpa(tela) }
+    const r = await dialog.showSaveDialog({ title: 'Exportar o estado do app', defaultPath: join(app.getPath('documents'), `poe2-app-estado-${app.getVersion()}.json`), filters: [{ name: 'JSON', extensions: ['json'] }] })
+    if (r.canceled || !r.filePath) return { salvo: '' }
+    await writeFile(r.filePath, JSON.stringify(dados, null, 2), 'utf8')
+    return { salvo: r.filePath }
+  }))
   ipcMain.handle('diagnostics', async (): Promise<Diagnostics> => {
     const mem = electronMemory(app.getAppMetrics())
     return {
