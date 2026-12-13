@@ -211,6 +211,8 @@ export interface EngineCommands {
   support_set: { params: { group: number; supports: { id: string; level?: number }[] }; result: BuildSummary }
   /** fase 15e: peças-chave (teste de remoção de cada peça e de pares candidatos) */
   set_focus: { params: { key: string }; result: { key: string } }
+  /** E3: regras do app (stats dos dados do jogo que o PoB não lê) e o estado de cada uma */
+  regras: { params: Record<string, never>; result: { regras: { id: string; stat: string; fonte: string; texto: string; valor?: number; ativa?: boolean; aposentada?: string }[] | Record<string, never> } }
   /** E2: medida da defesa na nota (golpes, tempo de sobrevivência ou média) */
   set_defense: { params: { modo: 'golpes' | 'tempo' | 'media' }; result: { modo: string } }
   tree_model: { params: { tracks?: { group: number; active: number }[]; pesos: { dano: number; defesa: number }; maxDist?: number; fixos?: number[]; fixosPegos?: boolean }; result: import('./treeSolver').TreeModel }
@@ -437,7 +439,7 @@ export interface Explanation {
   conta: string[] | Record<string, never>
   /** só no dano por segundo: as partes que o PoB soma ou multiplica */
   partes: { nome: string; valor: number; op: '=' | '+' | 'x' }[] | Record<string, never>
-  fontes: { tipo: 'BASE' | 'INC' | 'MORE'; mod: string; valor: number; origem: string; no?: number; nome?: string }[] | Record<string, never>
+  fontes: { tipo: 'BASE' | 'INC' | 'MORE'; mod: string; valor: number; origem: string; no?: number; nome?: string; /** E3: linha posta por uma regra do app */ regra?: string }[] | Record<string, never>
   config: { var: string; rotulo: string; valor: string }[] | Record<string, never>
   naoEntendidas: { slot: string; item: string; linha: string }[] | Record<string, never>
 }

@@ -44,6 +44,48 @@ dofile("HeadlessWrapper.lua")
 local bootSeconds = os.clock() - t0
 local json = require("dkjson")
 
+-- E3: camada de regras do app (cobertura do motor, C2). Cada regra pega um stat dos dados do jogo que o PoB tem mas
+-- não lê (sem entrada no SkillStatMap), com a fonte escrita, e se aposenta sozinha quando o PoB passa a ler o stat.
+-- Toda linha que uma regra põe na conta leva a fonte "Regra do app" (aparece no "por que esse número?").
+local regrasApp = {}
+do
+	local function lido(stat) return data.skillStatMap[stat] ~= nil end
+	-- Spell Totem: "spell_totem_damage_+%_final_per_power_charge_consumed" = 20 (Data/Skills/act_str.lua, gema
+	-- SummonMetaTotemSpellTotemPlayer; nota oficial 1.0: "20% more damage per Power Charge consumed"). O stat fica na
+	-- gema do totem e não chega à skill que ele lança; vai para a parte de apoio (SupportMetaTotemSpellTotemPlayer),
+	-- que é a que o PoB junta à skill do totem. Cargas consumidas: o totem consome 3 cargas de poder ou vigor; só conta
+	-- quando a build tem só cargas de poder (com vigor junto, quais são consumidas é sem dado) e não tem Ancestral Bond
+	-- (sem exigência de carga: se ainda consome é sem dado).
+	local STAT = "spell_totem_damage_+%_final_per_power_charge_consumed"
+	local meta = data.skills["SummonMetaTotemSpellTotemPlayer"]
+	local sup = data.skills["SupportMetaTotemSpellTotemPlayer"]
+	local valor
+	for _, set in pairs(meta and meta.statSets or {}) do
+		for _, cs in ipairs(set.constantStats or {}) do if cs[1] == STAT then valor = cs[2] end end
+	end
+	local regra = { id = "spell-totem-cargas-de-poder", stat = STAT, fonte = "dado da gema Spell Totem (act_str.lua) e nota oficial 1.0",
+		texto = "Spell Totem: dano mais por carga de poder consumida (o PoB não lê)" }
+	if lido(STAT) then
+		regra.aposentada = "o PoB já lê este stat"
+	elseif not (meta and sup and valor and sup.statSets and sup.statSets[1]) then
+		regra.aposentada = "a gema não tem mais este stat"
+	else
+		local set = sup.statSets[1]
+		set.constantStats = set.constantStats or {}
+		table.insert(set.constantStats, { STAT, valor })
+		set.statMap = set.statMap or {}
+		local m = modLib.createMod("Damage", "MORE", nil, 0, 0, { type = "Multiplier", var = "RemovablePowerCharge", limit = 3 },
+			{ type = "MultiplierThreshold", var = "RemovableEnduranceCharge", threshold = 0, upper = true },
+			{ type = "Condition", var = "AncestralBondAlloc", neg = true })
+		-- o PoB troca a fonte para "Skill:<gema>"; esta marca vai junto na cópia e o "por que esse número?" mostra a regra
+		m.regraApp = regra.texto .. " (fonte: " .. regra.fonte .. ")"
+		set.statMap[STAT] = { m }
+		regra.valor = valor
+		regra.ativa = true
+	end
+	regrasApp[#regrasApp + 1] = regra
+end
+
 local function readPobVersion()
 	for _, path in ipairs({ "../manifest.xml", "manifest.xml" }) do
 		local f = io.open(path, "rb")
@@ -137,9 +179,20 @@ local function finishLoad()
 	if not buildLoaded then error("o PoB não conseguiu carregar a build") end
 end
 
+-- E3: estado que as regras do app olham (o PoB marca a keystone como flag; a regra precisa de uma condição)
+-- (a keystone entra na conta depois, em mergeKeystones: a condição vai junto com as linhas dela, em cada árvore carregada)
+local function regrasNoEnv(env)
+	local ks = env.spec and env.spec.tree and env.spec.tree.keystoneMap and env.spec.tree.keystoneMap["Ancestral Bond"]
+	if ks and ks.modList and not ks.regraApp then
+		ks.modList:AddMod(modLib.createMod("Condition:AncestralBondAlloc", "FLAG", true, "Tree:Ancestral Bond"))
+		ks.regraApp = true
+	end
+end
+
 local function runCalc(override)
 	local calcs = build.calcsTab.calcs
 	local env = calcs.initEnv(build, "CALCULATOR", override or {})
+	regrasNoEnv(env)
 	env.override = override or {}
 	calcs.perform(env)
 	return env
@@ -381,6 +434,10 @@ function commands.set_focus(p)
 	assert(FOCOS[k], "foco desconhecido: " .. tostring(k))
 	foco = k
 	return { key = foco }
+end
+-- E3: as regras do app e o estado de cada uma (ativa, ou aposentada e por quê)
+function commands.regras()
+	return { regras = regrasApp }
 end
 function commands.set_defense(p)
 	local m = p and p.modo or "golpes"
@@ -3814,6 +3871,7 @@ local function fonte(t, name, row)
 		local ge = data.skills and data.skills[skillId]
 		f.nome = ge and ge.name
 	end
+	if row.mod.regraApp then f.regra = row.mod.regraApp; f.nome = "Regra do app: " .. row.mod.regraApp end
 	return f
 end
 
@@ -3824,8 +3882,16 @@ local function explainEnv(p)
 		if not item.quality then item.quality = 0 end
 		override = { repSlotName = p.slot, repItem = item }
 	end
+	-- E3: no modo CALCS (o que gera as contas detalhadas) o PoB usa a skill escolhida na aba Calcs, não a principal;
+	-- sem isto, o "por que esse número?" podia explicar outra skill do grupo (ex.: o Spell Totem no lugar do Arc)
+	local g = build.skillsTab.socketGroupList[build.mainSocketGroup]
+	if g then
+		build.calcsTab.input.skill_number = build.mainSocketGroup
+		g.mainActiveSkillCalcs = g.mainActiveSkill
+	end
 	local calcs = build.calcsTab.calcs
 	local env = calcs.initEnv(build, "CALCS", override or {})
+	regrasNoEnv(env)
 	env.override = override or {}
 	calcs.perform(env)
 	return env
