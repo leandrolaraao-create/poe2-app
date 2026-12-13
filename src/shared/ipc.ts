@@ -300,6 +300,8 @@ export interface AppApi {
   setEnemyType(value: EnemyType | null): Promise<Result<BuildSummary>>
   /** fase 4a: golpes do alvo aguentados, por tipo de dano */
   golpes(): Promise<Result<Golpes>>
+  /** E5a: pacotes (escalonador + conversor) para as skills escolhidas */
+  pacotes(tracks: { group: number; active: number }[]): Promise<Result<import('./pacotes').PacotesResult>>
   /** ganho de cada nó da árvore até maxDist pontos de distância */
   nodeGains(maxDist: number): Promise<Result<NodeGainRow[]>>
   /** "Por que esse número?": a conta do PoB e de onde vem cada parte; com item = com ele no slot */

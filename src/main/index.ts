@@ -1076,6 +1076,12 @@ if (firstInstance) app.whenReady().then(() => {
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     try { return { ok: true, value: await engine.request('golpes', {}) } } catch (err) { return { ok: false, error: (err as Error).message } }
   })
+  ipcMain.handle('build:pacotes', async (_e, trk: unknown) => {
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    const tracks = (Array.isArray(trk) ? trk : []).filter((t) => t && typeof t.group === 'number' && typeof t.active === 'number').map((t) => ({ group: t.group as number, active: t.active as number }))
+    if (!tracks.length) return { ok: false, error: 'escolha a skill X' }
+    try { return { ok: true, value: await engine.request('pacotes', { tracks }) } } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
   ipcMain.handle('build:setEnemyType', async (_e, value: unknown) => {
     if (!builds || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     if (value !== null && !ENEMY_TYPES.includes(value as EnemyType)) return { ok: false, error: 'alvo inválido' }

@@ -26,6 +26,7 @@ import { ENEMY_TYPES, type EnemyType } from '@shared/engine'
 import ExplainDialog, { type ExplainRequest } from './ExplainDialog.vue'
 import type { ExplainStat } from '@shared/engine'
 import { provide } from 'vue'
+import Pacotes from './Pacotes.vue'
 
 const status = ref<EngineStatus>({ state: 'parado' })
 const code = ref('')
@@ -322,6 +323,7 @@ onMounted(async () => {
       <div v-show="tab === 'otimizador'" class="pane">
         <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
         <Otimizador v-if="build" v-model="otimSkills" :options="skillOptions" :objetivo="objetivoTxt" :pesos="pesosAgora" :alvo="alvoNome(build.summary.alvo?.tipo)" @tab="(t) => (tab = t as Tab)" />
+        <Pacotes v-if="build" :skills="otimSkills" />
       </div>
       <div v-show="tab === 'montar'" class="pane">
         <Montar :skills="otimSkills" :pesos="pesosAgora" :foco="settings?.notaFoco" :has-build="!!build" :level="build?.summary.level" :source="build ? formatSource(build.source) : undefined" @build="(r) => applyImport({ ok: true, value: r })" />

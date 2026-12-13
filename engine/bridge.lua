@@ -3089,6 +3089,167 @@ function commands.buff_set(p)
 end
 
 -- =============================================================================================
+-- E5a (plano de evolução; desenho em planejamento-evolucao/e4-desenho-criador.md): detector de pacotes, só leitura.
+-- Papéis lidos das etiquetas que o próprio PoB pôs em cada efeito (nada de ler frase em inglês):
+--   escalonador = efeito que vale para a skill X e cresce com um recurso (etiqueta PerStat/PercentStat num recurso, ou
+--                 Multiplier de cargas); conversor = efeito "<A>ConvertTo<B>" que leva a um recurso.
+-- Fontes olhadas: nós da árvore (notáveis e chaves que a build alcança) e skills de apoio que o personagem pode usar.
+-- Cada peça e cada pacote (escalonador + conversor que chega no recurso dele) é medido no PoB: sozinho e junto.
+local RECURSO_PACOTE = { Mana = true, Life = true, EnergyShield = true, Spirit = true, Str = true, Dex = true, Int = true, Armour = true, Evasion = true }
+local MULT_PACOTE = { PowerCharge = "PowerCharges", FrenzyCharge = "FrenzyCharges", EnduranceCharge = "EnduranceCharges" }
+local function recursoDoMod(mod)
+	for _, tag in ipairs(mod) do
+		if tag.type == "PerStat" or tag.type == "PercentStat" then
+			local st = tag.stat or (tag.statList and tag.statList[1])
+			if st and RECURSO_PACOTE[st] then return st end
+		elseif tag.type == "Multiplier" and tag.var and MULT_PACOTE[tag.var] then
+			return MULT_PACOTE[tag.var]
+		end
+	end
+end
+local function modValeParaSkill(mod, cfg)
+	if not cfg then return true end
+	local f = mod.flags or 0
+	if bit.band(cfg.flags or 0, f) ~= f then return false end
+	if MatchKeywordFlags then return MatchKeywordFlags(cfg.keywordFlags or 0, mod.keywordFlags or 0) end
+	return true
+end
+local NOME_DANO = { "Damage", "GainAs", "Crit", "Speed", "Penetrat", "Exposure" }
+local function modDeDano(mod)
+	if mod.name:match("ConvertTo") then return false end
+	for _, k in ipairs(NOME_DANO) do if mod.name:find(k, 1, true) then return true end end
+	return false
+end
+-- efeitos de uma gema ativa (stats do nível usado, como o PoB monta: statMap de cada conjunto + baseMods)
+local function modsDaGema(gd)
+	local out = {}
+	local ge = gd.grantedEffect
+	for _, set in pairs(ge.statSets or {}) do
+		local nomes = {}
+		for _, st in ipairs(set.stats or {}) do nomes[#nomes + 1] = st end
+		for _, cs in ipairs(set.constantStats or {}) do nomes[#nomes + 1] = cs[1] end
+		for _, st in ipairs(nomes) do
+			local map = set.statMap and set.statMap[st]
+			for _, m in ipairs(map or {}) do
+				if m.name then out[#out + 1] = m else for _, mm in ipairs(m) do if mm.name then out[#out + 1] = mm end end end
+			end
+		end
+		for _, m in ipairs(set.baseMods or {}) do if m.name then out[#out + 1] = m end end
+	end
+	return out
+end
+local function modsDoNo(spec, node)
+	if node.type == "Keystone" then
+		local ks = spec.tree.keystoneMap and spec.tree.keystoneMap[node.dn or node.name]
+		return ks and ks.modList or node.modList or {}
+	end
+	return node.modList or {}
+end
+
+function commands.pacotes(p)
+	requireBuild()
+	local tracks = validTracks(p)
+	assert(tracks[1], "escolha a skill X")
+	local spec = build.spec
+	local asc = spec.curAscendClassName
+	local charLevel = build.characterLevel or 1
+	local base = calcComX(tracks)
+	local cfg = base.player.mainSkill and base.player.mainSkill.skillCfg
+	local bOut = base.player.output
+	local attrs = { Str = bOut.Str, Dex = bOut.Dex, Int = bOut.Int }
+	local maxPecas = math.floor(tonumber(p.maxPecas) or 40)
+	-- 1) peças com papel
+	local esc, conv = {}, {}
+	local function olhar(peca, mods)
+		for _, m in ipairs(mods) do
+			local a, b = m.name:match("^(%a+)ConvertTo(%a+)$")
+			if a and RECURSO_PACOTE[b] then
+				conv[#conv + 1] = { peca = peca, de = a, para = b, mod = m.name }
+				break
+			end
+		end
+		for _, m in ipairs(mods) do
+			local r = recursoDoMod(m)
+			if r and modDeDano(m) and modValeParaSkill(m, cfg) then
+				esc[#esc + 1] = { peca = peca, recurso = r, mod = m.name }
+				break
+			end
+		end
+	end
+	for id, node in pairs(spec.nodes) do
+		if treeNodeOk(node, asc) and not node.alloc and node.path and node.pathDist and (node.type == "Keystone" or node.type == "Notable" or node.isNotable) then
+			olhar({ tipo = "no", id = id, nome = node.dn or node.name, custo = node.pathDist }, modsDoNo(spec, node))
+		end
+	end
+	local presentes = {}
+	for _, g in ipairs(build.skillsTab.socketGroupList) do
+		for _, gem in ipairs(g.gemList or {}) do if gem.gemId then presentes[gem.gemId] = true end end
+	end
+	for id, gd in pairs(data.gems) do
+		local ge = gd.grantedEffect
+		if ge and not ge.hidden and gd.name and not presentes[id] and ehApoio(gd) then
+			local info = gemInfo(id, gd, charLevel, attrs, 5)
+			-- atributo que falta não tira a gema: é um buraco que árvore e itens tapam (fica marcado)
+			if info.level then olhar({ tipo = "gema", id = id, nome = gd.name, nivel = info.level, faltaAtributo = info.missing }, modsDaGema(gd)) end
+		end
+	end
+	-- 2) medir no PoB
+	local groups = build.skillsTab.socketGroupList
+	local function aplicar(pecas)
+		local add, novos = nil, {}
+		for _, pc in ipairs(pecas) do
+			if pc.tipo == "no" then
+				add = add or {}
+				for _, n in ipairs(spec.nodes[pc.id].path or {}) do
+					add[(n.isAttribute and n.options) and attrCopy(n, spec.attributeIndex or 1) or n] = true
+				end
+			else
+				local gd = data.gems[pc.id]
+				local g = { enabled = true, label = "", gemList = { buffGemOf(pc.id, gd, pc.nivel) }, mainActiveSkill = 1, mainActiveSkillCalcs = 1 }
+				groups[#groups + 1] = g
+				build.skillsTab:ProcessSocketGroup(g)
+				novos[#novos + 1] = g
+			end
+		end
+		return add and { addNodes = add } or nil, function()
+			for i = #groups, 1, -1 do for _, g in ipairs(novos) do if groups[i] == g then table.remove(groups, i) end end end
+		end
+	end
+	local bD = dpsOf(base)
+	local bF = defesaDe(bOut)
+	local function medir(pecas)
+		local ov, desfaz = aplicar(pecas)
+		local ok, env = pcall(calcComX, tracks, ov)
+		desfaz()
+		if not ok then return { erro = tostring(env) } end
+		local o = env.player.output
+		local d = dpsOf(env)
+		return { dps = pctOf(bD, d), defesa = pctOf(bF, defesaDe(o)), spiritLivre = finito(o.SpiritUnreserved), manaLivre = finito(o.ManaUnreserved) }
+	end
+	for _, e in ipairs(esc) do e.sozinho = medir({ e.peca }) end
+	for _, c in ipairs(conv) do c.sozinho = medir({ c.peca }) end
+	table.sort(esc, function(a, b) return ((a.sozinho.dps or -1e9) > (b.sozinho.dps or -1e9)) or ((a.sozinho.dps or -1e9) == (b.sozinho.dps or -1e9) and a.peca.nome < b.peca.nome) end)
+	while #esc > maxPecas do table.remove(esc) end
+	-- 3) pacotes: escalonador + cada conversor que chega no recurso dele
+	local pacotes = {}
+	for _, e in ipairs(esc) do
+		for _, c in ipairs(conv) do
+			if c.para == e.recurso and not (c.peca.tipo == e.peca.tipo and c.peca.id == e.peca.id) then
+				local j = medir({ e.peca, c.peca })
+				local sinergia
+				if j.dps and e.sozinho.dps and c.sozinho.dps then
+					sinergia = (1 + j.dps / 100) / ((1 + e.sozinho.dps / 100) * (1 + c.sozinho.dps / 100))
+				end
+				pacotes[#pacotes + 1] = { recurso = e.recurso, escalonador = e.peca, conversor = c.peca, junto = j, sinergia = sinergia }
+			end
+		end
+	end
+	table.sort(pacotes, function(a, b) return (a.junto.dps or -1e9) > (b.junto.dps or -1e9) end)
+	local function so(l) local out = {} for _, x in ipairs(l) do out[#out + 1] = { peca = x.peca, recurso = x.recurso, de = x.de, para = x.para, mod = x.mod, sozinho = x.sozinho } end return out end
+	return { skill = base.player.mainSkill and base.player.mainSkill.activeEffect.grantedEffect.name, escalonadores = so(esc), conversores = so(conv), pacotes = pacotes }
+end
+
+-- =============================================================================================
 -- Fase 15e: peças-chave da build (pensado para a build de referência, num motor separado). Teste de remoção: tira só
 -- uma peça e mede no PoB (dano da habilidade X como principal, golpes aguentados, vida, escudo, resistências).
 -- Peças: itens equipados, suportes da X, outros grupos de habilidade (auras, maldições, buffs), notáveis, chaves e
