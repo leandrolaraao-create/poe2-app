@@ -21,6 +21,8 @@ export type StatKey =
   | 'PhysicalEnemyDamage' | 'FireEnemyDamage' | 'ColdEnemyDamage' | 'LightningEnemyDamage' | 'ChaosEnemyDamage' | 'EnemyCritChance'
   // fase 4a
   | 'TotalNumberOfHits' | 'NumberOfDamagingHits'
+  // E2: a medida da defesa da nota (golpes, tempo de sobrevivência ou a média dos dois; escolha na aba Critérios)
+  | 'Defesa'
 
 export type Stats = Partial<Record<StatKey, number>>
 
@@ -209,6 +211,8 @@ export interface EngineCommands {
   support_set: { params: { group: number; supports: { id: string; level?: number }[] }; result: BuildSummary }
   /** fase 15e: peças-chave (teste de remoção de cada peça e de pares candidatos) */
   set_focus: { params: { key: string }; result: { key: string } }
+  /** E2: medida da defesa na nota (golpes, tempo de sobrevivência ou média) */
+  set_defense: { params: { modo: 'golpes' | 'tempo' | 'media' }; result: { modo: string } }
   tree_model: { params: { tracks?: { group: number; active: number }[]; pesos: { dano: number; defesa: number }; maxDist?: number; fixos?: number[]; fixosPegos?: boolean }; result: import('./treeSolver').TreeModel }
   tree_set: { params: { nodes: { id: number; attr?: number }[]; soltosOk?: number[] }; result: BuildSummary }
   /** E1: versão da árvore da build e a mais nova */

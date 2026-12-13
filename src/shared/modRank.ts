@@ -103,6 +103,7 @@ export function modRows(slot: string, mods: ModCatalogMod[], g: ModGainsResult, 
     const semDado = !a || unsupported.length > 0
     const dps = semDado ? undefined : pctDe(before.CombinedDPS, a.CombinedDPS)
     const golpes = semDado ? undefined : pctDe(before.TotalNumberOfHits, a.TotalNumberOfHits)
+    const defesa = semDado ? undefined : typeof before.Defesa === 'number' ? pctDe(before.Defesa, a.Defesa) : golpes
     const ds = Array.isArray(r?.dps) ? r.dps : []
     const dpsSkills = beforeDps.length ? beforeDps.map((b, i) => (semDado || typeof b !== 'number' || typeof ds[i] !== 'number' ? undefined : pctDe(b, ds[i] as number))) : undefined
     const extras: string[] = []
@@ -118,7 +119,7 @@ export function modRows(slot: string, mods: ModCatalogMod[], g: ModGainsResult, 
     }
     return {
       slot, id: m.id, group: m.group, type: m.type, level: m.level, lines: m.lines, test: m.test,
-      dps, dpsSkills, golpes, nota: notaDe({ key: 'CombinedDPS', pct: dps }, { key: 'TotalNumberOfHits', pct: golpes }, pesos),
+      dps, dpsSkills, golpes, nota: notaDe({ key: 'CombinedDPS', pct: dps }, { key: 'Defesa', pct: defesa }, pesos),
       extras, unsupported, error: r?.error
     }
   })

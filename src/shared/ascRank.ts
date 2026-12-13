@@ -67,7 +67,8 @@ function row(kind: AscRow['kind'], g: AscGains, after: Stats, dps: (number | fal
   const before = arr(g.beforeDps)
   const d = arr(dps).map((v, i) => pctDe(num(before[i]), num(v)))
   const golpes = pctDe(g.before.TotalNumberOfHits, after.TotalNumberOfHits)
-  return { kind, ...rest, dps: d, golpes, nota: d.map((x) => notaDe({ key: 'CombinedDPS', pct: x }, { key: 'TotalNumberOfHits', pct: golpes }, pesos)) }
+  const defesa = typeof g.before.Defesa === 'number' ? pctDe(g.before.Defesa, after.Defesa) : golpes
+  return { kind, ...rest, dps: d, golpes, nota: d.map((x) => notaDe({ key: 'CombinedDPS', pct: x }, { key: 'Defesa', pct: defesa }, pesos)) }
 }
 
 /** linhas das três listas, na ordem da nota da skill `by` (0 = X, 1 = Y); trocas só as que ganham */

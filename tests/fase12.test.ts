@@ -56,7 +56,7 @@ describe.skipIf(!hasTestEngine())('fase 12a (motor)', () => {
     expect(decodePobCode(encodePobCode(xml))).toBe(xml)
     const ref = pobOficial(xml)
     const app = s.stats as Record<string, number>
-    const keys = Object.keys(app).filter((k) => k !== 'MinMaximumHitTaken' && k !== 'Foco')
+    const keys = Object.keys(app).filter((k) => k !== 'MinMaximumHitTaken' && k !== 'Foco' && k !== 'Defesa')
     expect(keys.filter((k) => !(typeof ref[k] === 'number' && same(app[k]!, ref[k]!))).map((k) => `${k}: app ${app[k]} · PoB ${ref[k]}`)).toEqual([])
 
     // nível, tirar item e tirar grupo
@@ -75,7 +75,7 @@ describe.skipIf(!hasTestEngine())('fase 12a (motor)', () => {
     const s = await engine.request('gem_group_set', { group: g.index, gems })
     const ref = pobOficial((await engine.request('export_xml', {})).xml)
     const app = s.stats as Record<string, number>
-    const keys = Object.keys(app).filter((k) => k !== 'MinMaximumHitTaken' && k !== 'Foco')
+    const keys = Object.keys(app).filter((k) => k !== 'MinMaximumHitTaken' && k !== 'Foco' && k !== 'Defesa')
     expect(keys.filter((k) => !(typeof ref[k] === 'number' && same(app[k]!, ref[k]!))).map((k) => `${k}: app ${app[k]} · PoB ${ref[k]}`)).toEqual([])
   }, 300000)
 })

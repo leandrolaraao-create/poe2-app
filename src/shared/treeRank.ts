@@ -67,6 +67,7 @@ export function treeRows(g: TreeGains, pesos: Pesos): TreeRow[] {
   return arr(g.nodes).map((n) => {
     const d = arr(n.dps).map((v, i) => pctDe(num(before[i]), num(v)))
     const golpes = pctDe(g.before.TotalNumberOfHits, n.after.TotalNumberOfHits)
+    const defesa = typeof g.before.Defesa === 'number' ? pctDe(g.before.Defesa, n.after.Defesa) : golpes
     const extras: string[] = []
     for (const e of MOD_EXTRAS) {
       const a = n.after[e.key], b = g.before[e.key]
@@ -80,7 +81,7 @@ export function treeRows(g: TreeGains, pesos: Pesos): TreeRow[] {
       id: n.id, op: n.op === 'add' ? 'pegar' : 'tirar', attr: n.attr ?? undefined,
       points: n.op === 'add' ? n.cost ?? 0 : n.refund ?? 0, ascPoints: n.op === 'remove' ? n.refundAsc || undefined : undefined,
       path: arr(n.path), pathAttr: n.pathAttr, dependents: arr(n.dependents), dps: d, golpes, extras,
-      nota: d.map((x) => notaDe({ key: 'CombinedDPS', pct: x }, { key: 'TotalNumberOfHits', pct: golpes }, pesos))
+      nota: d.map((x) => notaDe({ key: 'CombinedDPS', pct: x }, { key: 'Defesa', pct: defesa }, pesos))
     }
   })
 }

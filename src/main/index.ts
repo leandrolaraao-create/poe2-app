@@ -155,6 +155,7 @@ async function startEngine(): Promise<void> {
     engineBootMs = Date.now() - t0
     engineStatus = { state: 'pronto', pobVersion: ready.pobVersion }
     log(`motor pronto em ${engineBootMs} ms (PoB ${ready.pobVersion})`)
+    await engine.request('set_defense', { modo: settings.get().notaDefesa })
     if (updater) {
       void updater.checkAndUpdate().then((r) => {
         engineStatus.update =
@@ -619,6 +620,8 @@ if (firstInstance) app.whenReady().then(() => {
       evaluator.pesos = pesosDe(saved.notaObjetivo, saved.notaPesoDano)
       void recalcRanked()
     }
+    // E2: a medida da defesa mudou -> o motor principal passa a mandar a outra, e os itens da sessão são refeitos
+    if (engine && saved.notaDefesa !== cur.notaDefesa) void engine.request('set_defense', { modo: saved.notaDefesa }).then(() => recalcRanked()).catch(() => undefined)
     applyMarkerMode()
     syncShortcuts?.()
     keyGate?.setCombos(combosFor(saved.copyKeys))
@@ -662,6 +665,7 @@ if (firstInstance) app.whenReady().then(() => {
       const pen = settings.get().resistPenalty
       if (pen !== null) await worker.request('set_config', { name: 'resistancePenalty', value: pen })
       await worker.request('set_focus', { key: settings.get().notaFoco })
+      await worker.request('set_defense', { modo: settings.get().notaDefesa })
       const alvo = settings.get().enemyType
       if (alvo !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: alvo })
       await condWorker(worker, settings.get())
@@ -698,6 +702,7 @@ if (firstInstance) app.whenReady().then(() => {
       const st = settings.get()
       if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
       await worker.request('set_focus', { key: st.notaFoco })
+        await worker.request('set_defense', { modo: st.notaDefesa })
       if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
       await condWorker(worker, st)
       const t0 = Date.now()
@@ -739,6 +744,7 @@ if (firstInstance) app.whenReady().then(() => {
       const st = settings.get()
       if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
       await worker.request('set_focus', { key: st.notaFoco })
+        await worker.request('set_defense', { modo: st.notaDefesa })
       if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
       await condWorker(worker, st)
       const t0 = Date.now()
@@ -791,6 +797,7 @@ if (firstInstance) app.whenReady().then(() => {
         await worker.request('load_xml', { xml: builds!.lastXml! })
         if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
         await worker.request('set_focus', { key: st.notaFoco })
+        await worker.request('set_defense', { modo: st.notaDefesa })
         if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
         await condWorker(worker, st)
       }
@@ -863,6 +870,7 @@ if (firstInstance) app.whenReady().then(() => {
       const st = settings.get()
       if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
       await worker.request('set_focus', { key: st.notaFoco })
+        await worker.request('set_defense', { modo: st.notaDefesa })
       if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
       await condWorker(worker, st)
       const t0 = Date.now()
@@ -902,6 +910,7 @@ if (firstInstance) app.whenReady().then(() => {
       await w.start()
       await w.request('load_xml', { xml: refXml, name: 'referência' })
       await w.request('set_focus', { key: settings.get().notaFoco })
+      await w.request('set_defense', { modo: settings.get().notaDefesa })
       return { ok: true, value: await fn(w) }
     } catch (err) { return { ok: false, error: (err as Error).message } } finally { refBusy = false; w.stop() }
   }
@@ -1020,6 +1029,7 @@ if (firstInstance) app.whenReady().then(() => {
       const st = settings.get()
       if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
       await worker.request('set_focus', { key: st.notaFoco })
+        await worker.request('set_defense', { modo: st.notaDefesa })
       if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
       await condWorker(worker, st)
       const t0 = Date.now()

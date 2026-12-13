@@ -83,6 +83,17 @@ local STAT_KEYS = {
 }
 
 local focoDe -- foco da nota (definido mais abaixo, com a lista FOCOS)
+-- E2: a medida da defesa na nota. "golpes" = golpes do alvo aguentados (TotalNumberOfHits); "tempo" = tempo de
+-- sobrevivência do PoB (EHPSurvivalTime = golpes × tempo de ataque do alvo ÷ velocidade de ação dele: conta também
+-- maldições e lentidão); "media" = média geométrica dos dois (a variação % fica a média das duas variações em escala log).
+local defesaModo = "golpes"
+local function defesaDe(out)
+	local h, t = out.TotalNumberOfHits, out.EHPSurvivalTime
+	local ok = function(v) return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge end
+	if defesaModo == "tempo" then return ok(t) and t or nil end
+	if defesaModo == "media" then return (ok(h) and ok(t) and h >= 0 and t >= 0) and math.sqrt(h * t) or nil end
+	return ok(h) and h or nil
+end
 local function pickStats(output)
 	local t = {}
 	for _, k in ipairs(STAT_KEYS) do
@@ -96,6 +107,7 @@ local function pickStats(output)
 		if v and (not minHit or v < minHit) then minHit = v end
 	end
 	t.MinMaximumHitTaken = minHit
+	t.Defesa = defesaDe(output)
 	t.Foco = focoDe and focoDe(output) or nil
 	return t
 end
@@ -369,6 +381,12 @@ function commands.set_focus(p)
 	assert(FOCOS[k], "foco desconhecido: " .. tostring(k))
 	foco = k
 	return { key = foco }
+end
+function commands.set_defense(p)
+	local m = p and p.modo or "golpes"
+	assert(m == "golpes" or m == "tempo" or m == "media", "modo de defesa desconhecido: " .. tostring(m))
+	defesaModo = m
+	return { modo = defesaModo }
 end
 function commands.golpes()
 	requireBuild()
@@ -1965,7 +1983,7 @@ function commands.tree_auto_step(p)
 	local base = calc()
 	local bOut = base.player.output
 	local bX = bOut.CombinedDPS
-	local bF, bHitsA = focoDe(bOut), bOut.TotalNumberOfHits
+	local bF, bHitsA = focoDe(bOut), defesaDe(bOut)
 	local bFalta = faltaMetas(bOut, metas)
 	local granted = base.grantedPassives or {}
 	-- 1ª passada: cada caminho com os nós de atributo na escolha atual do PoB (spec.attributeIndex, como o PoB pega);
@@ -1983,7 +2001,7 @@ function commands.tree_auto_step(p)
 		local k = table.concat(key, ",") .. "|" .. tostring(idx)
 		if cache[k] then return cache[k] end
 		local out = calc({ addNodes = add }).player.output
-		local nota = notaOf(pctFoco(bF, out), pctOf(bHitsA, out.TotalNumberOfHits), pesos)
+		local nota = notaOf(pctFoco(bF, out), pctOf(bHitsA, defesaDe(out)), pesos)
 		local c = { id = id, attr = idx or nil, cost = node.pathDist, nota = nota, falta = faltaMetas(out, metas) }
 		cache[k] = c
 		nCand = nCand + 1
@@ -2108,9 +2126,9 @@ function commands.tree_swap_step(p)
 	end
 	local bOut = calc().player.output
 	local bFalta = faltaMetas(bOut, metas)
-	local bF, bHitsS = focoDe(bOut), bOut.TotalNumberOfHits
+	local bF, bHitsS = focoDe(bOut), defesaDe(bOut)
 	local function medir(out)
-		return { nota = notaOf(pctFoco(bF, out), pctOf(bHitsS, out.TotalNumberOfHits), pesos), falta = faltaMetas(out, metas) }
+		return { nota = notaOf(pctFoco(bF, out), pctOf(bHitsS, defesaDe(out)), pesos), falta = faltaMetas(out, metas) }
 	end
 	-- melhora: com meta faltando, diminuir a falta (sem piorar a nota além de 0); sem meta, nota acima de 0,05%
 	local function melhor(m)
@@ -2246,7 +2264,7 @@ local function falta15d(out, metas)
 end
 local function resultado15d(out, metas, bFalta, bF, bHits, pesos)
 	local f = falta15d(out, metas)
-	return { falta = f, ganhoMeta = bFalta - f, piora = f > bFalta + 1e-9, nota = notaOf(pctFoco(bF, out), pctOf(bHits, out.TotalNumberOfHits), pesos) }
+	return { falta = f, ganhoMeta = bFalta - f, piora = f > bFalta + 1e-9, nota = notaOf(pctFoco(bF, out), pctOf(bHits, defesaDe(out)), pesos) }
 end
 local function escolher(cands, bFalta, avaliar, maxEval)
 	-- guloso preguiçoso: a nota guardada de um candidato (de um passo anterior) é só a ordem de quem refazer; só vence
@@ -2343,7 +2361,7 @@ function commands.support_auto_step(p)
 	local bOut = base.player.output
 	local ms = base.player.mainSkill
 	if not ms then return { done = true, reason = "o PoB não achou a habilidade X" } end
-	local bX, bHits, bFalta = bOut.CombinedDPS, bOut.TotalNumberOfHits, falta15d(bOut, metas)
+	local bX, bHits, bFalta = bOut.CombinedDPS, defesaDe(bOut), falta15d(bOut, metas)
 	local bF = focoDe(bOut)
 	local attrs = { Str = bOut.Str, Dex = bOut.Dex, Int = bOut.Int }
 	local manaOk = not (type(bOut.ManaCost) == "number" and type(bOut.ManaUnreserved) == "number" and bOut.ManaCost > bOut.ManaUnreserved)
@@ -2472,7 +2490,7 @@ function commands.buff_auto_step(p)
 	local base = calcComX(tracks)
 	local bOut = base.player.output
 	if not base.player.mainSkill then return { done = true, reason = "o PoB não achou a habilidade X" } end
-	local bHits, bFalta = bOut.TotalNumberOfHits, falta15d(bOut, metas)
+	local bHits, bFalta = defesaDe(bOut), falta15d(bOut, metas)
 	local bF = focoDe(bOut)
 	local attrs = { Str = bOut.Str, Dex = bOut.Dex, Int = bOut.Int }
 	local manaOk = not (type(bOut.ManaCost) == "number" and type(bOut.ManaUnreserved) == "number" and bOut.ManaCost > bOut.ManaUnreserved)
@@ -2685,7 +2703,7 @@ function commands.item_auto_step(p)
 	local maxEval = math.floor(tonumber(p.maxEval) or 40)
 	local base = calcComX(tracks)
 	local bOut = base.player.output
-	local bX, bHits, bFalta = bOut.CombinedDPS, bOut.TotalNumberOfHits, falta15d(bOut, metas)
+	local bX, bHits, bFalta = bOut.CombinedDPS, defesaDe(bOut), falta15d(bOut, metas)
 	local bF = focoDe(bOut)
 	local cands = {}
 	local function avaliar(c)
@@ -2881,8 +2899,16 @@ function commands.unique_auto_step(p)
 	local nivel = math.floor(tonumber(p.level) or build.characterLevel or 1)
 	local maxEval = math.floor(tonumber(p.maxEval) or 40)
 	local bOut = calcComX(tracks).player.output
-	local bHits, bFalta = bOut.TotalNumberOfHits, falta15d(bOut, metas)
+	local bHits, bFalta = defesaDe(bOut), falta15d(bOut, metas)
 	local bF = focoDe(bOut)
+	-- E2: como nas skills de apoio (15h), o único não pode deixar o spirit negativo (ou mais negativo, se a build
+	-- já está) nem tirar a mana que a skill principal precisa para ser usada
+	local manaOk = not (type(bOut.ManaCost) == "number" and type(bOut.ManaUnreserved) == "number" and bOut.ManaCost > bOut.ManaUnreserved)
+	local spiritMin = type(bOut.SpiritUnreserved) == "number" and math.min(0, bOut.SpiritUnreserved) or nil
+	local function quebra(out)
+		return (manaOk and type(out.ManaCost) == "number" and type(out.ManaUnreserved) == "number" and out.ManaCost > out.ManaUnreserved and "mana")
+			or (spiritMin and type(out.SpiritUnreserved) == "number" and out.SpiritUnreserved < spiritMin and "spirit") or nil
+	end
 	local lista = uniquesComFaixa(uniqAuto.range)
 	local cands = {}
 	local calculos = 0
@@ -2890,6 +2916,7 @@ function commands.unique_auto_step(p)
 		calculos = calculos + 1
 		local ok, r = pcall(function()
 			local out = calcComX(tracks, { repSlotName = c.slot, repItem = c.item }).player.output
+			if quebra(out) then return nil end
 			return resultado15d(out, metas, bFalta, bF, bHits, pesos)
 		end)
 		c.fresh = true
@@ -2926,7 +2953,7 @@ function commands.unique_auto_step(p)
 		recalcPrincipal()
 		local after = calcComX(tracks).player.output
 		local r2 = resultado15d(after, metas, bFalta, bF, bHits, pesos)
-		local vale = not r2.piora and ((modo == "meta" and r2.ganhoMeta > 1e-9) or (r2.nota or 0) > 1e-9)
+		local vale = not r2.piora and not quebra(after) and ((modo == "meta" and r2.ganhoMeta > 1e-9) or (r2.nota or 0) > 1e-9)
 		if vale then
 			uniqAuto.dirty = pick.slot
 			if antigo and antigo.name then uniqAuto.saiu[pick.slot .. "|" .. antigo.name] = true end
@@ -3101,7 +3128,7 @@ local function medidaPeca(tracks, ov)
 		local r, v = finito(out["Req" .. a]), finito(out[a])
 		if r and v and r > v then req[a] = { req = r, tem = v } end
 	end
-	return { dps = finito(out.CombinedDPS), foco = focoDe(out), golpes = finito(out.TotalNumberOfHits), Life = finito(out.Life), EnergyShield = finito(out.EnergyShield), Mana = finito(out.Mana),
+	return { dps = finito(out.CombinedDPS), foco = focoDe(out), golpes = finito(out.TotalNumberOfHits), defesa = defesaDe(out), Life = finito(out.Life), EnergyShield = finito(out.EnergyShield), Mana = finito(out.Mana),
 		FireResist = finito(out.FireResist), ColdResist = finito(out.ColdResist), LightningResist = finito(out.LightningResist), ChaosResist = finito(out.ChaosResist),
 		mais = mais, reqFalta = next(req) and req or nil }
 end
@@ -3316,7 +3343,7 @@ function commands.pecas_chave(p)
 				pf = (m.foco - base.foco) / base.foco * 100
 				if FOCOS[foco].menor then pf = -pf end
 			end
-			pc.nota = notaOf(pf, pctOf(base.golpes, m.golpes), pesos)
+			pc.nota = notaOf(pf, pctOf(base.defesa, m.defesa), pesos)
 		else pc.erro = tostring(m) end
 		-- nó de caminho: quanto rende com os nós que só se ligam por ele (à parte; a nota fica a do nó sozinho)
 		if pc.junto then
@@ -3382,11 +3409,12 @@ local MED_KEYS = { "CombinedDPS", "TotalNumberOfHits", "Life", "Mana", "EnergySh
 	"FireResistTotal", "ColdResistTotal", "LightningResistTotal", "ChaosResistTotal",
 	"MissingFireResist", "MissingColdResist", "MissingLightningResist", "MissingChaosResist", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt" }
 local function medArvore(out, ref, pesos)
-	local t = { nota = notaOf(pctFoco(ref.Foco, out), pctOf(ref.TotalNumberOfHits, out.TotalNumberOfHits), pesos) }
+	local t = { nota = notaOf(pctFoco(ref.Foco, out), pctOf(ref.Defesa, defesaDe(out)), pesos) }
 	for _, k in ipairs(MED_KEYS) do t[k] = finito(out[k]) end
 	-- o foco (as chaves dele): para a referência das próximas medidas
 	for _, k in ipairs(FOCOS[foco]) do t[k] = finito(out[k]) end
 	t.Foco = focoDe(out)
+	t.Defesa = defesaDe(out)
 	return t
 end
 -- nós pegos ligados ao início da classe, como o PoB anda (CanPathThroughAllocMode): nó normal só por nós normais; nó de
@@ -3431,7 +3459,7 @@ function commands.tree_model(p)
 	for _, id in ipairs(p.fixos or {}) do fixos[tonumber(id) or -1] = true end
 	if p.fixosPegos then for id in pairs(spec.allocNodes) do fixos[id] = true end end
 	local out0 = calcComX(tracks).player.output
-	local ref0 = { Foco = focoDe(out0), TotalNumberOfHits = out0.TotalNumberOfHits }
+	local ref0 = { Foco = focoDe(out0), Defesa = defesaDe(out0) }
 	local function med(out) return medArvore(out, ref0, pesos) end
 	local nodes = {}
 	local granted = runCalc().grantedPassives or {}
@@ -3541,7 +3569,7 @@ function commands.tree_measure(p)
 	local tracks = validTracks(p)
 	local out = calcComX(tracks).player.output
 	local metas = p.metas or {}
-	local m = medArvore(out, p.ref or { Foco = focoDe(out), TotalNumberOfHits = out.TotalNumberOfHits }, p.pesos or {})
+	local m = medArvore(out, p.ref or { Foco = focoDe(out), Defesa = defesaDe(out) }, p.pesos or {})
 	m.falta = faltaMetas(out, metas) + (metas.req and faltaReq(out) or 0)
 	m.used = treePoints().used
 	return m
@@ -3636,7 +3664,7 @@ function commands.roteiro_ref(p)
 		for id, n in pairs(spec.allocNodes) do if n.type == "ClassStart" or n.type == "AscendClassStart" then tem[id] = true end end
 		local postos = {}
 		local base = calc({ addNodes = {}, removeNodes = remove }).player.output
-		local bF, bH = focoDe(base), base.TotalNumberOfHits
+		local bF, bH = focoDe(base), defesaDe(base)
 		local falta = {}
 		for _, id in ipairs(add) do falta[id] = true end
 		local ordem = {}
@@ -3663,7 +3691,7 @@ function commands.roteiro_ref(p)
 					addN[n] = true
 					local out = calc({ addNodes = addN, removeNodes = remove }).player.output
 					calculos = calculos + 1
-					nota = notaOf(pctFoco(bF, out), pctOf(bH, out.TotalNumberOfHits), pesos)
+					nota = notaOf(pctFoco(bF, out), pctOf(bH, defesaDe(out)), pesos)
 				end
 				if not best or (nota or -1e9) > (bestNota or -1e9) or ((nota or -1e9) == (bestNota or -1e9) and id < best) then best, bestNota = id, nota end
 			end
@@ -3677,7 +3705,7 @@ function commands.roteiro_ref(p)
 				for _, o in ipairs(postos) do addN[o] = true end
 				local out = calc({ addNodes = addN, removeNodes = remove }).player.output
 				calculos = calculos + 1
-				bF, bH = focoDe(out), out.TotalNumberOfHits
+				bF, bH = focoDe(out), defesaDe(out)
 			end
 		end
 		e.add, e.remove, e.nos = ordem, rem, nil

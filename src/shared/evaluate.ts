@@ -385,7 +385,9 @@ export function evaluate(r: CompareResult, pesos: Pesos = pesosDe('equilibrio', 
     const rest = extras.map(formatExtra)
     const changes = main[0] === 'sem mudança' && rest.length > 0 ? rest : [...main, ...rest]
     const seal = changes.slice(0, SEAL_LINES)
-    const nota = notaDe(dps, golpes, pesos)
+    // E2: a defesa da nota é a medida escolhida (o motor manda 'Defesa'; sem ela, os golpes)
+    const defesa = typeof r.before.Defesa === 'number' && typeof s.after.Defesa === 'number' ? delta('Defesa', r.before, s.after) : golpes
+    const nota = notaDe(dps, defesa, pesos)
     return {
       slot: s.slot,
       current: s.current,

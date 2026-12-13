@@ -13,7 +13,7 @@ const dir = resolve(__dirname, 'golden')
 const data = readFileSync(resolve(__dirname, '../src/shared/data/condicoes.json'), 'utf8')
 const same = (a: number, b: number) => a === b || Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b))
 const diffs = (a: Record<string, number>, b: Record<string, number>) =>
-  Object.keys(a).filter((k) => k !== 'MinMaximumHitTaken' && k !== 'Foco' && !(typeof b[k] === 'number' && same(a[k]!, b[k]!))).map((k) => `${k}: ${a[k]} · ${b[k]}`)
+  Object.keys(a).filter((k) => k !== 'MinMaximumHitTaken' && k !== 'Foco' && k !== 'Defesa' && !(typeof b[k] === 'number' && same(a[k]!, b[k]!))).map((k) => `${k}: ${a[k]} · ${b[k]}`)
 const log = (s: string) => { console.log(s); if (process.env.F15I_LOG) writeFileSync(process.env.F15I_LOG, s + '\n', { flag: 'a' }) }
 function pobOficial(xml: string): Record<string, number> {
   const p = testEnginePaths()

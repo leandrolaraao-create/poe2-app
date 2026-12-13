@@ -46,8 +46,8 @@ describe.skipIf(!hasTestEngine())('números de referência (app = PoB)', () => {
       const file = join(dir, 'builds', b)
       const s = await engine.request('load_xml', { xml: readFileSync(file, 'utf8'), name: b })
       const app = s.stats as Record<string, number>
-      // MinMaximumHitTaken é do app (o menor dos "maior golpe" do PoB); o resto vem igual do PoB
-      const keys = Object.keys(app).filter((k) => k !== 'MinMaximumHitTaken' && k !== 'Foco').sort()
+      // MinMaximumHitTaken e Defesa são do app (o menor dos "maior golpe" do PoB; a medida da defesa da nota); o resto vem igual do PoB
+      const keys = Object.keys(app).filter((k) => k !== 'MinMaximumHitTaken' && k !== 'Foco' && k !== 'Defesa').sort()
       expect(keys.length).toBeGreaterThan(10)
       const of = pobOficial(file)
       expect(diffs(app, of.output, keys), 'a ponte do app deu número diferente do PoB sozinho').toEqual([])
@@ -58,7 +58,7 @@ describe.skipIf(!hasTestEngine())('números de referência (app = PoB)', () => {
         const sa = await engine.request('set_config', { name: 'enemyIsBoss', value: a })
         expect(sa.alvo?.tipo).toBe(a)
         const appA = sa.stats as Record<string, number>
-        const keysA = Object.keys(appA).filter((k) => k !== 'MinMaximumHitTaken' && k !== 'Foco').sort()
+        const keysA = Object.keys(appA).filter((k) => k !== 'MinMaximumHitTaken' && k !== 'Foco' && k !== 'Defesa').sort()
         expect(diffs(appA, pobOficial(file, a).output, keysA), `alvo ${a}: a ponte do app deu número diferente do PoB sozinho`).toEqual([])
         alvos[a] = Object.fromEntries(keysA.map((k) => [k, appA[k]!]))
       }

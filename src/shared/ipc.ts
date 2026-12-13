@@ -35,6 +35,14 @@ import type { HotKey } from './hotkeys'
 import type { NodeGainRow } from './nodeGains'
 export type { NodeGainRow }
 
+/** E2: medida da defesa na nota */
+export type NotaDefesa = 'golpes' | 'tempo' | 'media'
+export const NOTA_DEFESAS: { id: NotaDefesa; label: string }[] = [
+  { id: 'tempo', label: 'Tempo de sobrevivência (inclui golpes e lentidão do alvo)' },
+  { id: 'media', label: 'Média de golpes e tempo de sobrevivência' },
+  { id: 'golpes', label: 'Golpes do alvo aguentados' }
+]
+
 export interface AppSettings {
   /** quais teclas de copiar do jogo disparam a avaliação */
   copyKeys: { ctrlC: boolean; ctrlAltC: boolean }
@@ -67,6 +75,8 @@ export interface AppSettings {
   notaPesoDano: number
   /** foco da parte "dano" da nota nas funções automáticas (id de FOCOS em foco.ts) */
   notaFoco: string
+  /** E2: a medida da defesa na nota: golpes aguentados, tempo de sobrevivência ou a média dos dois */
+  notaDefesa: NotaDefesa
   /** arquivo .xml da build salvo pelo Path of Building; '' = nenhum */
   pobBuildFile: string
   /** skills que a pessoa acompanha nas análises (pelo nome): cada uma ganha a sua linha de DPS em cada item */

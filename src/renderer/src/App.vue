@@ -5,7 +5,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import './theme/tokens.css'
 import HotkeyInput from './HotkeyInput.vue'
 import { hotKeyLabel } from '@shared/hotkeys'
-import { RESIST_PENALTIES, type NodeGainRow, type AppSettings, type Diagnostics, type EngineStatus, type EvaluationRecord, type ImportResult, type Result } from '@shared/ipc'
+import { NOTA_DEFESAS, RESIST_PENALTIES, type NodeGainRow, type AppSettings, type Diagnostics, type EngineStatus, type EvaluationRecord, type ImportResult, type Result } from '@shared/ipc'
 import type { SkillList } from '@shared/engine'
 import { formatSource, formatStat } from './format'
 import { gameNum } from '@shared/numFormat'
@@ -387,6 +387,16 @@ onMounted(async () => {
         </select></label>
       <label v-if="settings.notaObjetivo === 'personalizado'" class="peso">Peso do dano: <input v-model.number="settings.notaPesoDano" type="range" min="0" max="100" step="5" />
         <strong>{{ settings.notaPesoDano }}% dano · {{ 100 - settings.notaPesoDano }}% defesa</strong></label>
+      <h3>Defesa da nota</h3>
+      <p class="muted">
+        O número que a parte "defesa" da nota usa, calculado pelo PoB contra o alvo escolhido. O tempo de sobrevivência é
+        golpes aguentados × tempo de ataque do alvo ÷ velocidade de ação dele: conta também o que deixa o alvo mais lento
+        (Temporal Chains, chill). Vale para a janela de análise e para as funções automáticas.
+      </p>
+      <label>Defesa:
+        <select v-model="settings.notaDefesa">
+          <option v-for="d in NOTA_DEFESAS" :key="d.id" :value="d.id">{{ d.label }}</option>
+        </select></label>
       <h3>Foco do dano nas funções automáticas</h3>
       <p class="muted">
         A árvore automática, as trocas, o solver, os suportes e itens automáticos e as peças-chave usam na parte "dano" da nota
