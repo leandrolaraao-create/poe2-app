@@ -864,7 +864,7 @@ if (firstInstance) app.whenReady().then(() => {
       const before = await worker.request('tree_gains', { ids: [], tracks })
       const r = await runAuto((c, p) => worker.request(c as 'item_molds', p as Record<string, never>) as never, {
         tracks, pesos: pesosDe(st.notaObjetivo, st.notaPesoDano), metas: metasOk,
-        supports: supSlots ? { slots: supSlots, keep: sp.keep === true, keepIds: (Array.isArray(sp.keepIds) ? sp.keepIds : []).filter((x): x is string => typeof x === 'string') } : undefined,
+        supports: supSlots ? { slots: supSlots, keep: sp.keep === true, keepIds: (Array.isArray(sp.keepIds) ? sp.keepIds : []).filter((x): x is string => typeof x === 'string'), linhagem: sp.linhagem === true, subirTier: sp.subirTier !== false } : undefined,
         items: itemSlots.length ? { slots: itemSlots, level, range } : undefined,
         buffs: buffsOn ? { on: true, keep: bp.keep === true, maxSkills, keepIds: (Array.isArray(bp.keepIds) ? bp.keepIds : []).filter((x): x is string => typeof x === 'string') } : undefined,
         uniques: uniSlots.length || uniJewels ? {

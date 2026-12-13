@@ -13,8 +13,11 @@ export interface AutoMetas extends TreeMetas { /** requisitos de atributo das ge
 export interface SupportPrepare { /** a habilidade X vem de um item: o app não mexe */ fromItem?: boolean; removed: { id: string; name: string }[] | Record<string, never>; supports: number }
 export interface SupportStep {
   done: boolean; reason?: string; id?: string; name?: string; level?: number; modo?: 'meta' | 'nota'; nota?: number; candidates?: number; metaFalta?: boolean
+  /** E5c: suporte de linhagem (sem preço) */ linhagem?: boolean
   after?: Record<string, number>; dps?: (number | false)[] | Record<string, never>
 }
+/** E5c: troca de tier na mesma família (ex.: Zenith I -> Zenith II) */
+export interface SupportTroca { de: string; deNome: string; id: string; name: string; level?: number; nota?: number }
 export interface ItemPrepare {
   slots: string[] | Record<string, never>; skipped: { slot: string; reason: string; item?: string }[] | Record<string, never>
   after: Record<string, number>; dps: (number | false)[] | Record<string, never>
@@ -49,7 +52,7 @@ export interface AutoParams {
   pesos: { dano: number; defesa: number }
   metas: AutoMetas
   /** suportes: quantos (0 = não mexe), do zero ou completando, tier máximo */
-  supports?: { slots: number; keep?: boolean; supportLevel?: number; /** 15e: suportes travados, ficam mesmo do zero */ keepIds?: string[] }
+  supports?: { slots: number; keep?: boolean; supportLevel?: number; /** 15e: suportes travados, ficam mesmo do zero */ keepIds?: string[]; /** E5c: suportes de linhagem entram (sem preço) */ linhagem?: boolean; /** E5c: trocar o suporte por um tier mais alto da mesma família */ subirTier?: boolean }
   /** itens: partes para moldar (vazio = não mexe), teto do nível dos mods, faixa (0,5 = meio; 1 = topo) */
   items?: { slots: string[]; level?: number; range?: number }
   /** 15h: skills de apoio; maxSkills vazio = sem teto (para quando nada mais ajuda) */
@@ -58,11 +61,11 @@ export interface AutoParams {
   uniques?: { slots: string[]; jewels?: boolean; level?: number; range?: number; /** manter os únicos que a build já tem */ keep?: boolean; modo?: ModoUnicos; proibidos?: string[]; /** medir quanto a restrição custa */ custo?: boolean }
 }
 export interface AutoUniPasso { slot: string; name: string; baseName?: string; lines: string[]; linesPt?: string[]; antes?: string; level?: number; modo: 'meta' | 'nota'; nota?: number; prevista?: number; after: Record<string, number>; dps: (number | false)[] }
-export interface AutoSupPasso { id: string; name: string; level?: number; modo: 'meta' | 'nota'; nota?: number; after: Record<string, number>; dps: (number | false)[] }
+export interface AutoSupPasso { id: string; name: string; level?: number; modo: 'meta' | 'nota'; nota?: number; linhagem?: boolean; after: Record<string, number>; dps: (number | false)[] }
 export interface AutoBuffPasso { tipo: 'skill' | 'suporte'; id: string; name: string; level?: number; grupo?: string; persistente?: boolean; modo: 'meta' | 'nota'; nota?: number; after: Record<string, number>; dps: (number | false)[] }
 export interface AutoItemPasso { slot: string; modId: string; list: 'prefixes' | 'suffixes'; affix?: string; level?: number; lines: string[]; linesPt?: string[]; modo: 'meta' | 'nota'; nota?: number; after: Record<string, number>; dps: (number | false)[] }
 export interface AutoResult {
-  suportes?: { removed: { id: string; name: string }[]; passos: AutoSupPasso[]; motivo: string; slots: number }
+  suportes?: { removed: { id: string; name: string }[]; passos: AutoSupPasso[]; motivo: string; slots: number; /** E5c */ trocasTier?: SupportTroca[]; /** E5c: suportes da X que rendem 0 no PoB */ zero?: { id: string; name: string }[]; fim?: { after: Record<string, number>; dps: (number | false)[] } }
   apoio?: { desligados: { group: number; name: string }[]; mantidos: number; passos: AutoBuffPasso[]; motivo: string; grupos: BuffGrupo[]; spiritAntes?: number; spiritLivre?: number; calculos: number }
   unicos?: { slots: string[]; candidatos: number; passos: AutoUniPasso[]; motivo: string; postos: UniquePosto[]; calculos: number; modo?: ModoUnicos; proibidos?: number; custo?: { medidos: number; total: number; melhores: { slot: string; name: string; nota: number; dano?: number; defesa?: number; spirit?: number }[] } }
   itens?: { skipped: { slot: string; reason: string; item?: string }[]; slots: string[]; vazio: { after: Record<string, number>; dps: (number | false)[] }; passos: AutoItemPasso[]; motivo: string; molds: Mold[]; calculos: number }
@@ -71,7 +74,9 @@ export interface AutoResult {
 }
 export interface Req {
   (cmd: 'support_auto_prepare', p: { tracks: AutoParams['tracks']; keep?: boolean; keepIds?: string[] }): Promise<SupportPrepare>
-  (cmd: 'support_auto_step', p: { tracks: AutoParams['tracks']; metas: AutoMetas; pesos: AutoParams['pesos']; slots: number; supportLevel?: number }): Promise<SupportStep>
+  (cmd: 'support_auto_step', p: { tracks: AutoParams['tracks']; metas: AutoMetas; pesos: AutoParams['pesos']; slots: number; supportLevel?: number; linhagem?: boolean }): Promise<SupportStep>
+  (cmd: 'support_upgrade', p: { tracks: AutoParams['tracks']; metas: AutoMetas; pesos: AutoParams['pesos']; supportLevel?: number; keepIds?: string[] }): Promise<{ trocas: SupportTroca[] | Record<string, never>; after?: Record<string, number>; dps?: (number | false)[] | Record<string, never> }>
+  (cmd: 'support_zero', p: { tracks: AutoParams['tracks'] }): Promise<{ zero: { id: string; name: string }[] | Record<string, never> }>
   (cmd: 'item_auto_prepare', p: { tracks: AutoParams['tracks']; slots: string[] }): Promise<ItemPrepare>
   (cmd: 'item_auto_step', p: { tracks: AutoParams['tracks']; metas: AutoMetas; pesos: AutoParams['pesos']; level?: number; range?: number; maxEval?: number }): Promise<ItemStep>
   (cmd: 'item_molds', p: Record<string, never>): Promise<{ molds: Mold[] | Record<string, never> }>
@@ -94,14 +99,23 @@ export async function runAuto(req: Req, p: AutoParams, onProgress?: (r: { fase: 
   const slots = Math.max(0, Math.min(5, Math.floor(p.supports?.slots ?? 0)))
   if (slots > 0 && p.tracks.length) {
     const prep = await req('support_auto_prepare', { tracks: p.tracks, keep: p.supports?.keep, keepIds: p.supports?.keepIds })
-    const s = (res.suportes = { removed: arr(prep.removed), passos: [] as AutoSupPasso[], motivo: prep.fromItem ? 'a habilidade vem de um item' : 'fez o número pedido', slots })
+    const s: NonNullable<AutoResult['suportes']> = (res.suportes = { removed: arr(prep.removed), passos: [] as AutoSupPasso[], motivo: prep.fromItem ? 'a habilidade vem de um item' : 'fez o número pedido', slots })
     for (let n = prep.supports; n < slots && !prep.fromItem; n++) {
       if (parar()) { s.motivo = 'cancelado'; break }
       onProgress?.({ fase: 'suportes', passos: n, total: slots })
-      const st = await req('support_auto_step', { ...base, slots, supportLevel: p.supports?.supportLevel })
+      const st = await req('support_auto_step', { ...base, slots, supportLevel: p.supports?.supportLevel, linhagem: p.supports?.linhagem })
       if (st.done || !st.id) { s.motivo = st.reason ?? 'parou'; res.metaFalta = !!st.metaFalta; break }
-      s.passos.push({ id: st.id, name: st.name ?? st.id, level: st.level, modo: st.modo ?? 'nota', nota: st.nota, after: st.after ?? {}, dps: arr(st.dps) })
+      s.passos.push({ id: st.id, name: st.name ?? st.id, level: st.level, modo: st.modo ?? 'nota', nota: st.nota, linhagem: st.linhagem, after: st.after ?? {}, dps: arr(st.dps) })
       res.metaFalta = !!st.metaFalta
+    }
+    // E5c: depois dos passos, subir o tier dos suportes que ficaram (ex.: os de hoje, mantidos) e avisar os que rendem 0
+    if (!prep.fromItem && !parar()) {
+      if (p.supports?.subirTier !== false) {
+        const u = await req('support_upgrade', { tracks: p.tracks, metas: p.metas, pesos: p.pesos, supportLevel: p.supports?.supportLevel, keepIds: p.supports?.keepIds })
+        s.trocasTier = arr(u.trocas)
+        if (s.trocasTier.length && u.after) s.fim = { after: u.after, dps: arr(u.dps) }
+      }
+      s.zero = arr((await req('support_zero', { tracks: p.tracks })).zero)
     }
   }
   if (p.buffs?.on && p.tracks.length && !res.cancelled) {

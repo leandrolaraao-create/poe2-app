@@ -28,6 +28,9 @@ const fazSup = ref(true)
 const nSup = ref(Math.max(1, suportesHoje.value.length))
 watch(() => suportesHoje.value.length, (v) => (nSup.value = Math.max(1, v)))
 const manter = ref(false)
+// E5c: suportes de linhagem (sem preço) e subir o tier na mesma família (ex.: Zênite I -> II)
+const linhagem = ref(true)
+const subirTier = ref(true)
 // 15e: suportes travados ficam mesmo quando o app começa do zero
 const travadosX = computed(() => suportesHoje.value.filter((g) => g.id && props.travas?.suportes.some((t) => t.id === g.id)))
 
@@ -101,7 +104,7 @@ async function calcular(): Promise<void> {
     const r = await window.app.autoItens({
       tracks: props.skills.map((s) => ({ group: s.group, active: s.active })),
       metas: JSON.parse(JSON.stringify(metas.value)),
-      supports: fazSup.value && !grupoX.value?.source ? { slots: nSup.value, keep: manter.value, keepIds: travadosX.value.map((g) => g.id!) } : undefined,
+      supports: fazSup.value && !grupoX.value?.source ? { slots: nSup.value, keep: manter.value, keepIds: travadosX.value.map((g) => g.id!), linhagem: linhagem.value, subirTier: subirTier.value } : undefined,
       buffs: fazApoio.value ? { on: true, keep: manterApoio.value, maxSkills: maxApoio.value || undefined, keepIds: (props.travas?.gemas ?? []).map((g) => g.id) } : undefined,
       items: marcadas.value.length ? { slots: [...marcadas.value], level: nivel.value, range: faixa.value } : undefined,
       uniques: fazUnicos.value ? { slots: [...marcadasUni.value], jewels: joias.value, level: nivel.value, range: faixa.value, keep: manterUnicos.value, modo: modoUni.value, proibidos: [...proibidos.value], custo: medirCusto.value } : undefined
@@ -119,8 +122,13 @@ async function aplicar(): Promise<void> {
   try {
     const sup = r0.suportes
     const keep = sup ? (manter.value ? suportesHoje.value : travadosX.value).filter((g) => g.id).map((g) => ({ id: g.id!, level: g.level })) : []
+    // E5c: as trocas de tier valem sobre a lista final
+    const lista = [...keep, ...(sup?.passos ?? []).map((p) => ({ id: p.id, level: p.level }))].map((x) => {
+      const t = sup?.trocasTier?.find((tt) => tt.de === x.id)
+      return t ? { id: t.id, level: t.level } : x
+    })
     const r = await window.app.aplicarAutoItens({
-      ...(sup ? { group: X.value!.group, supports: [...keep, ...sup.passos.map((p) => ({ id: p.id, level: p.level }))] } : {}),
+      ...(sup ? { group: X.value!.group, supports: lista } : {}),
       ...(r0.apoio ? { buffs: { off: r0.apoio.desligados.map((d) => d.group), add: r0.apoio.grupos.slice(r0.apoio.mantidos).map((g) => ({ id: g.id!, level: g.level, supports: g.supports.map((x) => ({ id: x.id, level: x.level })) })) } } : {}),
       ...(r0.unicos?.postos.length ? { uniques: r0.unicos.postos.map((u) => ({ slot: u.slot, raw: u.raw })) } : {}),
       ...(r0.itens?.molds.length ? { molds: r0.itens.molds.map((m) => ({ slot: m.slot, mods: m.mods.map((x) => ({ list: x.list, modId: x.modId, range: x.range })) })) } : {})
@@ -140,6 +148,7 @@ const fim = computed(() => {
   if (ultUni) return { after: ultUni.after, dps: ultUni.dps }
   const ultApoio = r.apoio?.passos.at(-1)
   if (ultApoio) return { after: ultApoio.after, dps: ultApoio.dps }
+  if (r.suportes?.fim) return r.suportes.fim
   const ultSup = r.suportes?.passos.at(-1)
   return ultSup ? { after: ultSup.after, dps: ultSup.dps } : undefined
 })
@@ -187,6 +196,8 @@ const lista = (l: 'prefixes' | 'suffixes') => (l === 'prefixes' ? 'prefixo' : 's
         <label><input v-model="fazSup" type="checkbox" :disabled="busy" /> Escolher</label>
         <label>Quantos <select v-model.number="nSup" :disabled="busy || !fazSup"><option v-for="n in [1, 2, 3, 4, 5]" :key="n" :value="n">{{ n }}</option></select></label>
         <label><input v-model="manter" type="checkbox" :disabled="busy || !fazSup" /> Manter os de hoje e só completar</label>
+        <label title="Gemas de linhagem: uma cópia na build toda. O app não sabe o preço (fase 6 em espera)."><input v-model="linhagem" type="checkbox" :disabled="busy || !fazSup" /> Incluir suportes de linhagem (sem preço)</label>
+        <label><input v-model="subirTier" type="checkbox" :disabled="busy || !fazSup" /> Subir o tier na mesma família (ex.: Zênite I para II)</label>
         <span v-if="travadosX.length" class="mini">🔒 ficam: {{ travadosX.map((g) => gemPt(g.name) ?? g.name).join(', ') }}.</span>
         <span class="muted mini">hoje: {{ suportesHoje.map((g) => gemPt(g.name) ?? g.name).join(', ') || 'nenhum' }}. O jogo não diz quantos encaixes de suporte a sua gema tem: quem diz é você (padrão: os de hoje).
           Candidatos: as gemas de suporte comuns liberadas no seu nível e atributos que o PoB deixa apoiar a habilidade (linhagem fica de fora); uma de cada família.</span>
@@ -282,8 +293,10 @@ const lista = (l: 'prefixes' | 'suffixes') => (l === 'prefixes' ? 'prefixo' : 's
           <h4>Suportes de {{ skillNome(X) }}</h4>
           <p v-if="result.suportes.removed.length && !manter" class="muted mini">sai: {{ result.suportes.removed.map((g) => gemPt(g.name) ?? g.name).join(', ') }}</p>
           <ol class="passos">
-            <li v-for="p in result.suportes.passos" :key="p.id"><b>{{ gemPt(p.name) ?? `${p.name} (en)` }}</b><span v-if="p.level" class="muted"> · Nv {{ p.level }}</span> · {{ p.modo === 'meta' ? 'pela meta' : 'pela nota' }} · nota {{ p.nota !== undefined ? pctTxt(p.nota) : 'sem dado' }}</li>
+            <li v-for="p in result.suportes.passos" :key="p.id"><b>{{ gemPt(p.name) ?? `${p.name} (en)` }}</b><span v-if="p.linhagem" class="aviso"> · linhagem (sem preço)</span><span v-if="p.level" class="muted"> · Nv {{ p.level }}</span> · {{ p.modo === 'meta' ? 'pela meta' : 'pela nota' }} · nota {{ p.nota !== undefined ? pctTxt(p.nota) : 'sem dado' }}</li>
           </ol>
+          <p v-if="result.suportes.trocasTier?.length" class="mini">Tier mais alto: <template v-for="(t, i) in result.suportes.trocasTier" :key="t.id">{{ i ? '; ' : '' }}{{ gemPt(t.deNome) ?? t.deNome }} → <b>{{ gemPt(t.name) ?? `${t.name} (en)` }}</b> (nota {{ t.nota !== undefined ? pctTxt(t.nota) : 'sem dado' }})</template></p>
+          <p v-if="result.suportes.zero?.length" class="aviso mini">⚠ Rendem 0 no PoB nesta skill (tirar não muda dano nem defesa): {{ result.suportes.zero.map((z) => gemPt(z.name) ?? `${z.name} (en)`).join(', ') }}. Se rendem no jogo: sem dado (o PoB não calcula). O encaixe pode ir para outro suporte.</p>
         </template>
         <template v-if="result.apoio">
           <h4>Auras, heralds, maldições e buffs ({{ result.apoio.calculos }} cálculos)</h4>
@@ -347,6 +360,7 @@ h4 { margin: 8px 0 4px; color: #e8cd8e; }
 .opts { display: flex; gap: 0.8rem; align-items: center; flex-wrap: wrap; margin: 0.4rem 0; }
 .num { width: 4em; }
 .num2 { width: 6em; }
+.aviso { color: var(--ouro); }
 .chip { border: 1px solid var(--bronze); border-radius: 4px; padding: 0 0.3em; }
 .chip .x { padding: 0 0.3em; margin-left: 0.2em; }
 .mini { font-size: .85em; }

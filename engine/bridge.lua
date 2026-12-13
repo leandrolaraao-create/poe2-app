@@ -2401,7 +2401,9 @@ function commands.support_auto_prepare(p)
 end
 
 -- Um suporte por passo no grupo da X: o que mais ajuda nas metas e, com as metas batidas, o de maior nota.
--- Candidatos: gemas de suporte comuns (tier 1+, linhagem fora) até o tier `supportLevel`, que o PoB deixa apoiar a X,
+-- Candidatos: gemas de suporte comuns (tier 1+) até o tier `supportLevel`, que o PoB deixa apoiar a X, e (E5c, com
+-- p.linhagem) as de linhagem (tier 0 nos dados, uma cópia na build toda, como o PoB avisa); outro tier 0 não é obtível
+-- na 1.0 (ex.: Urgent Totems III) e fica fora.
 -- sem repetir família (o PoB só usa uma de cada família), com atributos que a build tem; não podem desligar a X nem
 -- deixar spirit negativo ou a mana livre abaixo do custo.
 function commands.support_auto_step(p)
@@ -2434,9 +2436,17 @@ function commands.support_auto_step(p)
 	local manaOk = not (type(bOut.ManaCost) == "number" and type(bOut.ManaUnreserved) == "number" and bOut.ManaCost > bOut.ManaUnreserved)
 	local spiritOk = not (type(bOut.SpiritUnreserved) == "number" and bOut.SpiritUnreserved < 0)
 	local cands = {}
+	-- E5c: linhagem só uma cópia na build toda (o PoB avisa "too many lineage support gems")
+	local linhaUsada = {}
+	if p.linhagem then
+		for _, gg in ipairs(groups) do
+			for _, gem in ipairs(gg.gemList or {}) do if gem.gemId then linhaUsada[gem.gemId] = true end end
+		end
+	end
 	for id, gd in pairs(data.gems) do
 		local ge = gd.grantedEffect
-		if ge and ge.support and not ge.hidden and gd.name and gd.tags and gd.tags.support and (gd.Tier or 0) >= 1 and not usados[id] then
+		local lin = p.linhagem and gd.tags and gd.tags.lineage and not linhaUsada[id]
+		if ge and ge.support and not ge.hidden and gd.name and gd.tags and gd.tags.support and ((gd.Tier or 0) >= 1 or lin) and not usados[id] then
 			local rep = false
 			for _, f in ipairs(gemFamilies(gd)) do if fams[f] then rep = true end end
 			if not rep then
@@ -2476,7 +2486,107 @@ function commands.support_auto_step(p)
 	recalcPrincipal()
 	local after = calcComX(tracks).player.output
 	return { done = false, id = pick.key, name = pick.gd.name, level = pick.level, modo = modo, nota = pick.r.nota, candidates = #cands,
+		linhagem = pick.gd.tags.lineage and true or nil,
 		metaFalta = falta15d(after, metas) > 0, after = pickStats(runCalc().player.output), dps = dpsPorSkill(tracks) }
+end
+
+-- E5c: troca de tier. Para cada suporte da X (fora os travados), a gema da mesma família de tier mais alto que cabe no
+-- tier escolhido e nos atributos (ex.: Zenith I -> Zenith II), medida no PoB trocando uma pela outra; troca se melhora
+-- a meta ou a nota e não quebra (X ligada, mana, spirit).
+function commands.support_upgrade(p)
+	requireBuild()
+	local tracks = validTracks(p)
+	local X = tracks[1]
+	assert(X, "escolha a habilidade X")
+	local metas, pesos = p.metas or {}, p.pesos or {}
+	local g = build.skillsTab.socketGroupList[X.group]
+	if not g or g.source then return { trocas = {} } end
+	local fica = {}
+	for _, id in ipairs(p.keepIds or {}) do fica[id] = true end
+	local charLevel = build.characterLevel or 1
+	local supLevel = tonumber(p.supportLevel) or math.min(5, maxSkillGemLevel(charLevel))
+	local trocas = {}
+	for i = 1, #g.gemList do
+		local gem = g.gemList[i]
+		if isSupport(gem) and not fica[gem.gemId or ""] and (gem.gemData.Tier or 0) >= 1 then
+			local base = calcComX(tracks)
+			local bOut = base.player.output
+			local ms = base.player.mainSkill
+			if not ms then break end
+			local bHits, bFalta, bF = defesaDe(bOut), falta15d(bOut, metas), focoDe(bOut)
+			local attrs = { Str = bOut.Str, Dex = bOut.Dex, Int = bOut.Int }
+			local spiritMin = type(bOut.SpiritUnreserved) == "number" and math.min(0, bOut.SpiritUnreserved) or nil
+			local manaOk = not (type(bOut.ManaCost) == "number" and type(bOut.ManaUnreserved) == "number" and bOut.ManaCost > bOut.ManaUnreserved)
+			local fam = {}
+			for _, f in ipairs(gemFamilies(gem.gemData)) do fam[f] = true end
+			local best, bestR
+			for id, gd in pairs(data.gems) do
+				local ge = gd.grantedEffect
+				local mesma = false
+				for _, f in ipairs(gemFamilies(gd)) do if fam[f] then mesma = true end end
+				if mesma and id ~= gem.gemId and ge and ge.support and not ge.hidden and (gd.Tier or 0) > (gem.gemData.Tier or 0) then
+					local info = gemInfo(id, gd, charLevel, attrs, supLevel)
+					if info.usable and calcLib.canGrantedEffectSupportActiveSkill(ge, ms) then
+						local antigo = g.gemList[i]
+						g.gemList[i] = { nameSpec = gd.name, gemId = id, skillId = gd.grantedEffectId, level = info.level, quality = 0, enabled = true, enableGlobal1 = true, enableGlobal2 = true, count = 1 }
+						local ok, env = pcall(function() build.skillsTab:ProcessSocketGroup(g); return calcComX(tracks) end)
+						g.gemList[i] = antigo
+						build.skillsTab:ProcessSocketGroup(g)
+						if ok and env then
+							local out = env.player.output
+							local inf = mainSkillInfo(env) or {}
+							local quebra = inf.disableReason
+								or (manaOk and type(out.ManaCost) == "number" and type(out.ManaUnreserved) == "number" and out.ManaCost > out.ManaUnreserved)
+								or (spiritMin and type(out.SpiritUnreserved) == "number" and out.SpiritUnreserved < spiritMin)
+							if not quebra then
+								local r = resultado15d(out, metas, bFalta, bF, bHits, pesos)
+								local vale = not r.piora and ((r.ganhoMeta or 0) > 1e-9 or (r.nota or 0) > 1e-9)
+								if vale and (not bestR or (r.nota or 0) > (bestR.nota or 0)) then best, bestR = { id = id, gd = gd, level = info.level }, r end
+							end
+						end
+					end
+				end
+			end
+			if best then
+				local antes = gemName(gem)
+				g.gemList[i] = { nameSpec = best.gd.name, gemId = best.id, skillId = best.gd.grantedEffectId, level = best.level, quality = 0, enabled = true, enableGlobal1 = true, enableGlobal2 = true, count = 1 }
+				build.skillsTab:ProcessSocketGroup(g)
+				recalcPrincipal()
+				trocas[#trocas + 1] = { de = gem.gemId, deNome = antes, id = best.id, name = best.gd.name, level = best.level, nota = bestR.nota }
+			end
+		end
+	end
+	local out = runCalc().player.output
+	return { trocas = trocas, after = pickStats(out), dps = dpsPorSkill(tracks) }
+end
+
+-- E5c: encaixes que rendem 0 no PoB. Tira cada suporte da X (um por vez) e mede: se o dano da X e a defesa não mudam,
+-- o encaixe rende 0 no PoB (ex.: Spell Echo num totem de feitiço). Se rende no jogo: sem dado (o PoB não calcula).
+function commands.support_zero(p)
+	requireBuild()
+	local tracks = validTracks(p)
+	local X = tracks[1]
+	assert(X, "escolha a habilidade X")
+	local g = build.skillsTab.socketGroupList[X.group]
+	if not g then return { zero = {} } end
+	local bOut = calcComX(tracks).player.output
+	local bD, bF = bOut.CombinedDPS, defesaDe(bOut)
+	local zero = {}
+	local igual = function(a, b) return type(a) == "number" and type(b) == "number" and math.abs(a - b) <= 1e-9 * math.max(1, math.abs(b)) end
+	for i = #g.gemList, 1, -1 do
+		local gem = g.gemList[i]
+		if isSupport(gem) and gem.enabled ~= false then
+			gem.enabled = false
+			local ok, out = pcall(function() build.skillsTab:ProcessSocketGroup(g); return calcComX(tracks).player.output end)
+			gem.enabled = true
+			build.skillsTab:ProcessSocketGroup(g)
+			if ok and out and igual(out.CombinedDPS, bD) and igual(defesaDe(out), bF) then
+				zero[#zero + 1] = { id = gem.gemId, name = gemName(gem) }
+			end
+		end
+	end
+	recalcPrincipal()
+	return { zero = zero }
 end
 
 -- =============================================================================================
