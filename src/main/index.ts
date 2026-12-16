@@ -947,6 +947,26 @@ if (firstInstance) app.whenReady().then(() => {
     else refXml = undefined
     return r
   })
+  // Leandro 13/12: arquivo .build do planejador (guias do Mobalytics) como build de referência, no nível escolhido
+  ipcMain.handle('ref:arquivoBuild', async (_e, level: unknown) => {
+    if (!enginePaths) return { ok: false, error: engineStatus.message ?? 'motor não está pronto' }
+    const esc = await dialog.showOpenDialog({ title: 'Abrir arquivo .build', filters: [{ name: 'Build do planejador', extensions: ['build', 'json'] }], properties: ['openFile'] })
+    if (esc.canceled || !esc.filePaths[0]) return { ok: false, error: 'cancelado' }
+    let d: Record<string, unknown>
+    try { d = JSON.parse(await readFile(esc.filePaths[0], 'utf8')) } catch (err) { return { ok: false, error: `arquivo inválido: ${(err as Error).message}` } }
+    const nivel = typeof level === 'number' && level >= 1 && level <= 100 ? Math.floor(level) : 100
+    const w = new EngineProcess(enginePaths)
+    let conv: { xml: string; faltam: string[] | Record<string, never> }
+    try {
+      await w.start()
+      conv = await w.request('from_planner', { ...d, level: nivel })
+    } catch (err) { return { ok: false, error: (err as Error).message.replace(/^.*?:\d+: /, '') } } finally { w.stop() }
+    refXml = conv.xml
+    const r = await comRef(async (x) => ({ sets: await x.request('ref_sets', {}), profile: await x.request('ref_profile', {}) }))
+    if (!r.ok) { refXml = undefined; return r }
+    log(`build de referência do arquivo .build (nível ${nivel}, ${conv.faltam.length} peça(s) sem dado)`)
+    return { ok: true, value: { ...r.value, nome: typeof d.name === 'string' ? d.name : esc.filePaths[0], faltam: Array.isArray(conv.faltam) ? conv.faltam : [], nivel } }
+  })
   ipcMain.handle('ref:etapa', (_e, sel: unknown) => comRef((w) => w.request('ref_profile', selRef(sel))))
   // Fase 15e: peças-chave da referência (etapa escolhida; a habilidade X é achada pelo nome)
   ipcMain.handle('ref:pecas', (_e, sel: unknown, skillName: unknown) => comRef(async (w) => {

@@ -46,6 +46,18 @@ async function carregar(): Promise<void> {
   perfil.value = r.profile
   await atualizarMinha()
 }
+// arquivo .build do planejador (guias do Mobalytics): o app monta a build do PoB no nível escolhido
+const nivelArq = ref(100)
+const arqInfo = ref<{ nome: string; faltam: string[]; nivel: number }>()
+async function abrirArquivo(): Promise<void> {
+  const r = await run(window.app.refArquivoBuild(nivelArq.value))
+  if (!r) { if (erro.value === 'cancelado') erro.value = ''; return }
+  arqInfo.value = { nome: r.nome, faltam: r.faltam, nivel: r.nivel }
+  sets.value = r.sets
+  sel.value = { ...r.sets.active }
+  perfil.value = r.profile
+  await atualizarMinha()
+}
 async function etapa(): Promise<void> {
   const p = await run(window.app.refEtapa({ ...sel.value }))
   if (p) perfil.value = p
@@ -92,9 +104,15 @@ function usarMetas(): void {
     <textarea v-model="code" rows="2" placeholder="Código do PoB da build de referência" :disabled="busy"></textarea>
     <div class="opts">
       <button :disabled="busy || !code.trim()" @click="carregar">{{ busy && !perfil ? 'Carregando…' : 'Carregar referência' }}</button>
+      <span class="muted mini">ou</span>
+      <button :disabled="busy" @click="abrirArquivo">Abrir arquivo .build (guia do Mobalytics)</button>
+      <label class="mini">no nível <input v-model.number="nivelArq" type="number" min="1" max="100" class="num" :disabled="busy" /></label>
       <button v-if="perfil" :disabled="busy" @click="atualizarMinha">Atualizar a minha build{{ desatualizada ? ' (mudou)' : '' }}</button>
     </div>
     <p v-if="erro" class="erro">{{ erro }}</p>
+    <p v-if="arqInfo" class="mini">Referência do arquivo: <b>{{ arqInfo.nome }}</b>, montada no nível {{ arqInfo.nivel }} (só as gemas e os itens que o guia marca para esse nível). Os itens raros viram itens com as linhas do guia.
+      <template v-if="arqInfo.faltam.length"><br /><span class="erro">Sem dado no PoB ({{ arqInfo.faltam.length }}): {{ arqInfo.faltam.join('; ') }}</span></template>
+      <template v-else> O PoB reconheceu todas as peças.</template></p>
     <template v-if="sets && perfil">
       <div class="opts">
         <label>Árvore

@@ -278,6 +278,7 @@ export interface AppApi {
   trazerPecas(pecas: import('./pecas').Peca[], xGroup?: number): Promise<Result<{ build?: ImportResult; feitas: { id: string; ok: boolean; erro?: string }[] }>>
   /** fase 15c: build de referência */
   refCarregar(code: string): Promise<Result<{ sets: import('./montar').RefSets; profile: import('./montar').RefProfile }>>
+  refArquivoBuild(level: number): Promise<Result<{ sets: import('./montar').RefSets; profile: import('./montar').RefProfile; nome: string; faltam: string[]; nivel: number }>>
   refEtapa(sel: { spec?: number; itemSet?: number | string; skillSet?: number | string; configSet?: number | string }): Promise<Result<import('./montar').RefProfile>>
   refMinha(): Promise<Result<import('./montar').RefProfile>>
   refRoteiro(skillName?: string): Promise<Result<import('./roteiro').RoteiroRef & { skill?: string }>>

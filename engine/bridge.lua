@@ -1788,6 +1788,77 @@ function commands.gem_group_set(p)
 	return refresh()
 end
 
+-- Leandro 13/12: arquivo .build do planejador (formato dos guias do Mobalytics) vira uma build do PoB. Nós pelo
+-- stringId da árvore, gemas pelo id de metadados (gameId do PoB), itens pela base + linhas de mod. Só entra o que vale
+-- no nível pedido (level_interval). O que o PoB não reconhece volta em "faltam", nada é inventado.
+local SLOT_PLANNER = { Weapon1 = "Weapon 1", Offhand1 = "Weapon 2", Weapon2 = "Weapon 1 Swap", Offhand2 = "Weapon 2 Swap",
+	Helm1 = "Helmet", BodyArmour1 = "Body Armour", Gloves1 = "Gloves", Boots1 = "Boots", Amulet1 = "Amulet", Belt1 = "Belt",
+	Ring1 = "Ring 1", Ring2 = "Ring 2" }
+function commands.from_planner(p)
+	local nivel = math.floor(tonumber(p.level) or 100)
+	local function vale(li) return type(li) ~= "table" or ((li[1] or 1) <= nivel and nivel <= (li[2] or 100)) end
+	local faltam = {}
+	buildLoaded = false
+	newBuild()
+	finishLoad()
+	local spec = build.spec
+	local porStr = {}
+	for id, node in pairs(spec.nodes) do if node.stringId then porStr[node.stringId] = id end end
+	local hashes, sets = {}, {}
+	for _, ps in ipairs(p.passives or {}) do
+		local id = porStr[ps.id]
+		if id then hashes[#hashes + 1] = id; if ps.weapon_set then sets[id] = ps.weapon_set end
+		else faltam[#faltam + 1] = "nó da árvore " .. tostring(ps.id) end
+	end
+	local asc = p.ascendancy
+	assert(type(asc) == "string" and spec.tree.internalAscendNameMap[asc], "ascensão desconhecida: " .. tostring(asc))
+	spec:ImportFromNodeList(asc, nil, nil, 0, hashes, sets, {}, {}, nil)
+	spec:BuildAllDependsAndPaths()
+	pcall(commands.set_config, { name = "enemyIsBoss", value = "None" })
+	commands.set_level({ level = nivel })
+	local porGame = {}
+	for k, gd in pairs(data.gems) do porGame[k] = k; if gd.gameId then porGame[gd.gameId] = k end end
+	local function gema(id)
+		local k = porGame[id] or porGame[(tostring(id):gsub("/Gem/", "/Gems/"))]
+		if not k then faltam[#faltam + 1] = "gema " .. tostring(id); return nil end
+		return { id = k, level = gemUseLevel(data.gems[k], nivel) or 1, quality = 0 }
+	end
+	for _, sk in ipairs(p.skills or {}) do
+		if vale(sk.level_interval) then
+			local gems = {}
+			local g = gema(sk.id)
+			if g then gems[1] = g end
+			for _, su in ipairs(sk.support_skills or {}) do
+				if vale(su.level_interval) then local x = gema(su.id); if x then gems[#gems + 1] = x end end
+			end
+			if #gems > 0 then
+				local ok, err = pcall(commands.gem_group_set, { gems = gems })
+				if not ok then faltam[#faltam + 1] = "grupo de " .. tostring(sk.id) .. ": " .. tostring(err) end
+			end
+		end
+	end
+	local nFrasco, nAmuleto = 0, 0
+	for _, it in ipairs(p.inventory_slots or {}) do
+		if vale(it.level_interval) and type(it.additional_text) == "string" then
+			local linhas = {}
+			for l in it.additional_text:gmatch("[^\n]+") do linhas[#linhas + 1] = (l:gsub("^%s*%d+%.%s*", "")) end
+			local base = table.remove(linhas, 1)
+			local slot = SLOT_PLANNER[it.inventory_id]
+			if it.inventory_id == "Flask1" then nFrasco = nFrasco + 1; slot = "Flask " .. nFrasco end
+			if it.inventory_id == "Charm1" then nAmuleto = nAmuleto + 1; slot = "Charm " .. nAmuleto end
+			local raw = #linhas > 0 and ("Rarity: Rare\nImportado\n" .. base .. "\n" .. table.concat(linhas, "\n") .. "\n") or ("Rarity: Normal\n" .. base .. "\n")
+			if not slot then faltam[#faltam + 1] = "parte " .. tostring(it.inventory_id) .. " (" .. tostring(base) .. ")"
+			else
+				local ok, err = pcall(commands.equip, { raw = raw, slot = slot })
+				if not ok then faltam[#faltam + 1] = slot .. " (" .. tostring(base) .. "): " .. tostring(err):gsub("^.-:%d+: ", "") end
+			end
+		end
+	end
+	buildLoaded = true
+	local xml = commands.export_xml().xml
+	return { xml = xml, faltam = faltam }
+end
+
 function commands.gem_group_remove(p)
 	requireBuild()
 	local groups = build.skillsTab.socketGroupList
