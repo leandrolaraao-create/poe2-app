@@ -73,7 +73,7 @@ describe.skipIf(!hasTestEngine())('fase 10 (motor)', () => {
       // amostra: o 1º nó de cada lista (por id), contra o clique na árvore do PoB sozinho
       for (const [op, n] of [['+', add[0]!], ['-', rem[0]!]] as const) {
         const ref = pobOficial(file, `no:${op}${n.id}`)
-        const keys = Object.keys(n.after).filter((k) => k !== 'MinMaximumHitTaken' && k !== 'Foco').sort()
+        const keys = Object.keys(n.after).filter((k) => k !== 'MinMaximumHitTaken' && k !== 'Foco' && k !== 'Defesa').sort()
         const bad = keys.filter((k) => !(typeof ref[k] === 'number' && same(n.after[k as keyof typeof n.after]!, ref[k]!))).map((k) => `${k}: app ${n.after[k as keyof typeof n.after]} · PoB ${ref[k]}`)
         expect(bad, `${op}${n.name}`).toEqual([])
       }

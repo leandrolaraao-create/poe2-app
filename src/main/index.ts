@@ -1,5 +1,5 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, screen, shell, globalShortcut } from 'electron'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { initLog, log } from './log'
 import { APP_EXE, ENGINE_EXE, isStale, killIfNamed, readAlive, writeAlive } from './instance'
@@ -13,7 +13,7 @@ import type { GameWindowState } from './overlay/attach'
 import { SLOT_PT, sealContent } from '@shared/sealFormat'
 import { bestSlot } from '@shared/ranking'
 import { pesosDe } from '@shared/nota'
-import { classPtFrom } from '@shared/montar'
+import { classPtFrom, metasValidas } from '@shared/montar'
 import { nodePt } from '@shared/nodeNames'
 import { runTreeAuto } from '@shared/treeAuto'
 import { runTreeSolver, type SolverResult } from '@shared/treeSolver'
@@ -155,6 +155,7 @@ async function startEngine(): Promise<void> {
     engineBootMs = Date.now() - t0
     engineStatus = { state: 'pronto', pobVersion: ready.pobVersion }
     log(`motor pronto em ${engineBootMs} ms (PoB ${ready.pobVersion})`)
+    await engine.request('set_defense', { modo: settings.get().notaDefesa })
     if (updater) {
       void updater.checkAndUpdate().then((r) => {
         engineStatus.update =
@@ -589,6 +590,30 @@ if (firstInstance) app.whenReady().then(() => {
   ipcMain.handle('app:openLogs', () => shell.openPath(join(app.getPath('userData'), 'logs')))
   ipcMain.handle('engine:status', () => ({ ...engineStatus, appVersion: app.getVersion(), appCommit: typeof __APP_COMMIT__ === 'string' ? __APP_COMMIT__ : undefined }))
   ipcMain.handle('settings:get', () => settings.get())
+  // Leandro 13/12: exportar tudo o que está ativo no app (configurações, build, campos de cada aba) num arquivo,
+  // para ver se ele está usando errado. Nada de senha/token: chaves com esses nomes saem.
+  ipcMain.handle('diag:exportar', (_e, tela: unknown) => tenta(async () => {
+    const limpa = (v: unknown): unknown => {
+      if (Array.isArray(v)) return v.map(limpa)
+      if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).filter(([k]) => !/token|secret|cookie|senha|password|sessid/i.test(k)).map(([k, x]) => [k, limpa(x)]))
+      return v
+    }
+    let build: unknown = 'nenhuma build carregada'
+    if (engine && buildLoaded) {
+      const [summary, grupos, itens, xml] = await Promise.all([
+        engine.request('summary', {}).catch((e: Error) => `erro: ${e.message}`),
+        engine.request('gem_groups', {}).catch((e: Error) => `erro: ${e.message}`),
+        engine.request('equipped', {}).catch((e: Error) => `erro: ${e.message}`),
+        engine.request('export_xml', {}).then((r) => encodePobCode(r.xml)).catch((e: Error) => `erro: ${e.message}`)
+      ])
+      build = { summary, grupos, itens, codigoPoB: xml }
+    }
+    const dados = { app: app.getVersion(), plataforma: `${process.platform} ${process.arch}`, quando: new Date().toISOString(), configuracoes: limpa(settings.get()), build, tela: limpa(tela) }
+    const r = await dialog.showSaveDialog({ title: 'Exportar o estado do app', defaultPath: join(app.getPath('documents'), `poe2-app-estado-${app.getVersion()}.json`), filters: [{ name: 'JSON', extensions: ['json'] }] })
+    if (r.canceled || !r.filePath) return { salvo: '' }
+    await writeFile(r.filePath, JSON.stringify(dados, null, 2), 'utf8')
+    return { salvo: r.filePath }
+  }))
   ipcMain.handle('diagnostics', async (): Promise<Diagnostics> => {
     const mem = electronMemory(app.getAppMetrics())
     return {
@@ -619,6 +644,8 @@ if (firstInstance) app.whenReady().then(() => {
       evaluator.pesos = pesosDe(saved.notaObjetivo, saved.notaPesoDano)
       void recalcRanked()
     }
+    // E2: a medida da defesa mudou -> o motor principal passa a mandar a outra, e os itens da sessão são refeitos
+    if (engine && saved.notaDefesa !== cur.notaDefesa) void engine.request('set_defense', { modo: saved.notaDefesa }).then(() => recalcRanked()).catch(() => undefined)
     applyMarkerMode()
     syncShortcuts?.()
     keyGate?.setCombos(combosFor(saved.copyKeys))
@@ -662,6 +689,7 @@ if (firstInstance) app.whenReady().then(() => {
       const pen = settings.get().resistPenalty
       if (pen !== null) await worker.request('set_config', { name: 'resistancePenalty', value: pen })
       await worker.request('set_focus', { key: settings.get().notaFoco })
+      await worker.request('set_defense', { modo: settings.get().notaDefesa })
       const alvo = settings.get().enemyType
       if (alvo !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: alvo })
       await condWorker(worker, settings.get())
@@ -698,6 +726,7 @@ if (firstInstance) app.whenReady().then(() => {
       const st = settings.get()
       if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
       await worker.request('set_focus', { key: st.notaFoco })
+      await worker.request('set_defense', { modo: st.notaDefesa })
       if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
       await condWorker(worker, st)
       const t0 = Date.now()
@@ -716,7 +745,6 @@ if (firstInstance) app.whenReady().then(() => {
   ipcMain.handle('mods:cancel', () => { if (modRun) modRun.cancel = true })
   // Fase 15a: árvore automática num motor separado; depois a pessoa aplica os passos na build (montagem).
   let treeRun: { cancel: boolean } | undefined
-  const RES_OK = ['Fire', 'Cold', 'Lightning', 'Chaos'] as const
   ipcMain.handle('arvoreAuto:run', async (_e, budget: unknown, trk: unknown, metas: unknown, maxDist: unknown, extra: unknown) => {
     if (!builds || !buildLoaded || !builds.lastXml || !enginePaths) return { ok: false, error: 'importe a build primeiro' }
     if (treeRun) return { ok: false, error: 'já está calculando' }
@@ -725,11 +753,7 @@ if (firstInstance) app.whenReady().then(() => {
     if (b < 0 || b > 130) return { ok: false, error: 'pontos para gastar de 0 a 130' }
     if (b === 0 && !Number(ex.ascBudget) && !Number(ex.maxSwaps)) return { ok: false, error: 'nada para fazer: sem pontos, sem ascensão e sem trocas' }
     const m = (metas && typeof metas === 'object' ? metas : {}) as Record<string, unknown>
-    const num = (v: unknown) => (typeof v === 'number' && v > 0 ? v : undefined)
-    const metasOk = {
-      res: (Array.isArray(m.res) ? m.res : []).filter((x): x is (typeof RES_OK)[number] => RES_OK.includes(x)),
-      life: num(m.life), mana: num(m.mana), es: num(m.es), dps: num(m.dps)
-    }
+    const metasOk = metasValidas(m)
     const run = (treeRun = { cancel: false })
     const worker = new EngineProcess(enginePaths)
     const send = (p: unknown) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('arvoreAuto:progress', p) }
@@ -739,6 +763,7 @@ if (firstInstance) app.whenReady().then(() => {
       const st = settings.get()
       if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
       await worker.request('set_focus', { key: st.notaFoco })
+      await worker.request('set_defense', { modo: st.notaDefesa })
       if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
       await condWorker(worker, st)
       const t0 = Date.now()
@@ -772,11 +797,7 @@ if (firstInstance) app.whenReady().then(() => {
     if (modo === 'livres' && livres < 1) return { ok: false, error: 'sem pontos livres para gastar' }
     const tracks = tracksOf(o.tracks)
     const m = (o.metas && typeof o.metas === 'object' ? o.metas : {}) as Record<string, unknown>
-    const num = (v: unknown) => (typeof v === 'number' && v > 0 ? v : undefined)
-    const metasOk = {
-      res: (Array.isArray(m.res) ? m.res : []).filter((x): x is (typeof RES_OK)[number] => RES_OK.includes(x)),
-      life: num(m.life), mana: num(m.mana), es: num(m.es), req: true
-    }
+    const metasOk = { ...metasValidas(m, false), req: true }
     const lock = (Array.isArray(o.lock) ? o.lock : []).filter((x): x is number => typeof x === 'number')
     const comparar = o.comparar !== false
     const highs = new HighsWorker()
@@ -791,6 +812,7 @@ if (firstInstance) app.whenReady().then(() => {
         await worker.request('load_xml', { xml: builds!.lastXml! })
         if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
         await worker.request('set_focus', { key: st.notaFoco })
+      await worker.request('set_defense', { modo: st.notaDefesa })
         if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
         await condWorker(worker, st)
       }
@@ -835,11 +857,7 @@ if (firstInstance) app.whenReady().then(() => {
     const tracks = tracksOf(o.tracks)
     if (!tracks.length) return { ok: false, error: 'escolha a habilidade X' }
     const m = (o.metas && typeof o.metas === 'object' ? o.metas : {}) as Record<string, unknown>
-    const num = (v: unknown) => (typeof v === 'number' && v > 0 ? v : undefined)
-    const metasOk: AutoMetas = {
-      res: (Array.isArray(m.res) ? m.res : []).filter((x): x is (typeof RES_OK)[number] => RES_OK.includes(x)),
-      life: num(m.life), mana: num(m.mana), es: num(m.es), dps: num(m.dps), req: true
-    }
+    const metasOk: AutoMetas = { ...metasValidas(m), req: true }
     const sp = (o.supports && typeof o.supports === 'object' ? o.supports : {}) as Record<string, unknown>
     const ip = (o.items && typeof o.items === 'object' ? o.items : {}) as Record<string, unknown>
     const up = (o.uniques && typeof o.uniques === 'object' ? o.uniques : {}) as Record<string, unknown>
@@ -863,16 +881,22 @@ if (firstInstance) app.whenReady().then(() => {
       const st = settings.get()
       if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
       await worker.request('set_focus', { key: st.notaFoco })
+      await worker.request('set_defense', { modo: st.notaDefesa })
       if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
       await condWorker(worker, st)
       const t0 = Date.now()
       const before = await worker.request('tree_gains', { ids: [], tracks })
       const r = await runAuto((c, p) => worker.request(c as 'item_molds', p as Record<string, never>) as never, {
         tracks, pesos: pesosDe(st.notaObjetivo, st.notaPesoDano), metas: metasOk,
-        supports: supSlots ? { slots: supSlots, keep: sp.keep === true, keepIds: (Array.isArray(sp.keepIds) ? sp.keepIds : []).filter((x): x is string => typeof x === 'string') } : undefined,
+        supports: supSlots ? { slots: supSlots, keep: sp.keep === true, keepIds: (Array.isArray(sp.keepIds) ? sp.keepIds : []).filter((x): x is string => typeof x === 'string'), linhagem: sp.linhagem === true, subirTier: sp.subirTier !== false } : undefined,
         items: itemSlots.length ? { slots: itemSlots, level, range } : undefined,
-        buffs: buffsOn ? { on: true, keep: bp.keep === true, maxSkills } : undefined,
-        uniques: uniSlots.length || uniJewels ? { slots: uniSlots, jewels: uniJewels, level, range, keep: up.keep === true } : undefined
+        buffs: buffsOn ? { on: true, keep: bp.keep === true, maxSkills, keepIds: (Array.isArray(bp.keepIds) ? bp.keepIds : []).filter((x): x is string => typeof x === 'string') } : undefined,
+        uniques: uniSlots.length || uniJewels ? {
+          slots: uniSlots, jewels: uniJewels, level, range, keep: up.keep === true,
+          modo: up.modo === 'sem' || up.modo === 'proibidos' ? up.modo : 'livre',
+          proibidos: (Array.isArray(up.proibidos) ? up.proibidos : []).filter((x): x is string => typeof x === 'string').slice(0, 500),
+          custo: up.custo !== false
+        } : undefined
       }, send, () => run.cancel)
       // linhas dos mods em português (trade oficial); sem par = inglês com "(en)"
       const toPt = (l: string) => evaluator?.dict.toPt(l) ?? `${l} (en)`
@@ -902,6 +926,7 @@ if (firstInstance) app.whenReady().then(() => {
       await w.start()
       await w.request('load_xml', { xml: refXml, name: 'referência' })
       await w.request('set_focus', { key: settings.get().notaFoco })
+      await w.request('set_defense', { modo: settings.get().notaDefesa })
       return { ok: true, value: await fn(w) }
     } catch (err) { return { ok: false, error: (err as Error).message } } finally { refBusy = false; w.stop() }
   }
@@ -921,6 +946,26 @@ if (firstInstance) app.whenReady().then(() => {
     if (r.ok) log(`build de referência carregada (${r.value.sets.specs.length} árvore(s))`)
     else refXml = undefined
     return r
+  })
+  // Leandro 13/12: arquivo .build do planejador (guias do Mobalytics) como build de referência, no nível escolhido
+  ipcMain.handle('ref:arquivoBuild', async (_e, level: unknown) => {
+    if (!enginePaths) return { ok: false, error: engineStatus.message ?? 'motor não está pronto' }
+    const esc = await dialog.showOpenDialog({ title: 'Abrir arquivo .build', filters: [{ name: 'Build do planejador', extensions: ['build', 'json'] }], properties: ['openFile'] })
+    if (esc.canceled || !esc.filePaths[0]) return { ok: false, error: 'cancelado' }
+    let d: Record<string, unknown>
+    try { d = JSON.parse(await readFile(esc.filePaths[0], 'utf8')) } catch (err) { return { ok: false, error: `arquivo inválido: ${(err as Error).message}` } }
+    const nivel = typeof level === 'number' && level >= 1 && level <= 100 ? Math.floor(level) : 100
+    const w = new EngineProcess(enginePaths)
+    let conv: { xml: string; faltam: string[] | Record<string, never> }
+    try {
+      await w.start()
+      conv = await w.request('from_planner', { ...d, level: nivel })
+    } catch (err) { return { ok: false, error: (err as Error).message.replace(/^.*?:\d+: /, '') } } finally { w.stop() }
+    refXml = conv.xml
+    const r = await comRef(async (x) => ({ sets: await x.request('ref_sets', {}), profile: await x.request('ref_profile', {}) }))
+    if (!r.ok) { refXml = undefined; return r }
+    log(`build de referência do arquivo .build (nível ${nivel}, ${conv.faltam.length} peça(s) sem dado)`)
+    return { ok: true, value: { ...r.value, nome: typeof d.name === 'string' ? d.name : esc.filePaths[0], faltam: Array.isArray(conv.faltam) ? conv.faltam : [], nivel } }
   })
   ipcMain.handle('ref:etapa', (_e, sel: unknown) => comRef((w) => w.request('ref_profile', selRef(sel))))
   // Fase 15e: peças-chave da referência (etapa escolhida; a habilidade X é achada pelo nome)
@@ -1020,6 +1065,7 @@ if (firstInstance) app.whenReady().then(() => {
       const st = settings.get()
       if (st.resistPenalty !== null) await worker.request('set_config', { name: 'resistancePenalty', value: st.resistPenalty })
       await worker.request('set_focus', { key: st.notaFoco })
+      await worker.request('set_defense', { modo: st.notaDefesa })
       if (st.enemyType !== null) await worker.request('set_config', { name: 'enemyIsBoss', value: st.enemyType })
       await condWorker(worker, st)
       const t0 = Date.now()
@@ -1065,6 +1111,16 @@ if (firstInstance) app.whenReady().then(() => {
   ipcMain.handle('build:golpes', async () => {
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     try { return { ok: true, value: await engine.request('golpes', {}) } } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  ipcMain.handle('build:pacotes', async (_e, trk: unknown) => {
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    const tracks = (Array.isArray(trk) ? trk : []).filter((t) => t && typeof t.group === 'number' && typeof t.active === 'number').map((t) => ({ group: t.group as number, active: t.active as number }))
+    if (!tracks.length) return { ok: false, error: 'escolha a skill X' }
+    try { return { ok: true, value: await engine.request('pacotes', { tracks }) } } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  ipcMain.handle('build:uniqueNames', async () => {
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try { const r = await engine.request('unique_names', {}); return { ok: true, value: Array.isArray(r.uniques) ? r.uniques.map((u) => u.name) : [] } } catch (err) { return { ok: false, error: (err as Error).message } }
   })
   ipcMain.handle('build:setEnemyType', async (_e, value: unknown) => {
     if (!builds || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
@@ -1197,6 +1253,14 @@ if (firstInstance) app.whenReady().then(() => {
     if (typeof level !== 'number') throw new Error('nível inválido')
     return montarFeito(await builds!.montar('set_level', { level }))
   }))
+  ipcMain.handle('montar:converterArvore', () => tenta(async () => {
+    const r = await builds!.montar('tree_convert', {})
+    const c = r.summary.conversao
+    log(`árvore convertida de ${c?.de} para ${c?.para}: ${Array.isArray(c?.perdidos) ? c.perdidos.length : 0} nó(s) saíram`)
+    const f = await montarFeito(r)
+    // o resumo pode vir refeito (Configuração derivada): a lista do que saiu vem da conversão
+    return { ...f, summary: { ...f.summary, conversao: c } }
+  }))
   ipcMain.handle('montar:gemas', () => tenta(() => engine!.request('gem_groups', {})))
   ipcMain.handle('montar:grupo', (_e, group: unknown, gems: unknown) => tenta(async () => {
     const list = (Array.isArray(gems) ? gems : []).filter((g) => g && typeof g.id === 'string').map((g) => ({ id: g.id as string, level: Number(g.level) || 1, quality: Number(g.quality) || 0 }))
@@ -1214,6 +1278,15 @@ if (firstInstance) app.whenReady().then(() => {
     const out = await evaluator.evaluateText(text.trim())
     if (!out.ok || !out.pobRaw) throw new Error(out.error ?? 'não consegui ler o item')
     return montarFeito(await builds!.montar('equip', { raw: out.pobRaw, slot }))
+  }))
+  // correção 11: build nova sem arma: põe a base comum mais forte do tipo que a skill pede, que o nível libera
+  ipcMain.handle('montar:armaBase', (_e, types: unknown, level: unknown) => tenta(async () => {
+    const tipos = (Array.isArray(types) ? types : []).filter((x): x is string => typeof x === 'string')
+    for (const type of tipos) {
+      const { name } = await engine!.request('base_arma', { type, level: typeof level === 'number' ? level : 1 })
+      if (name) return { name, build: await montarFeito(await builds!.montar('equip', { raw: `Rarity: Normal\n${name}\n`, slot: 'Weapon 1' })) }
+    }
+    throw new Error('não achei arma base do tipo que a skill pede para este nível')
   }))
   ipcMain.handle('montar:tirarItem', (_e, slot: unknown) => tenta(async () => {
     if (typeof slot !== 'string') throw new Error('parte do equipamento inválida')

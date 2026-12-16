@@ -35,6 +35,14 @@ import type { HotKey } from './hotkeys'
 import type { NodeGainRow } from './nodeGains'
 export type { NodeGainRow }
 
+/** E2: medida da defesa na nota */
+export type NotaDefesa = 'golpes' | 'tempo' | 'media'
+export const NOTA_DEFESAS: { id: NotaDefesa; label: string }[] = [
+  { id: 'tempo', label: 'Tempo de sobrevivência (inclui golpes e lentidão do alvo)' },
+  { id: 'media', label: 'Média de golpes e tempo de sobrevivência' },
+  { id: 'golpes', label: 'Golpes do alvo aguentados' }
+]
+
 export interface AppSettings {
   /** quais teclas de copiar do jogo disparam a avaliação */
   copyKeys: { ctrlC: boolean; ctrlAltC: boolean }
@@ -67,6 +75,8 @@ export interface AppSettings {
   notaPesoDano: number
   /** foco da parte "dano" da nota nas funções automáticas (id de FOCOS em foco.ts) */
   notaFoco: string
+  /** E2: a medida da defesa na nota: golpes aguentados, tempo de sobrevivência ou a média dos dois */
+  notaDefesa: NotaDefesa
   /** arquivo .xml da build salvo pelo Path of Building; '' = nenhum */
   pobBuildFile: string
   /** skills que a pessoa acompanha nas análises (pelo nome): cada uma ganha a sua linha de DPS em cada item */
@@ -210,6 +220,7 @@ export interface AppApi {
   getDiagnostics(): Promise<Diagnostics>
   /** abre a pasta do registro (logs) no Explorer */
   openLogs(): Promise<void>
+  exportarEstado(tela: unknown): Promise<Result<{ salvo: string }>>
   getEngineStatus(): Promise<EngineStatus>
   importPobCode(code: string): Promise<Result<ImportResult>>
   /** escolhe o arquivo da build salvo pelo PoB (abre a janela de arquivos) e importa */
@@ -229,10 +240,13 @@ export interface AppApi {
   montarClasses(): Promise<Result<import('./montar').ClassList>>
   montarNova(classId: number, ascendClassId: number, level: number): Promise<Result<ImportResult>>
   montarNivel(level: number): Promise<Result<ImportResult>>
+  /** E1: passa a build para a árvore mais nova do motor */
+  montarConverterArvore(): Promise<Result<ImportResult>>
   montarGemas(): Promise<Result<import('./montar').GemGroups>>
   montarGrupo(group: number | null, gems: import('./montar').GemEdit[]): Promise<Result<ImportResult>>
   montarTirarGrupo(group: number): Promise<Result<ImportResult>>
   montarEquipar(text: string, slot: string): Promise<Result<ImportResult>>
+  montarArmaBase(types: string[], level: number): Promise<Result<{ name: string; build: ImportResult }>>
   montarTirarItem(slot: string): Promise<Result<ImportResult>>
   montarItens(): Promise<Result<import('./engine').EquippedSlot[]>>
   /** código de exportação do PoB da build atual; também vai para a área de transferência */
@@ -255,7 +269,7 @@ export interface AppApi {
   onArvoreSolverProgress(cb: (p: { fase: string; rodada: number; rodadas: number }) => void): void
   aplicarArvoreSolver(nodes: { id: number; attr?: number }[]): Promise<Result<ImportResult>>
   /** fase 15d: suportes e mods de item automáticos (motor separado) e aplicar o resultado na build */
-  autoItens(params: { tracks: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; supports?: { slots: number; keep?: boolean; keepIds?: string[] }; items?: { slots: string[]; level?: number; range?: number }; buffs?: { on: boolean; keep?: boolean; maxSkills?: number }; uniques?: { slots: string[]; jewels?: boolean; level?: number; range?: number; keep?: boolean } }): Promise<Result<import('./itemAuto').AutoResult & { before: Record<string, number>; beforeDps: (number | false)[]; metas: import('./itemAuto').AutoMetas }>>
+  autoItens(params: { tracks: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; supports?: { slots: number; keep?: boolean; keepIds?: string[]; linhagem?: boolean; subirTier?: boolean }; items?: { slots: string[]; level?: number; range?: number }; buffs?: { on: boolean; keep?: boolean; maxSkills?: number; keepIds?: string[] }; uniques?: { slots: string[]; jewels?: boolean; level?: number; range?: number; keep?: boolean; modo?: import('./itemAuto').ModoUnicos; proibidos?: string[]; custo?: boolean } }): Promise<Result<import('./itemAuto').AutoResult & { before: Record<string, number>; beforeDps: (number | false)[]; metas: import('./itemAuto').AutoMetas }>>
   cancelAutoItens(): Promise<void>
   onAutoItensProgress(cb: (p: { fase: string; passos: number; total: number }) => void): void
   aplicarAutoItens(p: { group?: number; supports?: { id: string; level?: number }[]; molds?: { slot: string; mods: { list: 'prefixes' | 'suffixes'; modId: string; range?: number }[] }[]; uniques?: { slot: string; raw: string }[]; buffs?: { off: number[]; add: { id: string; level?: number; supports: { id: string; level?: number }[] }[] } }): Promise<Result<ImportResult>>
@@ -264,6 +278,7 @@ export interface AppApi {
   trazerPecas(pecas: import('./pecas').Peca[], xGroup?: number): Promise<Result<{ build?: ImportResult; feitas: { id: string; ok: boolean; erro?: string }[] }>>
   /** fase 15c: build de referência */
   refCarregar(code: string): Promise<Result<{ sets: import('./montar').RefSets; profile: import('./montar').RefProfile }>>
+  refArquivoBuild(level: number): Promise<Result<{ sets: import('./montar').RefSets; profile: import('./montar').RefProfile; nome: string; faltam: string[]; nivel: number }>>
   refEtapa(sel: { spec?: number; itemSet?: number | string; skillSet?: number | string; configSet?: number | string }): Promise<Result<import('./montar').RefProfile>>
   refMinha(): Promise<Result<import('./montar').RefProfile>>
   refRoteiro(skillName?: string): Promise<Result<import('./roteiro').RoteiroRef & { skill?: string }>>
@@ -288,6 +303,10 @@ export interface AppApi {
   setEnemyType(value: EnemyType | null): Promise<Result<BuildSummary>>
   /** fase 4a: golpes do alvo aguentados, por tipo de dano */
   golpes(): Promise<Result<Golpes>>
+  /** E5a: pacotes (escalonador + conversor) para as skills escolhidas */
+  pacotes(tracks: { group: number; active: number }[]): Promise<Result<import('./pacotes').PacotesResult>>
+  /** E5b: nomes dos únicos que o app pode sugerir (para a lista de proibidos) */
+  uniqueNames(): Promise<Result<string[]>>
   /** ganho de cada nó da árvore até maxDist pontos de distância */
   nodeGains(maxDist: number): Promise<Result<NodeGainRow[]>>
   /** "Por que esse número?": a conta do PoB e de onde vem cada parte; com item = com ele no slot */

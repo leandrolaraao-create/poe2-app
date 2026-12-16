@@ -5,7 +5,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import './theme/tokens.css'
 import HotkeyInput from './HotkeyInput.vue'
 import { hotKeyLabel } from '@shared/hotkeys'
-import { RESIST_PENALTIES, type NodeGainRow, type AppSettings, type Diagnostics, type EngineStatus, type EvaluationRecord, type ImportResult, type Result } from '@shared/ipc'
+import { NOTA_DEFESAS, RESIST_PENALTIES, type NodeGainRow, type AppSettings, type Diagnostics, type EngineStatus, type EvaluationRecord, type ImportResult, type Result } from '@shared/ipc'
 import type { SkillList } from '@shared/engine'
 import { formatSource, formatStat } from './format'
 import { gameNum } from '@shared/numFormat'
@@ -26,6 +26,9 @@ import { ENEMY_TYPES, type EnemyType } from '@shared/engine'
 import ExplainDialog, { type ExplainRequest } from './ExplainDialog.vue'
 import type { ExplainStat } from '@shared/engine'
 import { provide } from 'vue'
+import Pacotes from './Pacotes.vue'
+import Guiado from './Guiado.vue'
+import { motivoPt } from '@shared/motivoPt'
 
 const status = ref<EngineStatus>({ state: 'parado' })
 const code = ref('')
@@ -38,13 +41,13 @@ const settings = ref<AppSettings>()
 const savedMsg = ref('')
 const itemText = ref('')
 const diag = ref<Diagnostics>()
-type Tab = 'personagem' | 'danodefesa' | 'itens' | 'gemas' | 'atributos' | 'otimizador' | 'montar' | 'arvore' | 'condicoes' | 'criterios' | 'config' | 'diag'
+type Tab = 'guiado' | 'personagem' | 'danodefesa' | 'itens' | 'gemas' | 'atributos' | 'otimizador' | 'montar' | 'arvore' | 'condicoes' | 'criterios' | 'config' | 'diag'
 const TABS: { id: Tab; label: string; icon: string }[] = [
-  { id: 'personagem', label: 'Personagem', icon: '👤' }, { id: 'danodefesa', label: 'Dano e defesa', icon: '⚔' }, { id: 'itens', label: 'Itens avaliados', icon: '🛡' },
+  { id: 'guiado', label: 'Meu personagem', icon: '🧙' }, { id: 'personagem', label: 'Importar', icon: '👤' }, { id: 'danodefesa', label: 'Dano e defesa', icon: '⚔' }, { id: 'itens', label: 'Itens avaliados', icon: '🛡' },
   { id: 'gemas', label: 'Gemas', icon: '💎' }, { id: 'atributos', label: 'Atributos', icon: '📊' }, { id: 'otimizador', label: 'Otimizador', icon: '🧭' }, { id: 'montar', label: 'Montar build', icon: '🛠' }, { id: 'arvore', label: 'Árvore', icon: '✦' }, { id: 'condicoes', label: 'Condições', icon: '🔗' }, { id: 'criterios', label: 'Critérios', icon: '⚖' },
   { id: 'config', label: 'Configurações', icon: '⚙' }, { id: 'diag', label: 'Diagnóstico', icon: '🩺' }
 ]
-const tab = ref<Tab>('personagem')
+const tab = ref<Tab>('guiado')
 /** fase 10: habilidades da build (uma por nome) e as escolhidas como X e Y */
 const skillOptions = computed<SkillRef[]>(() => {
   const seen = new Set<string>()
@@ -85,6 +88,31 @@ const mainSel = computed(() => {
 })
 function openLogs(): void { void window.app.openLogs() }
 async function loadDiag(): Promise<void> { diag.value = await window.app.getDiagnostics() }
+// Leandro 13/12: exportar o estado. Lê cada campo de cada aba (também as escondidas) com o título da seção e o rótulo.
+// Texto colado (itens, códigos) vai só com o tamanho.
+const exportMsg = ref('')
+function lerTela(): unknown[] {
+  const out: unknown[] = []
+  document.querySelectorAll('.pane').forEach((pane) => {
+    const id = (pane as HTMLElement).dataset.aba
+    const aba = TABS.find((t) => t.id === id)?.label ?? id ?? 'sem aba'
+    pane.querySelectorAll('input, select, textarea').forEach((el) => {
+      const e = el as HTMLInputElement
+      if (e.type === 'password' || e.type === 'file') return
+      const sec = e.closest('section, details, .campo, div')?.querySelector('h2, h3, h4, summary, b')?.textContent?.trim()
+      const rot = (e.closest('label')?.textContent ?? e.getAttribute('placeholder') ?? '').trim().replace(/\s+/g, ' ').slice(0, 120)
+      const valor = e.tagName === 'TEXTAREA' ? `(${e.value.length} caracteres)` : e.type === 'checkbox' || e.type === 'radio' ? e.checked : e.tagName === 'SELECT' ? ((e as unknown as HTMLSelectElement).selectedOptions[0]?.textContent ?? e.value) : e.value
+      if ((e.type === 'radio') && !e.checked) return
+      out.push({ aba, secao: sec?.slice(0, 80), rotulo: rot, tipo: e.type || e.tagName.toLowerCase(), valor, desligado: e.disabled || undefined })
+    })
+  })
+  return out
+}
+async function exportarEstado(): Promise<void> {
+  exportMsg.value = 'exportando…'
+  const r = await window.app.exportarEstado({ abaAberta: tab.value, campos: lerTela() })
+  exportMsg.value = r.ok ? (r.value.salvo ? `Salvo em ${r.value.salvo}` : 'cancelado') : `Erro: ${r.error}`
+}
 const mb = (v: number | undefined): string => (v !== undefined ? Math.round(v) + ' MB' : 'sem dado')
 
 async function evaluatePasted(): Promise<void> {
@@ -125,6 +153,19 @@ async function applyImport(r: Result<ImportResult>): Promise<void> {
   skills.value = s.ok ? s.value : undefined
 }
 
+// E1: build salva numa árvore antiga (ex. 0.5) com o motor na 1.0
+const arvoreVelha = computed(() => { const a = build.value?.summary.arvore; return !!a?.atual && !!a.ultima && a.atual !== a.ultima })
+const arvoreNome = (v?: string) => (v ?? '').replace('_', '.')
+const perdidosConversao = ref<string[] | undefined>()
+async function converterArvore(): Promise<void> {
+  busy.value = true
+  error.value = ''
+  const r = await window.app.montarConverterArvore()
+  busy.value = false
+  if (r.ok) { const p = r.value.summary.conversao?.perdidos; perdidosConversao.value = Array.isArray(p) ? p.map((x) => x.name) : [] }
+  await applyImport(r)
+}
+
 async function importCode(): Promise<void> {
   busy.value = true
   error.value = ''
@@ -146,7 +187,11 @@ async function chooseSkill(ev: Event): Promise<void> {
   const [g, a] = (ev.target as HTMLSelectElement).value.split('.').map(Number)
   const r = await window.app.setMainSkill(g!, a!)
   if (r.ok && build.value) build.value = { ...build.value, summary: r.value }
-  if (r.ok) { const s = await window.app.getSkills(); skills.value = s.ok ? s.value : undefined }
+  if (r.ok) {
+    const s = await window.app.getSkills(); skills.value = s.ok ? s.value : undefined
+    // correção 14: as funções automáticas (Otimizador, Montar, Pacotes) seguem a habilidade principal escolhida aqui
+    if (s.ok) otimSkills.value = skillsPadrao(s.value.groups, s.value.mainGroup, r.value.mainSkill?.name)
+  }
   else if (!r.ok) error.value = r.error
 }
 
@@ -237,7 +282,10 @@ onMounted(async () => {
     <p v-if="error" class="erro barra">{{ error }} <button class="x" @click="error = ''">✕</button></p>
     <div class="corpo">
     <div class="frame conteudo">
-      <div v-show="tab === 'personagem'" class="pane">
+      <div v-show="tab === 'guiado'" class="pane" data-aba="guiado">
+        <Guiado :has-build="!!build" :level="build?.summary.level" :source="build ? formatSource(build.source) : undefined" @build="(r) => applyImport({ ok: true, value: r })" @avancado="tab = 'montar'" />
+      </div>
+      <div v-show="tab === 'personagem'" class="pane" data-aba="personagem">
     <section>
       <h2>{{ build ? 'Reimportar personagem' : 'Importar personagem' }}</h2>
       <p>
@@ -273,7 +321,14 @@ onMounted(async () => {
       <button :disabled="busy || !code.trim() || status.state !== 'pronto'" @click="importCode">{{ busy ? 'Calculando…' : 'Importar' }}</button>
     </section>
     <section v-if="build">
-      <p v-if="build.summary.mainSkill?.disableReason" class="erro">A habilidade principal está desligada no PoB: {{ build.summary.mainSkill.disableReason }}</p>
+      <p v-if="arvoreVelha" class="erro">
+        Esta build usa a árvore da versão {{ arvoreNome(build.summary.arvore?.atual) }} do jogo, e o app já calcula com a {{ arvoreNome(build.summary.arvore?.ultima) }}.
+        Os nós que mudaram de lugar ou deixaram de existir não batem com o jogo de agora.
+        <button :disabled="busy" @click="converterArvore">Converter para a árvore {{ arvoreNome(build.summary.arvore?.ultima) }}</button>
+        <span class="muted mini">(como o "Convert" do PoB: os nós que não existem mais saem, e o app mostra quais)</span>
+      </p>
+      <p v-if="perdidosConversao" class="muted">Árvore convertida. {{ perdidosConversao.length ? `Saíram ${perdidosConversao.length} nó(s): ${perdidosConversao.slice(0, 30).join(', ')}${perdidosConversao.length > 30 ? '…' : ''}.` : 'Nenhum nó saiu.' }}</p>
+      <p v-if="build.summary.mainSkill?.disableReason" class="erro">A habilidade principal está desligada no PoB: {{ motivoPt(build.summary.mainSkill.disableReason) }}</p>
       <p v-if="build.summary.equippedItems === 0 && build.summary.skillGroups === 0" class="erro">
         Este código veio vazio (sem itens e sem habilidades): parece que foi gerado antes de trazer o personagem para o PoB.
         No PoB, escolha o personagem, clique em "Passive Tree and Jewels" e em "Items and Skills", depois em "Generate"
@@ -281,7 +336,7 @@ onMounted(async () => {
       </p>
     </section>
       </div>
-      <div v-show="tab === 'itens'" class="pane">
+      <div v-show="tab === 'itens'" class="pane" data-aba="itens">
     <section>
       <h2>Itens avaliados</h2>
       <p class="muted">Com o jogo aberto, passe o mouse num item e aperte Ctrl+C (ou Ctrl+Alt+C). Ou cole aqui o texto de um item:</p>
@@ -290,23 +345,24 @@ onMounted(async () => {
       <EvaluationCard v-for="r in evaluations" :key="r.at" :record="r" />
     </section>
       </div>
-      <div v-show="tab === 'gemas'" class="pane">
+      <div v-show="tab === 'gemas'" class="pane" data-aba="gemas">
         <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
     <SupportRanking v-if="build" />
     <GemRanking v-if="build" />
       </div>
-      <div v-show="tab === 'atributos'" class="pane">
+      <div v-show="tab === 'atributos'" class="pane" data-aba="atributos">
         <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
         <ModRanking v-if="build" :objetivo="objetivoTxt" :pesos="pesosAgora" :alvo="alvoNome(build.summary.alvo?.tipo)" :level="build.summary.level" :skills="otimSkills" />
       </div>
-      <div v-show="tab === 'otimizador'" class="pane">
+      <div v-show="tab === 'otimizador'" class="pane" data-aba="otimizador">
         <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
         <Otimizador v-if="build" v-model="otimSkills" :options="skillOptions" :objetivo="objetivoTxt" :pesos="pesosAgora" :alvo="alvoNome(build.summary.alvo?.tipo)" @tab="(t) => (tab = t as Tab)" />
+        <Pacotes v-if="build" :skills="otimSkills" />
       </div>
-      <div v-show="tab === 'montar'" class="pane">
+      <div v-show="tab === 'montar'" class="pane" data-aba="montar">
         <Montar :skills="otimSkills" :pesos="pesosAgora" :foco="settings?.notaFoco" :has-build="!!build" :level="build?.summary.level" :source="build ? formatSource(build.source) : undefined" @build="(r) => applyImport({ ok: true, value: r })" />
       </div>
-      <div v-show="tab === 'arvore'" class="pane">
+      <div v-show="tab === 'arvore'" class="pane" data-aba="arvore">
         <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
     <section v-if="build">
       <h2>Ganho por nó da árvore</h2>
@@ -343,15 +399,15 @@ onMounted(async () => {
       <label v-if="nParados"><input v-model="showParados" type="checkbox" /> mostrar também {{ nParados }} nó(s) com todo o efeito parado (nada na sua build aplica o estado; ficam no fim)</label>
     </section>
       </div>
-      <div v-show="tab === 'danodefesa'" class="pane">
+      <div v-show="tab === 'danodefesa'" class="pane" data-aba="danodefesa">
         <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
         <DanoDefesa v-else :summary="build.summary" :escolhido="settings?.enemyType ?? null" :busy="alvoBusy" :pob-version="status.pobVersion" @alvo="onAlvo" />
       </div>
-      <div v-show="tab === 'condicoes'" class="pane">
+      <div v-show="tab === 'condicoes'" class="pane" data-aba="condicoes">
         <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
         <Conditions v-show="build" ref="condRef" @counts="(a, b, c) => (condCounts = [a, b, c])" />
       </div>
-      <div v-show="tab === 'criterios'" class="pane">
+      <div v-show="tab === 'criterios'" class="pane" data-aba="criterios">
     <section v-if="settings">
       <h2>Critérios do ranking da janela de análise</h2>
       <p class="muted">Quem quebra algo da build fica sempre abaixo. Depois, cada slot usa primeiro os critérios próprios dele (se tiver) e em seguida os gerais, na ordem. O app só passa ao próximo critério quando empata no anterior.</p>
@@ -367,6 +423,16 @@ onMounted(async () => {
         </select></label>
       <label v-if="settings.notaObjetivo === 'personalizado'" class="peso">Peso do dano: <input v-model.number="settings.notaPesoDano" type="range" min="0" max="100" step="5" />
         <strong>{{ settings.notaPesoDano }}% dano · {{ 100 - settings.notaPesoDano }}% defesa</strong></label>
+      <h3>Defesa da nota</h3>
+      <p class="muted">
+        O número que a parte "defesa" da nota usa, calculado pelo PoB contra o alvo escolhido. O tempo de sobrevivência é
+        golpes aguentados × tempo de ataque do alvo ÷ velocidade de ação dele: conta também o que deixa o alvo mais lento
+        (Temporal Chains, chill). Vale para a janela de análise e para as funções automáticas.
+      </p>
+      <label>Defesa:
+        <select v-model="settings.notaDefesa">
+          <option v-for="d in NOTA_DEFESAS" :key="d.id" :value="d.id">{{ d.label }}</option>
+        </select></label>
       <h3>Foco do dano nas funções automáticas</h3>
       <p class="muted">
         A árvore automática, as trocas, o solver, os suportes e itens automáticos e as peças-chave usam na parte "dano" da nota
@@ -387,7 +453,7 @@ onMounted(async () => {
       <p><button class="pri" @click="saveSettings">Salvar critérios</button> <span class="muted">{{ savedMsg }}</span></p>
     </section>
       </div>
-      <div v-show="tab === 'config'" class="pane">
+      <div v-show="tab === 'config'" class="pane" data-aba="config">
     <section v-if="settings">
       <h2>Configurações</h2>
       <p class="muted">O app só escuta estas teclas; quem copia o item é o próprio jogo.</p>
@@ -425,11 +491,13 @@ onMounted(async () => {
       <p class="muted">O título da janela vale a partir da próxima vez que o app abrir.</p>
     </section>
       </div>
-      <div v-show="tab === 'diag'" class="pane">
+      <div v-show="tab === 'diag'" class="pane" data-aba="diag">
     <section>
       <h2>Diagnóstico</h2>
       <button @click="loadDiag">Medir agora</button>
       <button @click="openLogs">Abrir pasta do registro (logs)</button>
+      <button @click="exportarEstado">Exportar o estado do app</button> <span class="muted mini">{{ exportMsg }}</span>
+      <p class="muted">"Exportar" salva um arquivo com tudo o que está ativo: versão, configurações, a build carregada (código do PoB, habilidade principal, alvo, gemas, itens) e cada campo e marcação de cada aba. Mande o arquivo para a gente conferir como você está usando.</p>
       <p class="muted">Se algo parar de funcionar, mande o arquivo app.log dessa pasta. Ele não guarda o texto dos itens nem o que você digita.</p>
       <table v-if="diag" class="stats">
         <tr><th>Sistema</th><td>{{ diag.platform }}</td></tr>
@@ -477,7 +545,7 @@ onMounted(async () => {
               :value="g.index + '.' + a.index"
             >
               {{ gemPt(a.name) ?? '?' }} — dano por segundo {{ gameNum(a.CombinedDPS) }}
-              {{ a.disableReason ? '(desligada: ' + a.disableReason + ')' : '' }}
+              {{ a.disableReason ? '(desligada: ' + motivoPt(a.disableReason) + ')' : '' }}
             </option>
           </template>
         </select>

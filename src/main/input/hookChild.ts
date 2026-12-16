@@ -3,10 +3,14 @@
 // processo não funcionou (log da 0.1.29: "0 eventos em 5 s" depois de religar). Num processo novo ela volta do zero:
 // o app fecha este processo e abre outro.
 import { uIOhook, type UiohookKeyboardEvent, type UiohookMouseEvent } from 'uiohook-napi'
+import { constants as osConst, setPriority } from 'node:os'
 
 type Port = { postMessage(m: unknown): void }
 const port = (process as unknown as { parentPort?: Port }).parentPort
 const send = (m: unknown) => port?.postMessage(m)
+
+// correção 7: a escuta tem prioridade alta; com a CPU cheia, uma escuta atrasada segura o mouse no Windows
+try { setPriority(0, osConst.priority.PRIORITY_HIGH) } catch { /* sem permissão: segue na normal */ }
 
 let n = 0
 uIOhook.on('input', () => { n++ })

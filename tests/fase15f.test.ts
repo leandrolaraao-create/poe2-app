@@ -13,7 +13,7 @@ import { runAuto } from '../src/shared/itemAuto'
 const dir = resolve(__dirname, 'golden')
 const same = (a: number, b: number) => a === b || Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b))
 const diffs = (a: Record<string, number>, b: Record<string, number>) =>
-  Object.keys(a).filter((k) => k !== 'MinMaximumHitTaken' && k !== 'Foco' && !(typeof b[k] === 'number' && same(a[k]!, b[k]!))).map((k) => `${k}: ${a[k]} · ${b[k]}`)
+  Object.keys(a).filter((k) => k !== 'MinMaximumHitTaken' && k !== 'Foco' && k !== 'Defesa' && !(typeof b[k] === 'number' && same(a[k]!, b[k]!))).map((k) => `${k}: ${a[k]} · ${b[k]}`)
 function pobOficial(xml: string): Record<string, number> {
   const p = testEnginePaths()
   const f = join(mkdtempSync(join(tmpdir(), 'f15f-')), 'b.xml')
@@ -38,7 +38,9 @@ describe.skipIf(!hasTestEngine())('fase 15f (motor)', () => {
       const tracks = [{ group: gg.mainGroup!, active: 1 }]
       const eq = await a.request('equipped', {})
       const slots = eq.map((e) => e.slot)
-      const level = (await a.request('summary', {})).level ?? 1
+      const s0 = await a.request('summary', {})
+      const level = s0.level ?? 1
+      const spirit0 = (s0.stats as Record<string, number>).SpiritUnreserved ?? 0
       const t0 = Date.now()
       const r = await runAuto((c, p) => a.request(c as 'item_molds', p as Record<string, never>) as never, {
         tracks, pesos: { dano: 0.5, defesa: 0.5 }, metas: { res: ['Fire', 'Cold', 'Lightning'], req: true },
@@ -53,6 +55,8 @@ describe.skipIf(!hasTestEngine())('fase 15f (motor)', () => {
       for (const p of u.passos) expect(p.level ?? 0).toBeLessThanOrEqual(level)
       // cada passo melhora: meta primeiro, depois a nota (> 0 contra a build do passo)
       for (const p of u.passos) if (p.modo === 'nota') expect(p.nota!).toBeGreaterThan(0)
+      // E2: nenhum passo deixa o spirit negativo (ou mais negativo que a build de partida)
+      for (const p of u.passos) expect(p.after.SpiritUnreserved ?? 0).toBeGreaterThanOrEqual(Math.min(0, spirit0))
       // aplicar noutro motor
       let s: { stats: unknown } | undefined
       for (const x of u.postos) s = await b.request('equip', { slot: x.slot, raw: x.raw })

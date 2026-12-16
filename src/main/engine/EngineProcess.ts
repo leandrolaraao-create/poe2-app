@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createInterface } from 'node:readline'
+import { constants as osConst, setPriority } from 'node:os'
 import type { EngineCommands } from '@shared/engine'
 
 export interface EnginePaths {
@@ -40,6 +41,8 @@ export class EngineProcess {
     if (this.paths.luaCPath) env['LUA_CPATH'] = `${this.paths.luaCPath};;`
     const child = spawn(this.paths.luajit, [this.paths.bridge], { cwd: this.paths.pobSrc, env, windowsHide: true })
     this.child = child
+    // correção 7: as contas rodam com prioridade baixa, para o Windows não deixar o mouse e a escuta do teclado sem CPU
+    if (child.pid) try { setPriority(child.pid, osConst.priority.PRIORITY_BELOW_NORMAL) } catch { /* sem permissão: segue na normal */ }
     child.stderr.setEncoding('utf8')
     child.stderr.on('data', (chunk: string) => {
       for (const line of chunk.split('\n')) if (line.trim()) this.stderrTail.push(line)

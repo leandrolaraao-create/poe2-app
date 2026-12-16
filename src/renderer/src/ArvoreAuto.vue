@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MetasCampos from './MetasCampos.vue'
 import { linhaFoco } from '@shared/foco'
 // Fase 15a/15b (escopo do Leandro, 10/12/2026: parte dos pontos livres; metas de resistência, vida, mana, escudo e
 // dano; 15b: trocar nós fracos e a ascensão com os pontos que a pessoa diz ter, porque os dados do PoB não trazem o
@@ -21,19 +22,14 @@ const livres = computed(() => Math.max(0, props.tree.points.levelMax - props.tre
 const budget = ref(livres.value)
 watch(livres, (v) => (budget.value = v))
 const RES = [{ k: 'Fire', pt: 'fogo' }, { k: 'Cold', pt: 'frio' }, { k: 'Lightning', pt: 'raio' }, { k: 'Chaos', pt: 'caos' }] as const
-const res = ref<string[]>(['Fire', 'Cold', 'Lightning'])
-const life = ref<number>()
-const mana = ref<number>()
-const es = ref<number>()
-const dps = ref<number>()
+const metas = ref<TreeMetas>({ res: ['Fire', 'Cold', 'Lightning'] })
 const maxDist = ref(3)
 // 15c: "Usar como metas" na build de referência preenche os campos (a pessoa ainda pode mudar antes de calcular)
 const daRef = ref(false)
 watch(() => props.metasRef?.n, () => {
   const m = props.metasRef?.metas
   if (!m) return
-  res.value = [...(m.res ?? [])]
-  life.value = m.life; mana.value = m.mana; es.value = m.es; dps.value = m.dps
+  metas.value = { ...m, res: [...(m.res ?? [])] }
   daRef.value = true
 })
 // pontos de ascensão que a pessoa tem (padrão: os que a build já usa); o app não sabe em que nível cada provação libera
@@ -66,9 +62,7 @@ function nome(id: number, attr?: number): string {
   if (n.attribute) return `Atributo: ${attrNome(attr) ?? 'sem dado'}`
   return nodeLabel(n, props.tree)
 }
-const plain = () => ({
-  res: [...res.value] as TreeMetas['res'], life: life.value || undefined, mana: mana.value || undefined, es: es.value || undefined, dps: dps.value || undefined
-})
+const plain = (): TreeMetas => JSON.parse(JSON.stringify(metas.value))
 async function calcular(): Promise<void> {
   busy.value = true
   erro.value = ''
@@ -141,16 +135,7 @@ const linhas = computed(() => {
       <span v-if="props.lock?.length" class="muted mini">🔒 {{ props.lock.length }} nó(s) travado(s): as trocas não tiram.</span>
     </div>
     <p v-if="daRef" class="muted mini">Metas preenchidas pela build de referência.</p>
-    <div class="opts">
-      <span>Resistência no limite:</span>
-      <label v-for="x in RES" :key="x.k"><input v-model="res" type="checkbox" :value="x.k" :disabled="busy" /> {{ x.pt }}</label>
-    </div>
-    <div class="opts">
-      <label>Vida mínima <input v-model.number="life" type="number" min="0" class="num2" :disabled="busy" /></label>
-      <label>Mana mínima <input v-model.number="mana" type="number" min="0" class="num2" :disabled="busy" /></label>
-      <label>Escudo de energia mínimo <input v-model.number="es" type="number" min="0" class="num2" :disabled="busy" /></label>
-      <label>Dano por segundo mínimo de {{ skillNome(props.skills[0]) || 'X' }} <input v-model.number="dps" type="number" min="0" class="num2" :disabled="busy" /></label>
-    </div>
+    <MetasCampos v-model="metas" :busy="busy" :skill-nome="skillNome(props.skills[0])" />
     <div class="opts">
       <label>Olhar até
         <select v-model.number="maxDist" :disabled="busy"><option :value="2">2 pontos</option><option :value="3">3 pontos</option><option :value="4">4 pontos (mais lento)</option></select>
@@ -164,6 +149,7 @@ const linhas = computed(() => {
       <p>
         <b>{{ result.passos.length }} passo(s): {{ result.gastos }} de {{ result.budget }} pontos da árvore<template v-if="result.ascBudget">, {{ result.ascGastos }} de {{ result.ascBudget }} de ascensão</template><template v-if="nTrocas">, {{ nTrocas }} troca(s)</template><template v-if="result.devolvidos">, {{ result.devolvidosGastos }} de {{ result.devolvidos }} ponto(s) que as trocas devolveram</template>.</b>
         <span class="muted"> Árvore parou: {{ result.motivo }}.<template v-if="result.motivoAsc"> Ascensão: {{ result.motivoAsc }}.</template><template v-if="result.motivoTrocas"> Trocas: {{ result.motivoTrocas }}.</template></span>
+        <span v-if="result.avisoCargas" class="perda"> Atenção: {{ result.avisoCargas }}</span>
         <span v-if="result.metaFalta" class="perda"> Alguma meta não foi batida só com a árvore.</span>
       </p>
       <template v-if="result.ascEscolha">

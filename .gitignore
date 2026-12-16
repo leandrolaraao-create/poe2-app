@@ -6,3 +6,4 @@ vendor/
 .DS_Store
 *.tsbuildinfo
 /build/
+bench/resultado/

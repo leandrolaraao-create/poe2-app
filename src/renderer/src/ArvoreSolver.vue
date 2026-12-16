@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MetasCampos from './MetasCampos.vue'
 import { focoMenor, focoNome } from '@shared/foco'
 // Fase 15 (solver; escolha do Leandro 10/12/2026: "bancada e app na mesma versão"). A árvore inteira de uma vez pelo
 // HiGHS, com o PoB medindo cada nó; a árvore escolhida é medida de verdade e o modelo é refeito em volta dela. Ao lado,
@@ -20,16 +21,12 @@ const emit = defineEmits<{ (e: 'build', r: ImportResult): void }>()
 const livres = computed(() => Math.max(0, props.tree.points.levelMax - props.tree.points.used))
 const modo = ref<'livres' | 'zero'>('livres')
 const RES = [{ k: 'Fire', pt: 'fogo' }, { k: 'Cold', pt: 'frio' }, { k: 'Lightning', pt: 'raio' }, { k: 'Chaos', pt: 'caos' }] as const
-const res = ref<string[]>(['Fire', 'Cold', 'Lightning'])
-const life = ref<number>()
-const mana = ref<number>()
-const es = ref<number>()
+const metas = ref<TreeMetas>({ res: ['Fire', 'Cold', 'Lightning'] })
 const comparar = ref(true)
 watch(() => props.metasRef?.n, () => {
   const m = props.metasRef?.metas
   if (!m) return
-  res.value = [...(m.res ?? [])]
-  life.value = m.life; mana.value = m.mana; es.value = m.es
+  metas.value = { ...m, res: [...(m.res ?? [])], dps: undefined }
 })
 const busy = ref(false)
 const erro = ref('')
@@ -54,7 +51,7 @@ async function calcular(): Promise<void> {
   try {
     const r = await window.app.arvoreSolver({
       modo: modo.value, livres: livres.value, tracks: props.skills.slice(0, 1).map((s) => ({ group: s.group, active: s.active })),
-      metas: { res: [...res.value] as TreeMetas['res'], life: life.value || undefined, mana: mana.value || undefined, es: es.value || undefined },
+      metas: JSON.parse(JSON.stringify({ ...metas.value, dps: undefined })),
       lock: [...(props.lock ?? [])], comparar: comparar.value
     })
     if (r.ok) result.value = r.value
@@ -129,16 +126,8 @@ const ganhou = computed(() => {
       <label><input v-model="modo" type="radio" value="zero" :disabled="busy" /> Refazer a árvore inteira com os mesmos pontos ({{ props.tree.points.used + livres }})</label>
     </div>
     <p v-if="modo === 'zero' && props.lock?.length" class="muted mini">🔒 {{ props.lock.length }} nó(s) travado(s) ficam na árvore.</p>
-    <div class="opts">
-      <span>Resistência no limite:</span>
-      <label v-for="x in RES" :key="x.k"><input v-model="res" type="checkbox" :value="x.k" :disabled="busy" /> {{ x.pt }}</label>
-    </div>
-    <div class="opts">
-      <label>Vida mínima <input v-model.number="life" type="number" min="0" class="num2" :disabled="busy" /></label>
-      <label>Mana mínima <input v-model.number="mana" type="number" min="0" class="num2" :disabled="busy" /></label>
-      <label>Escudo de energia mínimo <input v-model.number="es" type="number" min="0" class="num2" :disabled="busy" /></label>
-      <span class="muted mini">Os requisitos de atributo das gemas e itens também entram como meta.</span>
-    </div>
+    <MetasCampos v-model="metas" :busy="busy" sem-dps />
+    <p class="muted mini">Os requisitos de atributo das gemas e itens também entram como meta.</p>
     <div class="opts">
       <label><input v-model="comparar" type="checkbox" :disabled="busy" /> Comparar com a árvore automática (um nó por vez) com os mesmos pontos<template v-if="modo === 'zero'"> e até 10 trocas de nós fracos</template></label>
     </div>
@@ -155,6 +144,7 @@ const ganhou = computed(() => {
         <b v-else>O solver não achou árvore melhor que a de agora (a de agora fica).</b>
         <span v-if="result.depois.falta > 1e-9" class="perda"> Alguma meta não foi batida só com a árvore.</span>
       </p>
+      <p v-if="result.avisoCargas" class="perda mini">Atenção: {{ result.avisoCargas }}</p>
       <p v-if="result.passouTempo" class="perda mini">Em {{ result.passouTempo }} rodada(s) o solver passou do tempo e foi parado (a árvore é grande demais para ele nesse tempo). A árvore abaixo é a melhor das outras rodadas{{ result.melhorou ? '' : ' (nenhuma melhorou a sua: compare com a árvore automática na tabela)' }}.</p>
       <p v-if="result.soltos" class="perda mini">{{ result.soltos }} nó(s) da sua árvore não se ligam ao início da classe na árvore do PoB (a build pode ser de outra versão da árvore). O PoB conta os números deles; o solver não passa por eles e pode tirá-los.</p>
       <p v-if="result.guloso" class="mini">

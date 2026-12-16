@@ -4,7 +4,7 @@
 import { computed, ref } from 'vue'
 import type { RefProfile, RefSets, TreeMetas } from '@shared/montar'
 import type { SkillRef } from '@shared/ascRank'
-import { metasDaRef, refRows } from '@shared/refProfile'
+import { metasDaRef, PCT_REF_PADRAO, refRows } from '@shared/refProfile'
 import { gameNum } from '@shared/numFormat'
 import { gemPt } from '@shared/gemNames'
 import PecasChave, { type Travas } from './PecasChave.vue'
@@ -46,6 +46,18 @@ async function carregar(): Promise<void> {
   perfil.value = r.profile
   await atualizarMinha()
 }
+// arquivo .build do planejador (guias do Mobalytics): o app monta a build do PoB no nível escolhido
+const nivelArq = ref(100)
+const arqInfo = ref<{ nome: string; faltam: string[]; nivel: number }>()
+async function abrirArquivo(): Promise<void> {
+  const r = await run(window.app.refArquivoBuild(nivelArq.value))
+  if (!r) { if (erro.value === 'cancelado') erro.value = ''; return }
+  arqInfo.value = { nome: r.nome, faltam: r.faltam, nivel: r.nivel }
+  sets.value = r.sets
+  sel.value = { ...r.sets.active }
+  perfil.value = r.profile
+  await atualizarMinha()
+}
 async function etapa(): Promise<void> {
   const p = await run(window.app.refEtapa({ ...sel.value }))
   if (p) perfil.value = p
@@ -69,10 +81,13 @@ function dif(r: (typeof linhas.value)[number]): string {
 }
 const nomeLinha = (r: (typeof linhas.value)[number]) => (r.key.startsWith('dps:') ? `Dano por segundo de ${gemPt(r.label) ?? r.label}` : r.label)
 const titulo = (t: string, extra?: string) => (t === 'Default' ? 'Padrão' : t) + (extra ? ` (${extra})` : '')
+// E5b: quanto da referência vira meta (a pessoa escolhe; 0 = sem meta)
+const pctDps = ref<number>(PCT_REF_PADRAO.dps)
+const pctTempo = ref<number>(PCT_REF_PADRAO.tempo)
 function usarMetas(): void {
   if (!perfil.value) return
   const x = props.skills[0]?.name
-  const { metas, semDano } = metasDaRef(perfil.value, x)
+  const { metas, semDano } = metasDaRef(perfil.value, x, { dps: pctDps.value, tempo: pctTempo.value })
   aviso.value = semDano ? `A referência não usa ${gemPt(semDano) ?? semDano}: o dano mínimo ficou vazio (outra habilidade não serve de comparação).` : ''
   emit('metas', metas)
 }
@@ -89,9 +104,15 @@ function usarMetas(): void {
     <textarea v-model="code" rows="2" placeholder="Código do PoB da build de referência" :disabled="busy"></textarea>
     <div class="opts">
       <button :disabled="busy || !code.trim()" @click="carregar">{{ busy && !perfil ? 'Carregando…' : 'Carregar referência' }}</button>
+      <span class="muted mini">ou</span>
+      <button :disabled="busy" @click="abrirArquivo">Abrir arquivo .build (guia do Mobalytics)</button>
+      <label class="mini">no nível <input v-model.number="nivelArq" type="number" min="1" max="100" class="num" :disabled="busy" /></label>
       <button v-if="perfil" :disabled="busy" @click="atualizarMinha">Atualizar a minha build{{ desatualizada ? ' (mudou)' : '' }}</button>
     </div>
     <p v-if="erro" class="erro">{{ erro }}</p>
+    <p v-if="arqInfo" class="mini">Referência do arquivo: <b>{{ arqInfo.nome }}</b>, montada no nível {{ arqInfo.nivel }} (só as gemas e os itens que o guia marca para esse nível). Os itens raros viram itens com as linhas do guia.
+      <template v-if="arqInfo.faltam.length"><br /><span class="erro">Sem dado no PoB ({{ arqInfo.faltam.length }}): {{ arqInfo.faltam.join('; ') }}</span></template>
+      <template v-else> O PoB reconheceu todas as peças.</template></p>
     <template v-if="sets && perfil">
       <div class="opts">
         <label>Árvore
@@ -114,8 +135,10 @@ function usarMetas(): void {
         </tr>
       </table>
       <div class="opts">
-        <button :disabled="busy" @click="usarMetas">Usar como metas da árvore automática</button>
-        <span class="muted mini">Vida, mana e escudo da referência; resistência no limite onde ela está no limite; dano mínimo da habilidade {{ gemPt(props.skills[0]?.name) ?? props.skills[0]?.name ?? 'X' }} se a referência usa a mesma.</span>
+        <label>Dano: <input v-model.number="pctDps" type="number" min="0" max="200" class="num1" :disabled="busy" />% da referência</label>
+        <label>Tempo de sobrevivência: <input v-model.number="pctTempo" type="number" min="0" max="200" class="num1" :disabled="busy" />% da referência</label>
+        <button :disabled="busy" @click="usarMetas">Usar como metas das funções automáticas</button>
+        <span class="muted mini">Vida, mana e escudo da referência; resistência no limite onde ela está no limite; dano mínimo da habilidade {{ gemPt(props.skills[0]?.name) ?? props.skills[0]?.name ?? 'X' }} (só se a referência usa a mesma) e tempo de sobrevivência na porcentagem escolhida (0 = sem meta). Depois dá para mudar cada meta e o peso dela na tela da função.</span>
       </div>
       <p v-if="aviso" class="muted mini">{{ aviso }}</p>
       <div class="faltaBox">
@@ -141,6 +164,7 @@ function usarMetas(): void {
 </template>
 
 <style scoped>
+.num1 { width: 4.5em; }
 .card { border: 1px solid #3a3027; border-radius: 8px; padding: 8px 14px 12px; margin: 12px 0; background: #1c1a1d; }
 .card h3 { margin: 4px 0 8px; }
 .opts { display: flex; gap: 0.8rem; align-items: center; flex-wrap: wrap; margin: 0.4rem 0; }

@@ -61,7 +61,9 @@ export function contaLinePt(line: string): string {
 
 const ATTR_PT: Record<string, string> = { Strength: 'Força', Dexterity: 'Destreza', Intelligence: 'Inteligência' }
 
-export function origemPt(f: { origem: string; no?: number; nome?: string }): string {
+export function origemPt(f: { origem: string; no?: number; nome?: string; regra?: string }): string {
+  // E3: linha posta por uma regra do app (stat do jogo que o PoB não lê), com a fonte
+  if (f.regra) return `Regra do app: ${f.regra}`
   const o = f.origem
   if (o === 'Base') return 'base do personagem (PoB)'
   if (ATTR_PT[o]) return `${ATTR_PT[o]} (atributo)`

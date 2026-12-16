@@ -21,6 +21,8 @@ export type StatKey =
   | 'PhysicalEnemyDamage' | 'FireEnemyDamage' | 'ColdEnemyDamage' | 'LightningEnemyDamage' | 'ChaosEnemyDamage' | 'EnemyCritChance'
   // fase 4a
   | 'TotalNumberOfHits' | 'NumberOfDamagingHits'
+  // E2: a medida da defesa da nota (golpes, tempo de sobrevivência ou a média dos dois; escolha na aba Critérios)
+  | 'Defesa'
 
 export type Stats = Partial<Record<StatKey, number>>
 
@@ -70,6 +72,10 @@ export interface BuildSummary {
   resistPenalty?: number
   /** fase 3: o inimigo que o PoB usa na conta */
   alvo?: AlvoInfo
+  /** E1: versão da árvore da build (ex. "0_5") e a mais nova que o motor tem (ex. "1_0") */
+  arvore?: { atual?: string; ultima?: string }
+  /** E1: resultado de tree_convert */
+  conversao?: { de: string; para: string; perdidos: { id: number; name: string }[] | Record<string, never> }
 }
 
 /** As 4 opções da caixa "Is the enemy a Boss?" do PoB */
@@ -155,6 +161,8 @@ export interface EngineCommands {
   set_main_skill: { params: { group: number; active?: number }; result: BuildSummary }
   equipped: { params: Record<string, never>; result: EquippedSlot[] }
   gem_catalog: { params: { supportLevel?: number }; result: GemCatalog }
+  base_arma: { params: { type: string; level: number }; result: { name?: string } }
+  from_planner: { params: Record<string, unknown> & { level: number }; result: { xml: string; faltam: string[] | Record<string, never> } }
   gem_actives: { params: { ids: string[] }; result: ComboResult[] | Record<string, never> }
   gem_singles: { params: { active: string; candidates: string[] }; result: { base: ComboResult; singles: ComboResult[] | Record<string, never> } }
   gem_combos: { params: { active: string; combos: string[][] }; result: ComboResult[] | Record<string, never> }
@@ -190,14 +198,20 @@ export interface EngineCommands {
   tree_auto_step: { params: { budget: number; asc?: boolean; maxDist?: number; tracks?: { group: number; active: number }[]; pesos: { dano: number; defesa: number }; metas: import('./montar').TreeMetas }; result: import('./montar').TreeAutoStep }
   /** fase 15d: suportes e mods de item automáticos (um passo por vez, aplicado no motor) */
   support_auto_prepare: { params: { tracks?: { group: number; active: number }[]; keep?: boolean; keepIds?: string[] }; result: import('./itemAuto').SupportPrepare }
-  support_auto_step: { params: { tracks?: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; pesos: { dano: number; defesa: number }; slots: number; supportLevel?: number }; result: import('./itemAuto').SupportStep }
+  support_auto_step: { params: { tracks?: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; pesos: { dano: number; defesa: number }; slots: number; supportLevel?: number; linhagem?: boolean; proibidos?: string[] }; result: import('./itemAuto').SupportStep }
+  support_upgrade: { params: { tracks?: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; pesos: { dano: number; defesa: number }; supportLevel?: number; keepIds?: string[] }; result: { trocas: import('./itemAuto').SupportTroca[] | Record<string, never>; after?: Record<string, number>; dps?: (number | false)[] | Record<string, never> } }
+  support_zero: { params: { tracks?: { group: number; active: number }[] }; result: { zero: { id: string; name: string }[] | Record<string, never> } }
+  support_snapshot: { params: { tracks?: { group: number; active: number }[] }; result: { id: number } }
+  support_restore: { params: { tracks?: { group: number; active: number }[]; id: number }; result: { ok: boolean } }
   item_auto_prepare: { params: { tracks?: { group: number; active: number }[]; slots: string[] }; result: import('./itemAuto').ItemPrepare }
   item_auto_step: { params: { tracks?: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; pesos: { dano: number; defesa: number }; level?: number; range?: number; maxEval?: number }; result: import('./itemAuto').ItemStep }
   item_molds: { params: { slots?: string[] }; result: { molds: import('./itemAuto').Mold[] | Record<string, never> } }
-  unique_auto_prepare: { params: { slots: string[]; jewels?: boolean; range?: number; keepUniques?: boolean }; result: import('./itemAuto').UniquePrepare }
+  unique_auto_prepare: { params: { slots: string[]; jewels?: boolean; range?: number; keepUniques?: boolean; modo?: import('./itemAuto').ModoUnicos; proibidos?: string[] }; result: import('./itemAuto').UniquePrepare }
+  unique_custo: { params: { tracks?: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; pesos: { dano: number; defesa: number }; level?: number; maxEval?: number }; result: import('./itemAuto').UniqueCusto }
+  unique_names: { params: Record<string, never>; result: { uniques: { name: string; type?: string }[] | Record<string, never> } }
   unique_auto_step: { params: { tracks?: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; pesos: { dano: number; defesa: number }; level?: number; maxEval?: number }; result: import('./itemAuto').UniqueStep }
   unique_list: { params: Record<string, never>; result: { uniques: import('./itemAuto').UniquePosto[] | Record<string, never> } }
-  buff_auto_prepare: { params: { tracks?: { group: number; active: number }[]; keep?: boolean }; result: import('./itemAuto').BuffPrepare }
+  buff_auto_prepare: { params: { tracks?: { group: number; active: number }[]; keep?: boolean; keepIds?: string[] }; result: import('./itemAuto').BuffPrepare }
   buff_auto_step: { params: { tracks?: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; pesos: { dano: number; defesa: number }; maxSkills?: number; supportLevel?: number }; result: import('./itemAuto').BuffStep }
   buff_list: { params: Record<string, never>; result: { grupos: import('./itemAuto').BuffGrupo[] | Record<string, never>; spiritLivre?: number } }
   buff_set: { params: { off?: number[]; add?: { id: string; level?: number; supports?: { id: string; level?: number }[] }[] }; result: BuildSummary }
@@ -205,8 +219,20 @@ export interface EngineCommands {
   support_set: { params: { group: number; supports: { id: string; level?: number }[] }; result: BuildSummary }
   /** fase 15e: peças-chave (teste de remoção de cada peça e de pares candidatos) */
   set_focus: { params: { key: string }; result: { key: string } }
+  /** E5a: detector de pacotes (só leitura) */
+  pacotes: { params: { tracks: { group: number; active: number }[]; maxPecas?: number }; result: import('./pacotes').PacotesResult }
+  /** E3: regras do app (stats dos dados do jogo que o PoB não lê) e o estado de cada uma */
+  regras: { params: Record<string, never>; result: { regras: { id: string; stat: string; fonte: string; texto: string; valor?: number; ativa?: boolean; aposentada?: string }[] | Record<string, never> } }
+  /** E2: medida da defesa na nota (golpes, tempo de sobrevivência ou média) */
+  set_defense: { params: { modo: 'golpes' | 'tempo' | 'media' }; result: { modo: string } }
   tree_model: { params: { tracks?: { group: number; active: number }[]; pesos: { dano: number; defesa: number }; maxDist?: number; fixos?: number[]; fixosPegos?: boolean }; result: import('./treeSolver').TreeModel }
   tree_set: { params: { nodes: { id: number; attr?: number }[]; soltosOk?: number[] }; result: BuildSummary }
+  /** E1: versão da árvore da build e a mais nova */
+  tree_version: { params: Record<string, never>; result: { atual: string; ultima: string } }
+  /** E1: passa a build para a árvore mais nova (nós que não existem mais saem) */
+  tree_convert: { params: Record<string, never>; result: BuildSummary }
+  /** E1: skills das tracks que exigem cargas (o PoB não confere) e os nós que tiram a exigência (pegos e não pegos) */
+  exige_cargas: { params: { tracks?: { group: number; active: number }[] }; result: import('./cargas').ExigeCargas }
   tree_measure: { params: { tracks?: { group: number; active: number }[]; pesos: { dano: number; defesa: number }; metas: import('./treeSolver').SolverOpts['metas']; ref?: Record<string, number | undefined> }; result: import('./treeSolver').Medida }
   pecas_chave: { params: { tracks?: { group: number; active: number }[]; pesos: { dano: number; defesa: number }; condData?: string; dataPath?: string; maxPares?: number }; result: import('./pecas').PecasResult }
   /** fase 10: nós da ascensão atual (pegar, tirar, trocar), com o dano de cada skill pedida */
@@ -372,6 +398,8 @@ export interface GemInfo {
   tags?: string
   /** tier da gema no jogo (0 = não cai como gema comum: linhagem, skill de item, antiga) */
   tier?: number
+  /** correção 11: tipos de arma que a skill aceita (weaponTypes do PoB) */
+  weaponTypes?: string[]
 }
 
 export interface GemCatalog {
@@ -423,7 +451,7 @@ export interface Explanation {
   conta: string[] | Record<string, never>
   /** só no dano por segundo: as partes que o PoB soma ou multiplica */
   partes: { nome: string; valor: number; op: '=' | '+' | 'x' }[] | Record<string, never>
-  fontes: { tipo: 'BASE' | 'INC' | 'MORE'; mod: string; valor: number; origem: string; no?: number; nome?: string }[] | Record<string, never>
+  fontes: { tipo: 'BASE' | 'INC' | 'MORE'; mod: string; valor: number; origem: string; no?: number; nome?: string; /** E3: linha posta por uma regra do app */ regra?: string }[] | Record<string, never>
   config: { var: string; rotulo: string; valor: string }[] | Record<string, never>
   naoEntendidas: { slot: string; item: string; linha: string }[] | Record<string, never>
 }

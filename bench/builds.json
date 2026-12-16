@@ -1,0 +1,7 @@
+{
+  "_leia": "Banco de provas (plano de evolução, E0c). Cada build de referência roda com a Configuração dela. 'travas' = nós que a pessoa travaria no app (ids da árvore da própria build). 'cega' = prova cega: o resultado não guia ajuste nenhum.",
+  "builds": [
+    { "nome": "gemling-arc-totem", "arquivo": "gemling-arc-totem.xml", "origem": "guia de criador (0.5), Configuração C do comparativo de 13/12", "travas": [45202] },
+    { "nome": "monge-veneno", "arquivo": "monge-veneno.xml", "origem": "build do Leandro (0.5), árvore 'Level 96+'", "travas": [] }
+  ]
+}

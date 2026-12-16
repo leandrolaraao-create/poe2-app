@@ -3,7 +3,8 @@
 // como restrição (quem falta paga uma multa alta). Somar o efeito de cada nó sozinho é uma aproximação (nós que se
 // multiplicam ou passam do limite de resistência não somam), por isso a árvore escolhida é aplicada no motor e medida
 // de verdade, e o laço refaz o modelo em volta dela algumas vezes. Fica a melhor medida, nunca pior que a de partida.
-import type { TreeMetas } from './montar'
+import { travaCargas, type ExigeCargas } from './cargas'
+import type { MetaKey, TreeMetas } from './montar'
 
 export type Med = Partial<Record<string, number>> & { nota?: number }
 export interface ModelNode {
@@ -53,19 +54,23 @@ const MULTA = 1000
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
 
 /** quanto cada meta passa ou falta (negativo = falta), em fração do alvo, como a falta da árvore automática */
-interface Meta { nome: string; g: (m: Med) => number | undefined }
+interface Meta { nome: string; g: (m: Med) => number | undefined; /** E5b: peso da meta escolhido pela pessoa (padrão 1) */ peso?: number }
 export function metasDe(metas: SolverOpts['metas'], base: Med): Meta[] {
   const out: Meta[] = []
+  const peso = (k: MetaKey) => { const w = metas.pesos?.[k]; return typeof w === 'number' && w >= 0 ? w : 1 }
   for (const e of metas.res ?? []) {
     // limite = resistência final + o que falta (vale passando ou não do limite); total = sem o limite
     const max = (num(base[`${e}Resist`]) ?? 0) + (num(base[`Missing${e}Resist`]) ?? 0)
     if (!RES.includes(e) || max <= 0) continue
-    out.push({ nome: `res${e}`, g: (m) => { const t = num(m[`${e}ResistTotal`]), mx = (num(m[`${e}Resist`]) ?? NaN) + (num(m[`Missing${e}Resist`]) ?? NaN); return t === undefined || !Number.isFinite(mx) ? undefined : (t - mx) / max } })
+    out.push({ nome: `res${e}`, peso: peso('res'), g: (m) => { const t = num(m[`${e}ResistTotal`]), mx = (num(m[`${e}Resist`]) ?? NaN) + (num(m[`Missing${e}Resist`]) ?? NaN); return t === undefined || !Number.isFinite(mx) ? undefined : (t - mx) / max } })
   }
-  for (const [k, key] of [['life', 'Life'], ['mana', 'Mana'], ['es', 'EnergyShield'], ['dps', 'CombinedDPS']] as const) {
+  for (const [k, key] of [['life', 'Life'], ['mana', 'Mana'], ['es', 'EnergyShield'], ['dps', 'CombinedDPS'], ['tempo', 'EHPSurvivalTime']] as const) {
     const alvo = num(metas[k])
-    if (alvo && alvo > 0) out.push({ nome: k, g: (m) => { const v = num(m[key]); return v === undefined ? undefined : (v - alvo) / alvo } })
+    if (alvo && alvo > 0) out.push({ nome: k, peso: peso(k), g: (m) => { const v = num(m[key]); return v === undefined ? undefined : (v - alvo) / alvo } })
   }
+  // E5b: spirit livre mínimo (0 = nunca negativo), em fração de 100 de spirit ou do alvo, como a árvore automática
+  const sp = num(metas.spirit)
+  if (sp !== undefined && sp >= 0) out.push({ nome: 'spirit', peso: peso('spirit'), g: (m) => { const v = num(m.SpiritUnreserved); return v === undefined ? undefined : (v - sp) / Math.max(100, sp) } })
   if (metas.req) {
     for (const a of ['Str', 'Dex', 'Int'] as const) {
       const req = num(base[`Req${a}`])
@@ -204,7 +209,7 @@ const ligacao = (m: Montado, nome: string, i: number, viz: number[]): string =>
   ` ${nome}: ${soma([...termosLiga(m, i), ...viz.filter((l) => !naoCaminho(m, l) && m.dentro.has(l)).flatMap((l) => termosLiga(m, l, -1))])} <= 0`
 
 export function lpDe(m: Montado, o: SolverOpts, cortes: { i: number; borda: number[] }[], camadas?: Map<number, number[]>): string {
-  const L: string[] = ['Maximize', ` obj: ${soma([...m.vars.map((v) => [v.valor, v.name] as [number, string]).filter(([c]) => c !== 0), ...m.metas.map((mt) => [-MULTA, `s_${mt.nome}`] as [number, string])])}`, 'Subject To']
+  const L: string[] = ['Maximize', ` obj: ${soma([...m.vars.map((v) => [v.valor, v.name] as [number, string]).filter(([c]) => c !== 0), ...m.metas.map((mt) => [-MULTA * (mt.peso ?? 1), `s_${mt.nome}`] as [number, string]).filter(([c]) => c !== 0)])}`, 'Subject To']
   let k = 0
   // pontos
   const custo = m.vars.filter((v) => v.cost > 0).map((v) => [v.cost, v.name] as [number, string])
@@ -349,6 +354,7 @@ export interface SolverReq {
   (cmd: 'tree_model', p: { tracks: Track[]; pesos: Pesos; maxDist?: number; fixos?: number[]; fixosPegos?: boolean }): Promise<TreeModel>
   (cmd: 'tree_set', p: { nodes: Escolha[]; soltosOk?: number[] }): Promise<unknown>
   (cmd: 'tree_measure', p: { tracks: Track[]; pesos: Pesos; metas: SolverOpts['metas']; ref?: Med }): Promise<Medida>
+  (cmd: 'exige_cargas', p: { tracks: Track[] }): Promise<ExigeCargas>
 }
 type Track = { group: number; active: number }
 type Pesos = { dano: number; defesa: number }
@@ -357,6 +363,8 @@ export interface SolverRodada { n: number; metodo: 'exato' | 'camadas'; estimada
   /** zero: no máximo quantos nós saíam nesta rodada; global = todos podiam mudar */
   maxSaem?: number; global?: boolean; melhorou?: boolean }
 export interface SolverResult {
+  /** E1: a skill exige cargas e a build não tem o nó que tira a exigência (o PoB não confere) */
+  avisoCargas?: string
   /** rodadas em que o solver passou do tempo e foi parado (a árvore final é a melhor das outras rodadas) */
   passouTempo?: number
   modo: SolverOpts['modo']
@@ -386,6 +394,9 @@ const melhor = (a: Medida, b: Medida): boolean => a.falta < b.falta - 1e-9 || (M
 export async function runTreeSolver(req: SolverReq, solve: Solve, p: SolverParams, onProgress?: (s: { fase: string; rodada: number; rodadas: number }) => void, cancelled?: () => boolean): Promise<SolverResult> {
   const rodadas = Math.max(1, Math.min(10, Math.floor(p.rodadas ?? (p.modo === 'zero' ? 8 : 3))))
   const base = { tracks: p.tracks, pesos: p.pesos }
+  // E1: o nó que tira a exigência de cargas da skill (Ancestral Bond) fica travado quando a build já o tem
+  const cargas = travaCargas(await req('exige_cargas', { tracks: p.tracks }))
+  if (cargas.lock.length) p = { ...p, lock: [...new Set([...(p.lock ?? []), ...cargas.lock])] }
   onProgress?.({ fase: 'medindo a árvore de agora', rodada: 0, rodadas })
   const antes = await req('tree_measure', { ...base, metas: p.metas })
   const ref: Med = { ...antes }
@@ -397,7 +408,7 @@ export async function runTreeSolver(req: SolverReq, solve: Solve, p: SolverParam
   let fixosNo: ModelNode[] = []
   let soltosOk: number[] = []
   let budget = 0
-  const res: SolverResult = { modo: p.modo, budget: 0, antes: a0, depois: a0, arvore: [], entrou: [], saiu: [], trocouAttr: [], rodadas: [], melhorou: false, semValor: 0, soltos: 0 }
+  const res: SolverResult = { ...(cargas.aviso ? { avisoCargas: cargas.aviso } : {}), modo: p.modo, budget: 0, antes: a0, depois: a0, arvore: [], entrou: [], saiu: [], trocouAttr: [], rodadas: [], melhorou: false, semValor: 0, soltos: 0 }
   let best = { arvore: [] as Escolha[], med: a0 }
   /** melhor de todas (a global entra aqui); "best" é a base das rodadas locais */
   let melhorTodas = best

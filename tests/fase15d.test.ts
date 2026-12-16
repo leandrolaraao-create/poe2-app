@@ -14,7 +14,7 @@ import { runAuto } from '../src/shared/itemAuto'
 const dir = resolve(__dirname, 'golden')
 const same = (a: number, b: number) => a === b || Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b))
 const diffs = (a: Record<string, number>, b: Record<string, number>) =>
-  Object.keys(a).filter((k) => k !== 'MinMaximumHitTaken' && k !== 'Foco' && !(typeof b[k] === 'number' && same(a[k]!, b[k]!))).map((k) => `${k}: ${a[k]} · ${b[k]}`)
+  Object.keys(a).filter((k) => k !== 'MinMaximumHitTaken' && k !== 'Foco' && k !== 'Defesa' && !(typeof b[k] === 'number' && same(a[k]!, b[k]!))).map((k) => `${k}: ${a[k]} · ${b[k]}`)
 function pobOficial(xml: string): Record<string, number> {
   const p = testEnginePaths()
   const f = join(mkdtempSync(join(tmpdir(), 'f15d-')), 'b.xml')

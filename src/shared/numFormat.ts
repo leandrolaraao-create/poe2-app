@@ -10,6 +10,8 @@ const dec = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFr
 export function gameNum(v: number | undefined, signed = false): string {
   if (v === undefined || !Number.isFinite(v)) return 'sem dado'
   const r = Math.round(v)
+  // correção 13: abaixo de 1, "0 [0,14]" parecia zero; mostra só o número com casas
+  if (r === 0 && Math.abs(v) >= 0.005) return (signed && v > 0 ? '+' : '') + dec.format(v).replace('-', '−')
   const sign = (x: number) => (signed && x > 0 ? '+' : '')
   const head = sign(r) + int.format(r === 0 ? 0 : r).replace('-', '−')
   if (Math.abs(v - r) < 0.005) return head
