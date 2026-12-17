@@ -1,0 +1,15 @@
+Item Class: Amulets
+Rarity: Magic
+Glimmering Jade Amulet of the Seal
+--------
+Requires: Level 8
+--------
+Item Level: 11
+--------
+{ Implicit Modifier — Attribute }
++13(10-15) to Dexterity
+--------
+{ Prefix Modifier "Glimmering" (Tier: 9) — Energy Shield }
++16(15-20) to maximum Energy Shield
+{ Suffix Modifier "of the Seal" (Tier: 8) — Elemental, Cold, Resistance }
++9(6-10)% to Cold Resistance

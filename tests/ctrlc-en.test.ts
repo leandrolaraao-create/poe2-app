@@ -1,6 +1,6 @@
 // Cliente do jogo em inglês (padrão desde 17/12/2026): leitura do Ctrl+C e nomes na tela.
 import { hasTestEngine, testEnginePaths } from './enginePaths'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ModDictionary } from '../src/main/item/modDictionary'
@@ -58,8 +58,7 @@ describe('Ctrl+C do cliente em inglês', () => {
     ])
     expect(p.warnings).toEqual([])
   })
-  // Modo avançado: o formato dos cabeçalhos segue o leitor do PoB ("{ Prefix Modifier "Nome" ... }").
-  // Texto montado aqui; falta conferir com uma cópia real do jogo em inglês (tests/fixtures/ctrlc-en).
+  // Modo avançado: formato dos cabeçalhos conferido com as cópias reais do Leandro (tests/fixtures/ctrlc-en).
   it('modo avançado: mods pelo cabeçalho, sem faixas, sem dicionário', () => {
     const txt = [
       'Item Class: Rings', 'Rarity: Rare', 'Doom Loop', 'Ruby Ring', '--------',
@@ -100,4 +99,54 @@ describe.skipIf(!hasTestEngine())('Ctrl+C em inglês no motor do PoB', () => {
     expect(r.slots.length).toBeGreaterThan(0)
     expect(crossCheck({ critChance: p.shown.critChance }, r.item.props)).toEqual([])
   })
+})
+
+// Cópias reais do Leandro (17/12/2026, jogo 1.0, cliente em inglês, Ctrl+Alt+C).
+const realDir = resolve(__dirname, 'fixtures/ctrlc-en')
+const real: Record<string, { base: string; slots: string[]; lines: number }> = {
+  '01-unico-varinha.txt': { base: 'Bone Wand', slots: ['Weapon 1'], lines: 5 },
+  '02-raro-elmo.txt': { base: 'Twig Circlet', slots: ['Helmet'], lines: 5 },
+  '03-magico-anel.txt': { base: 'Iron Ring', slots: ['Ring 1', 'Ring 2'], lines: 3 },
+  '04-raro-peitoral.txt': { base: 'Hermit Garb', slots: ['Body Armour'], lines: 5 },
+  '05-magico-amuleto.txt': { base: 'Jade Amulet', slots: ['Amulet'], lines: 3 },
+  '06-raro-luvas.txt': { base: 'Stocky Mitts', slots: ['Gloves'], lines: 4 }
+}
+
+describe('6 itens reais do cliente em inglês: leitura', () => {
+  it('todas as cópias da pasta estão na lista', () => {
+    expect(readdirSync(realDir).filter((f) => f.endsWith('.txt')).sort()).toEqual(Object.keys(real).sort())
+  })
+  for (const [f, exp] of Object.entries(real)) {
+    it(`${f}: base, todas as linhas de mod e nenhum aviso`, () => {
+      const p = parseCtrlC(readFileSync(resolve(realDir, f), 'utf8'), dict, basesEn)
+      expect(p.baseEn).toBe(exp.base)
+      expect(p.advanced).toBe(true)
+      expect(p.warnings).toEqual([])
+      expect(p.lines.length).toBe(exp.lines)
+      expect(p.lines.every((l) => l.status === 'traduzida' && !/\(\d/.test(l.en!))).toBe(true)
+    })
+  }
+  it('único: skill da arma e mods com "{ Unique Modifier }" sem categoria', () => {
+    const p = parseCtrlC(readFileSync(resolve(realDir, '01-unico-varinha.txt'), 'utf8'), dict, basesEn)
+    expect(p.name).toBe('Sanguine Diviner')
+    expect(p.lines[0]).toMatchObject({ kind: 'implicit', en: 'Grants Skill: Level 1 Bone Blast' })
+    expect(p.lines[1]).toMatchObject({ kind: 'explicit', en: '36% more Spell Damage' })
+  })
+})
+
+describe.skipIf(!hasTestEngine())('6 itens reais do cliente em inglês no motor do PoB', () => {
+  const engine = new EngineProcess(testEnginePaths())
+  beforeAll(async () => {
+    await engine.request('load_xml', { xml: readFileSync(resolve(__dirname, 'fixtures/build-a.xml'), 'utf8') })
+  })
+  afterAll(() => engine.stop())
+  for (const [f, exp] of Object.entries(real)) {
+    it(`${f}: o PoB entende todas as linhas, acha o slot, e armadura/ES batem com o jogo`, async () => {
+      const p = parseCtrlC(readFileSync(resolve(realDir, f), 'utf8'), dict, basesEn)
+      const r = await engine.request('compare', { raw: toPobRaw(p).raw })
+      expect(r.slots.map((s) => s.slot)).toEqual(exp.slots)
+      expect(r.item.unsupportedLines).toEqual([])
+      expect(crossCheck(p.shown, r.item.props)).toEqual([])
+    })
+  }
 })

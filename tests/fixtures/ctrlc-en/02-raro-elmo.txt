@@ -1,0 +1,21 @@
+Item Class: Helmets
+Rarity: Rare
+Dusk Glance
+Twig Circlet
+--------
+Energy Shield: 19
+--------
+Requires: Level 8
+--------
+Item Level: 12
+--------
+{ Prefix Modifier "Healthy" (Tier: 9) — Life }
++27(20-29) to maximum Life
+{ Prefix Modifier "Cobalt" (Tier: 9) — Mana }
++21(15-24) to maximum Mana
+{ Suffix Modifier "of Plunder" (Tier: 3) }
+6(6-10)% increased Rarity of Items found
+{ Suffix Modifier "of the Newt" (Tier: 8) — Life }
+1.9(1-2) Life Regeneration per second
+{ Suffix Modifier "of the Student" (Tier: 8) — Attribute }
++11(9-12) to Intelligence
