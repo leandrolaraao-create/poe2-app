@@ -449,6 +449,7 @@ async function changeMainSkill(group: number, active: number): Promise<BuildSumm
   await refreshOverlaySkills()
   await recalcRanked()
   mainWindow?.webContents.send('build:summary', value)
+  paralelo.mudou() // a habilidade comparada no guia em paralelo segue a principal da lateral
   return value
 }
 
@@ -1192,6 +1193,7 @@ if (firstInstance) app.whenReady().then(() => {
   })
   ipcMain.handle('paralelo:parar', () => { paralelo.parar(); return paralelo.estado })
   ipcMain.handle('paralelo:estado', () => paralelo.estado)
+  ipcMain.handle('paralelo:skill', (_e, nome: unknown) => { paralelo.escolherSkill(typeof nome === 'string' ? nome : undefined); return paralelo.estado })
   ipcMain.handle('ref:etapa', (_e, sel: unknown) => comRef((w) => w.request('ref_profile', selRef(sel))))
   // Fase 15e: peças-chave da referência (etapa escolhida; a habilidade X é achada pelo nome)
   ipcMain.handle('ref:pecas', (_e, sel: unknown, skillName: unknown) => comRef(async (w) => {

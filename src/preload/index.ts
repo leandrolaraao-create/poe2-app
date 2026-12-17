@@ -103,6 +103,7 @@ const api: AppApi = {
   cambio: (atualizar) => ipcRenderer.invoke('cambio:tabela', !!atualizar),
   abrirTrade: (url) => ipcRenderer.invoke('trade:abrir', String(url)),
   consultarTrade: (at) => ipcRenderer.invoke('trade:consultar', String(at)),
+  paraleloSkill: (nome) => ipcRenderer.invoke('paralelo:skill', nome ?? ''),
   onParalelo: (cb) => {
     ipcRenderer.on('paralelo', (_e, r) => cb(r))
   }

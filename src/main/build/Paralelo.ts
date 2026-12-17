@@ -6,7 +6,7 @@ import { EngineProcess, type EnginePaths } from '../engine/EngineProcess'
 import type { AppSettings } from '@shared/ipc'
 import type { EquippedSlot, PlannerConv, SkillList } from '@shared/engine'
 import type { GemGroups, RefProfile, TreeState } from '@shared/montar'
-import { metasDaRef, PCT_REF_PADRAO } from '@shared/refProfile'
+import { danoPorSkill, metasDaRef, PCT_REF_PADRAO } from '@shared/refProfile'
 import { pesosDe } from '@shared/nota'
 import { evaluate } from '@shared/evaluate'
 import {
@@ -44,6 +44,8 @@ export class Paralelo {
   private guiaXml?: string
   private varXml?: string
   private tracks: Track[] = []
+  /** habilidade comparada nas três colunas, escolhida pela pessoa; vazio = a principal da lateral */
+  private skillEscolhida?: string
   /** contador de rodadas: uma nova cancela a anterior */
   private rodada = 0
   private nivelUsado?: number
@@ -75,6 +77,14 @@ export class Paralelo {
     this.cmp = undefined
     this.cmpTem = undefined
     this.d.enviar(this.estado)
+  }
+
+  /** troca a habilidade comparada (vazio = volta a seguir a principal da lateral) e refaz a procura */
+  escolherSkill(nome?: string): void {
+    this.skillEscolhida = nome || undefined
+    this.publicar({ skillEscolhida: this.skillEscolhida })
+    this.cmpTem = undefined
+    if (this.fonte) void this.rodar(false)
   }
 
   /** a build da pessoa mudou (importou, atualizou, equipou): refaz a procura um pouco depois (junta mudanças seguidas) */
@@ -150,10 +160,6 @@ export class Paralelo {
       await this.preparar(w, this.guiaXml!)
       const prof = (await w.request('ref_profile', {})) as RefProfile
       const sk = (await w.request('skills', {})) as SkillList
-      const mg = sk.groups.find((x) => x.index === sk.mainGroup)
-      this.tracks = mg ? [{ group: mg.index, active: mg.mainActive ?? 1 }] : []
-      const skill = mg?.actives.find((a) => a.index === this.tracks[0]?.active)?.name
-      const { metas } = metasDaRef(prof, skill, PCT_REF_PADRAO)
       const st = this.d.settings()
       const pesos = pesosDe(st.notaObjetivo, st.notaPesoDano)
       const gEq = await w.request('equipped', {})
@@ -166,13 +172,36 @@ export class Paralelo {
       let voce: ReturnType<typeof colunaDe>
       let euEq: EquippedSlot[] = []
       let eu: { xml: string; arv: TreeState; gem: GemGroups; mesmaClasse: boolean; skills: SkillList } | undefined
+      let suaPrincipal: string | undefined
       if (temPersonagem && e) {
-        const s = await e.request('summary', {})
-        voce = colunaDe(s)
+        const pe = (await e.request('ref_profile', {})) as RefProfile
+        const s = pe.summary
+        suaPrincipal = s.mainSkill?.name
+        voce = colunaDe(s, danoPorSkill(pe))
         euEq = await e.request('equipped', {})
-        eu = { xml: (await e.request('export_xml', {})).xml, arv: await e.request('tree_state', {}), gem: await e.request('gem_groups', {}), mesmaClasse: s.className === prof.summary.className, skills: await e.request('skills', {}) }
+        eu = { xml: (await e.request('export_xml', {})).xml, arv: await e.request('tree_state', {}), gem: await e.request('gem_groups', {}), mesmaClasse: s.className === prof.summary.className, skills: pe.skills ?? (await e.request('skills', {})) }
       }
-      this.publicar({ fase: 'procurando melhorias', metas, colunas: { voce, guia: colunaDe(prof.summary) } })
+
+      // REGRA GLOBAL (Leandro 17/12): a mesma habilidade nas três colunas. Padrão = a principal escolhida na lateral;
+      // a pessoa pode trocar. A variação é procurada pelo dano dessa habilidade no guia (se o guia a tiver).
+      const mg = sk.groups.find((x) => x.index === sk.mainGroup)
+      const principalGuia = mg?.actives.find((a) => a.index === (mg.mainActive ?? 1))?.name
+      const skill = this.skillEscolhida ?? suaPrincipal ?? principalGuia
+      let tg: Track | undefined
+      for (const gr of sk.groups) {
+        if (gr.enabled === false) continue
+        for (const a of gr.actives) if (skill && a.name === skill && !tg) tg = { group: gr.index, active: a.index }
+      }
+      if (!tg && mg) tg = { group: mg.index, active: mg.mainActive ?? 1 }
+      this.tracks = tg ? [tg] : []
+      const noGuia = !!skill && danoPorSkill(prof).has(skill)
+      const { metas } = metasDaRef(prof, noGuia ? skill : principalGuia, PCT_REF_PADRAO)
+      const avisoSkill = skill && !noGuia ? `O guia não usa ${this.d.gemaPt(skill)}: a melhor variação foi procurada pelo dano de ${principalGuia ? this.d.gemaPt(principalGuia) : 'a principal do guia'}.` : undefined
+      const lista = new Set<string>()
+      for (const k of Object.keys(voce?.danos ?? {})) lista.add(k)
+      for (const k of danoPorSkill(prof).keys()) lista.add(k)
+      this.publicar({ skill, skillEscolhida: this.skillEscolhida, skills: [...lista].sort(), avisoSkill })
+      this.publicar({ fase: 'procurando melhorias', metas, colunas: { voce, guia: colunaDe(prof.summary, danoPorSkill(prof)) } })
 
       // 2) a variação: o guia com as trocas que superam
       const meus = euEq.filter((x) => x.raw).map((x) => ({ slot: x.slot, raw: x.raw!, name: x.item?.name ?? x.slot }))
@@ -183,7 +212,7 @@ export class Paralelo {
       if (!vale()) return
       this.varXml = v.melhorias.length ? v.xml : undefined
       this.cmpTem = undefined
-      const varSum = v.melhorias.length ? await w.request('summary', {}) : undefined
+      const varProf = v.melhorias.length ? ((await w.request('ref_profile', {})) as RefProfile) : undefined
 
       // 3) passos do guia medidos na build da pessoa (o que falta para chegar no guia)
       let passos: ParaleloEstado['passosGuia'] = []
@@ -200,7 +229,7 @@ export class Paralelo {
       const ms = Date.now() - t0
       this.publicar({
         fase: 'pronto', melhorias: v.melhorias, motivos: v.motivos, passosGuia: passos, proximos: juntarProximos(passos, v.melhorias),
-        colunas: { ...this.estado.colunas, variacao: varSum ? colunaDe(varSum) : this.estado.colunas?.guia }, em: new Date().toISOString(), ms
+        colunas: { ...this.estado.colunas, variacao: varProf ? colunaDe(varProf.summary, danoPorSkill(varProf)) : this.estado.colunas?.guia }, em: new Date().toISOString(), ms
       })
       this.d.log(`guia em paralelo: etapa ${this.estado.guia?.etapa} no nível ${this.estado.guia?.nivel}, ${v.melhorias.length} melhoria(s), ${passos.length} passo(s) do guia em ${ms} ms`)
     } catch (err) {

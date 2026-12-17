@@ -387,6 +387,8 @@ export interface AppApi {
   abrirTrade(url: string): Promise<boolean>
   /** fase 6c: consulta o trade para um item avaliado (um clique = uma consulta) */
   consultarTrade(at: string): Promise<import('./tradeLink').TradeResultado>
+  /** habilidade comparada nas três colunas; vazio = a principal da lateral */
+  paraleloSkill(nome?: string): Promise<import('./paralelo').ParaleloEstado>
   onParalelo(cb: (e: import('./paralelo').ParaleloEstado) => void): void
 }
 
