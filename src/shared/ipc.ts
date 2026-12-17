@@ -401,6 +401,9 @@ export interface SealPayload {
   /** título curto (ex.: slot comparado) */
   title?: string
   lines: string[]
+  /** U5: veredito em palavras (só no selo de um item avaliado) e o tom da cor */
+  palavra?: string
+  tom?: 'agora' | 'futuro' | 'neutro' | 'pior'
   /** some sozinho depois disso (ms) */
   ttlMs: number
 }

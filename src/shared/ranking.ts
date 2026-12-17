@@ -2,9 +2,9 @@
 // Ordem: primeiro quem não quebra nada; depois os critérios na ordem que o usuário escolheu (padrão DPS, EHP;
 // rankCriteria.ts), um de cada vez. Variação sem dado fica abaixo das que têm número. Nenhum peso inventado.
 
-import { formatExtra, useNote, type SkillDps, type SlotEvaluation } from './evaluate'
+import { describeBreak, formatExtra, useNote, type SkillDps, type SlotEvaluation } from './evaluate'
 import { criterionValue, DEFAULT_RANK_ORDER, type CriterionId, slotOrder } from './rankCriteria'
-import { notaConta, notaCurta } from './nota'
+import { notaConta, notaCurta, pctTxt } from './nota'
 
 export interface RankInput {
   /** identifica o item (texto copiado); avaliar de novo o mesmo item substitui a entrada antiga */
@@ -28,8 +28,8 @@ export interface RankedItem {
   /** a troca não muda nada que o app mostra (o selo diz "sem mudança") */
   unchanged: boolean
   /** grupo dentro do slot, cada um com a sua numeração:
-   *  agora = pode usar e não piora nem quebra; futuro = ainda não pode usar (falta nível/atributo), números "se pudesse usar";
-   *  pior = piora ou quebra algo da build */
+   *  agora = pode usar e melhora; futuro = melhora, mas ainda não pode usar (falta nível/atributo), números "se pudesse usar";
+   *  neutro = sem ganho claro (nota ±0%, ganha e perde, igual ou sem dado); pior = piora ou quebra algo da build */
   sub: Sub
   /** números a mais do PoB que mudam (▲/▼ prontos) */
   extras: string[]
@@ -44,6 +44,9 @@ export interface RankedItem {
   /** fase 4b: "nota +12%" e a conta */
   nota?: string
   notaConta?: string
+  /** U5 (Leandro 17/12, "um leigo sabe qual item equipar?"): o veredito em palavras e 1 ou 2 motivos */
+  veredito: string
+  motivos: string[]
 }
 
 export interface SlotGroup {
@@ -66,15 +69,42 @@ function desc(a: number | undefined, b: number | undefined): number {
   return b - a
 }
 
-export type Sub = 'agora' | 'futuro' | 'pior'
-export const SUB_LABEL: Record<Sub, string> = { agora: 'Melhoria agora', futuro: 'Melhoria futura', pior: 'Pior ou quebra a build' }
-const SUB_ORDER: Record<Sub, number> = { agora: 0, futuro: 1, pior: 2 }
+export type Sub = 'agora' | 'futuro' | 'neutro' | 'pior'
+export const SUB_LABEL: Record<Sub, string> = { agora: 'Equipe: melhor que o seu', futuro: 'Melhor quando puder usar', neutro: 'Sem ganho claro: não precisa trocar', pior: 'Não equipe: pior ou quebra a build' }
+const SUB_ORDER: Record<Sub, number> = { agora: 0, futuro: 1, neutro: 2, pior: 3 }
 
-/** ESCOLHA DO APP (aprovada pelo Leandro em 08/12): quebra ou piora vai para "pior", mesmo que ainda não dê para usar. */
+/** ESCOLHA DO APP (aprovada pelo Leandro em 08/12): quebra ou piora vai para "pior", mesmo que ainda não dê para usar.
+ * REGRA GLOBAL (Leandro 17/12): só é "melhoria" (agora ou futura) o que melhora de fato, isto é, veredito "melhor"
+ * (com a nota, nota acima de zero). Nota ±0% que ganha numa coisa e perde em outra ("misto"), "igual" e "sem dado" vão
+ * para "sem ganho claro" e nunca aparecem como melhoria. */
 export function subOf(e: SlotEvaluation): Sub {
   if (e.breaks.length > 0 || e.verdict === 'pior') return 'pior'
+  if (e.verdict !== 'melhor') return 'neutro'
   if (e.usability.canUse === false) return 'futuro'
   return 'agora'
+}
+
+const VEREDITO: Record<Sub, string> = { agora: 'Equipe', futuro: 'Guarde: melhor quando puder usar', neutro: 'Não precisa trocar', pior: 'Não equipe' }
+
+/** 1 ou 2 motivos curtos, só com números que o app já calcula (nota, quebras, o que falta para usar) */
+export function motivosDe(e: SlotEvaluation, sub: Sub = subOf(e)): string[] {
+  const out: string[] = []
+  if (e.breaks.length) out.push(describeBreak(e.breaks[0]!).replace(/^⚠\s*/, ''))
+  const n = e.nota
+  const parte = (v: number | undefined, mais: string, menos: string) =>
+    typeof v === 'number' && Math.abs(v) >= 0.05 ? `${pctTxt(v)} ${v > 0 ? mais : menos}` : undefined
+  const dano = parte(n?.dano, 'de dano', 'de dano')
+  const defesa = parte(n?.defesa, 'de golpes que você aguenta', 'de golpes que você aguenta')
+  if (sub === 'neutro') {
+    if (n && typeof n.valor === 'number') out.push(dano || defesa ? `o que ganha compensa o que perde (${[dano, defesa].filter(Boolean).join(', ')})` : 'não muda o seu dano nem os golpes que você aguenta')
+    else out.push(n?.aviso ?? 'o PoB não deu como comparar: sem dado')
+  } else {
+    // o motivo que pesa mais primeiro
+    const ps = [{ t: dano, v: Math.abs(n?.dano ?? 0) }, { t: defesa, v: Math.abs(n?.defesa ?? 0) }].filter((x) => x.t).sort((a, b) => b.v - a.v)
+    for (const p of ps) if (out.length < 2) out.push(p.t!)
+  }
+  if (sub === 'futuro') { const u = useNote(e.usability); if (u) out.push('falta ' + u) }
+  return out.slice(0, 2)
 }
 const later = (e: SlotEvaluation) => SUB_ORDER[subOf(e)]
 
@@ -116,7 +146,7 @@ export function rankBySlot(items: RankInput[], order: CriterionId[] = DEFAULT_RA
           return {
             rank, key: item.key, name: item.name, at: item.at, verdict: ev.verdict, breaks: ev.breaks.length, seal: ev.seal,
             dpsBefore: ev.dps.before, dpsAfter: ev.dps.after, unchanged: ev.seal.length === 1 && ev.seal[0] === UNCHANGED,
-            sub, useNote: useNote(ev.usability) || undefined, nota: ev.nota ? notaCurta(ev.nota) : undefined, notaConta: ev.nota ? notaConta(ev.nota) : undefined, extras: (ev.extras ?? []).map(formatExtra), changes: ev.changes ?? ev.seal, skills: ev.skills ?? [], others: ev.others ?? []
+            sub, veredito: VEREDITO[sub], motivos: motivosDe(ev, sub), useNote: useNote(ev.usability) || undefined, nota: ev.nota ? notaCurta(ev.nota) : undefined, notaConta: ev.nota ? notaConta(ev.nota) : undefined, extras: (ev.extras ?? []).map(formatExtra), changes: ev.changes ?? ev.seal, skills: ev.skills ?? [], others: ev.others ?? []
           }
         })
     }))

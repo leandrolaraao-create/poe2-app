@@ -107,6 +107,12 @@ function skillDelta(k: SkillDps): string {
 }
 const dpsTone = (a?: number, b?: number) => (a === undefined || b === undefined ? '' : b > a ? 'ganho' : b < a ? 'perda' : '')
 const mainSkill = computed(() => panel.value.skills.find((s) => s.selected)?.name)
+// U5 (Leandro 17/12): por padrão a janela mostra só o veredito e 1 ou 2 motivos; a conta inteira e a escolha das
+// habilidades ficam atrás de dois botões (lembrados entre sessões).
+const detalhes = ref(localStorage.getItem('painelDetalhes') === '1')
+const verSkills = ref(localStorage.getItem('painelSkills') === '1')
+watch(detalhes, (v) => { localStorage.setItem('painelDetalhes', v ? '1' : '0'); void nextTick(measure) })
+watch(verSkills, (v) => { localStorage.setItem('painelSkills', v ? '1' : '0'); void nextTick(measure) })
 
 // Fora do modo interativo a lista não rola (o mouse vai para o jogo): avisa quando tem mais itens escondidos embaixo.
 const list = ref<HTMLElement>()
@@ -174,8 +180,8 @@ function stop(): void {
       <div class="titles">
         <div class="title">Análises da sessão</div>
         <div v-if="mainSkill" class="subtitle">Dano por segundo de <b>{{ gemPt(mainSkill) }}</b></div>
-        <div v-if="panel.order?.length" class="subtitle">ordem: não quebra › {{ panel.order.join(' › ') }}</div>
-        <div v-if="panel.alvo" class="subtitle">alvo: {{ panel.alvo }}</div>
+        <div v-if="detalhes && panel.order?.length" class="subtitle">ordem: não quebra › {{ panel.order.join(' › ') }}</div>
+        <div v-if="detalhes && panel.alvo" class="subtitle">alvo: {{ panel.alvo }}</div>
       </div>
     </div>
     <template v-if="panel.editing">
@@ -189,19 +195,21 @@ function stop(): void {
           <svg viewBox="0 0 24 24"><path :d="slotIcon(g.slot)" /></svg>{{ slotName(g.slot) }}
         </button>
       </div>
-      <div v-if="panel.skills.length > 1" class="chips">
+      <div v-if="panel.skills.length > 1 && (verSkills || panel.editing)" class="chips">
         <span class="rowlabel">Principal</span>
         <button v-for="sk in panel.skills" :key="sk.group + '.' + sk.active" class="chip" :class="{ on: sk.selected }" :disabled="!!panel.busy" @click="chooseSkill(sk)">
           <svg viewBox="0 0 24 24"><path :d="STAT_ICON.dps" /></svg>{{ gemPt(sk.name) }}
         </button>
       </div>
-      <div v-if="panel.skills.length > 1" class="chips">
+      <div v-if="panel.skills.length > 1 && (verSkills || panel.editing)" class="chips">
         <span class="rowlabel">Acompanhar</span>
         <button v-for="sk in panel.skills" :key="'t' + sk.group + '.' + sk.active" class="chip track" :class="{ on: sk.tracked || sk.selected }" :disabled="!!panel.busy || sk.selected" :title="sk.selected ? 'principal: sempre aparece' : ''" @click="toggleTrack(sk)">
           <span class="box">{{ sk.selected ? '★' : sk.tracked ? '✓' : '' }}</span>{{ gemPt(sk.name) }}
         </button>
       </div>
       <div v-if="panel.groups.length || panel.errors.length" class="chips actions">
+ <button class="chip" :class="{ on: detalhes }" title="mostra a conta inteira de cada item (ganha/perde, outros efeitos)" @click="detalhes = !detalhes">{{ detalhes ? '▾' : '▸' }} Detalhes</button>
+        <button v-if="panel.skills.length > 1" class="chip" :class="{ on: verSkills }" title="trocar a habilidade principal ou acompanhar outras" @click="verSkills = !verSkills">{{ verSkills ? '▾' : '▸' }} Habilidades</button>
         <button class="chip clear" :class="{ confirm: confirmClear }" @click="clearClick">{{ confirmClear ? 'Clique de novo para apagar tudo' : 'Limpar' }}</button>
         <button v-if="canScroll" class="chip icon" title="Rolar para cima" @click="scrollBy(-1)">▲</button>
         <button v-if="canScroll" class="chip icon" title="Rolar para baixo" @click="scrollBy(1)">▼</button>
@@ -230,6 +238,11 @@ function stop(): void {
               <span v-if="row.item.nota" class="nota" :title="row.item.notaConta">{{ row.item.nota }}</span>
               <button class="close" title="Tirar este item da lista" @click="close([row.item.key])">✕</button>
             </div>
+            <div class="veredito" :class="row.item.sub">
+              <span class="vpal">{{ row.item.sub === 'agora' ? '▲' : row.item.sub === 'pior' ? '▼' : row.item.sub === 'futuro' ? '🔒' : '◆' }} {{ row.item.veredito }}</span>
+              <span v-if="row.item.motivos.length" class="vmot">{{ row.item.motivos.join(' · ') }}</span>
+            </div>
+            <template v-if="detalhes">
             <div v-if="row.item.useNote" class="lock"><svg viewBox="0 0 24 24"><path :d="STAT_ICON.cadeado" /></svg>{{ row.item.useNote }}<span class="if"> · números "se pudesse usar"</span></div>
             <div v-if="row.item.skills.length" class="skills">
               <div v-for="k in row.item.skills" :key="k.name" class="skill" :class="[dpsTone(k.before, k.after), { main: k.main }]">
@@ -261,6 +274,7 @@ function stop(): void {
               <div v-for="(o, oi) in row.item.others" :key="oi" class="other"><span class="mod">{{ o.split(' · ')[0] }}</span><span class="why">{{ o.split(' · ').slice(1).join(' · ') }}</span></div>
             </div>
             <div v-if="bandsOf(row.item.changes).length === 0 && !row.item.others.length" class="stats"><span class="stat">sem mudança</span></div>
+            </template>
           </div>
           <div v-else class="entry unchanged" :title="row.names.join(', ')">
             <div class="top">
@@ -352,9 +366,18 @@ function stop(): void {
 .panel .sub { display: flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; margin: 6px 0 3px; }
 .panel .sub svg { width: 12px; height: 12px; }
 .panel .sub .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ganho); }
+.panel .sub.neutro .dot { background: var(--cinza); }
+.panel .veredito { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 3px 0 2px; }
+.panel .veredito .vpal { font-weight: 700; font-size: 13.5px; text-transform: uppercase; letter-spacing: 0.04em; }
+.panel .veredito.agora .vpal { color: var(--ganho); }
+.panel .veredito.pior .vpal { color: var(--perda); }
+.panel .veredito.futuro .vpal { color: var(--ouro-claro); }
+.panel .veredito.neutro .vpal { color: var(--cinza); }
+.panel .veredito .vmot { font-size: 12px; color: var(--pergaminho); }
 .panel .sub.agora { color: var(--ganho); }
 .panel .sub.futuro { color: var(--ouro); }
 .panel .sub.pior { color: var(--perda); }
+.panel .sub.neutro { color: var(--cinza); }
 
 .panel .entry { position: relative; padding: 5px 8px 5px 10px; margin-bottom: 4px; border-radius: var(--raio-borda); background: rgba(32, 27, 23, 0.85); border-left: 3px solid var(--bronze); }
 .panel .entry.agora.melhor { border-left-color: var(--ganho); }
