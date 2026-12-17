@@ -10,10 +10,11 @@ import { gameNum } from '@shared/numFormat'
 import { gemPt } from '@shared/gemNames'
 import PecasChave, { type Travas } from './PecasChave.vue'
 import Roteiro from './Roteiro.vue'
+import Paralelo from './Paralelo.vue'
 import type { ImportResult, RefGuiaEtapa } from '@shared/ipc'
 import type { FaltaConfigRow } from '@shared/conditions'
 
-const props = defineProps<{ skills: SkillRef[]; versao: number; hasBuild?: boolean }>()
+const props = defineProps<{ skills: SkillRef[]; versao: number; hasBuild?: boolean; temPersonagem?: boolean }>()
 const emit = defineEmits<{ (e: 'metas', m: TreeMetas): void; (e: 'build', r: ImportResult): void; (e: 'travas', t: Travas): void }>()
 
 const code = ref('')
@@ -81,6 +82,16 @@ async function usarComoMinha(): Promise<void> {
   if (r) { emit('build', r); seguindo.value = true }
 }
 const seguindo = ref(false)
+// 0.1.80: seguir o guia em paralelo com o personagem; sem personagem, o guia vira a build antes
+async function seguirParalelo(): Promise<void> {
+  if (!props.temPersonagem && guia.value) {
+    const r = await run(window.app.refUsarComoMinha())
+    if (!r) return
+    emit('build', r)
+    seguindo.value = true
+  }
+  await run(window.app.paraleloSeguir({ ...sel.value }))
+}
 // a build do app mudou: a comparação acompanha sozinha (sem botão "Atualizar a minha build")
 watch(() => props.versao, () => { if (perfil.value && props.hasBuild) void atualizarMinha() })
 // a build chegou depois da referência (ex.: "Usar como a minha build"): já mostra a comparação
@@ -150,8 +161,14 @@ function usarMetas(): void {
         <template v-if="outras.length"><br />Outras com dano: {{ outras.map((x) => nomeSk(x.nome)).join(', ') }}.</template>
       </p>
       <div class="opts">
-        <button class="primario" :disabled="busy" @click="usarComoMinha">Seguir esta build</button>
-        <span class="muted mini">{{ seguindo ? 'Seguindo: o Ctrl+C compara os itens com esta build.' : 'Ela vira a sua build no app e o Ctrl+C passa a comparar os itens com ela.' }}</span>
+        <button class="primario" :disabled="busy" @click="seguirParalelo">{{ props.temPersonagem ? 'Seguir este guia' : 'Seguir esta build' }}</button>
+        <span class="muted mini">{{ props.temPersonagem
+          ? 'O seu personagem continua como a sua build. O app monta a etapa do guia que cabe no seu nível, procura trocas que superam o guia e o Ctrl+C dá a nota contra você, contra o guia e contra a melhor variação.'
+          : 'Ela vira a sua build no app e o app procura trocas que superam o guia. Carregue o seu personagem depois para comparar com ele.' }}</span>
+      </div>
+      <div v-if="props.temPersonagem" class="opts mini">
+        <button class="mini" :disabled="busy" @click="usarComoMinha">Usar o guia como a minha build</button>
+        <span class="muted">{{ seguindo ? 'Feito: o guia é a sua build no app.' : 'Troca o personagem pela build do guia (o Ctrl+C compara com ela).' }}</span>
       </div>
       <details class="mini">
         <summary>Detalhes{{ guia.faltam.length ? ` (${guia.faltam.length} sem dado)` : '' }}</summary>
@@ -162,6 +179,7 @@ function usarMetas(): void {
         <p v-if="guia.planejados.length" class="muted">O guia marca {{ guia.planejados.length }} nó(s) para depois (ainda não se ligam à árvore desta etapa): {{ guia.planejados.join(', ') }}.</p>
       </details>
     </div>
+    <Paralelo />
     <template v-if="sets && perfil">
       <div v-if="!guia" class="opts">
         <label>Árvore

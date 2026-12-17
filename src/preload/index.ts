@@ -79,6 +79,7 @@ const api: AppApi = {
   conditions: () => ipcRenderer.invoke('build:conditions'),
   explain: (stat, item) => ipcRenderer.invoke('build:explain', stat, item),
   setConditionsAuto: (on) => ipcRenderer.invoke('build:setConditionsAuto', on),
+  setComoNoJogo: (on) => ipcRenderer.invoke('build:setComoNoJogo', on),
   setConditionsHonest: (on) => ipcRenderer.invoke('build:setConditionsHonest', on),
   toggleOverlayEdit: () => ipcRenderer.invoke('overlay:toggleEdit'),
   clearOverlay: () => ipcRenderer.invoke('overlay:clear'),
@@ -95,6 +96,13 @@ const api: AppApi = {
   },
   onEvaluation: (cb) => {
     ipcRenderer.on('evaluation', (_e, r: EvaluationRecord) => cb(r))
+  },
+  paraleloSeguir: (sel) => ipcRenderer.invoke('paralelo:seguir', JSON.parse(JSON.stringify(sel ?? {}))),
+  paraleloParar: () => ipcRenderer.invoke('paralelo:parar'),
+  paraleloEstado: () => ipcRenderer.invoke('paralelo:estado'),
+  paraleloSkill: (nome) => ipcRenderer.invoke('paralelo:skill', nome ?? ''),
+  onParalelo: (cb) => {
+    ipcRenderer.on('paralelo', (_e, r) => cb(r))
   }
 }
 

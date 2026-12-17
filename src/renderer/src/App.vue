@@ -6,6 +6,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { lerLink, type LinkGuia } from '@shared/linkGuia'
 import SemPersonagem from './SemPersonagem.vue'
 import Inicio from './Inicio.vue'
+import Paralelo from './Paralelo.vue'
 import './theme/tokens.css'
 import HotkeyInput from './HotkeyInput.vue'
 import { hotKeyLabel } from '@shared/hotkeys'
@@ -111,6 +112,21 @@ const mainSel = computed(() => {
   const a = g?.actives.find((x) => x.name === build.value?.summary.mainSkill?.name)
   return g && a ? g.index + '.' + a.index : ''
 })
+// 0.1.79: a habilidade principal com os números do painel de habilidade do jogo
+const mainAtiva = computed(() => {
+  const g = skills.value?.groups.find((x) => x.index === skills.value?.mainGroup)
+  return g?.actives.find((x) => x.name === build.value?.summary.mainSkill?.name)
+})
+const estagiosLista = computed(() => {
+  const e = build.value?.summary.estagios
+  return Array.isArray(e) ? e : []
+})
+// 0.1.80 (Leandro 17/12): chave global; o padrão é o mínimo do PoB
+async function setComoNoJogo(on: boolean): Promise<void> {
+  const r = await window.app.setComoNoJogo(on)
+  settings.value = await window.app.getSettings()
+  if (r.ok && build.value) build.value = { ...build.value, summary: r.value }
+}
 function openLogs(): void { void window.app.openLogs() }
 async function loadDiag(): Promise<void> { diag.value = await window.app.getDiagnostics() }
 // Leandro 13/12: exportar o estado. Lê cada campo de cada aba (também as escondidas) com o título da seção e o rótulo.
@@ -295,7 +311,7 @@ onMounted(async () => {
   // tecla de atualizar apertada no jogo
   window.app.onRefreshed((r) => void applyImport({ ok: true, value: r }))
   window.app.onEvaluation((r) => {
-    evaluations.value = [r, ...evaluations.value].slice(0, 30)
+    evaluations.value = evaluations.value.some((x) => x.at === r.at) ? evaluations.value.map((x) => (x.at === r.at ? r : x)) : [r, ...evaluations.value].slice(0, 30)
   })
 })
 </script>
@@ -325,6 +341,7 @@ onMounted(async () => {
         <Inicio :tem-personagem="!!build" :personagem="build ? `${build.summary.className} ${build.summary.ascendancy ?? ''} · nível ${build.summary.level ?? 'sem dado'}` : undefined"
           :motor="status.state" :tecla-janela="settings?.panelKey ? hotKeyLabel(settings.panelKey) : undefined" :ctrl-c="settings?.copyKeys.ctrlC !== false"
           @ir="(t) => (tab = t as Tab)" @guia="irParaGuia" />
+        <Paralelo compacto @abrir="irParaGuia" />
       </div>
       <div v-show="tab === 'guiado'" class="pane" data-aba="guiado">
         <Guiado :has-build="!!build" :level="build?.summary.level" :source="build ? formatSource(build.source) : undefined" @build="(r) => applyImport({ ok: true, value: r })" @avancado="tab = 'montar'" />
@@ -434,7 +451,7 @@ onMounted(async () => {
         <Pacotes v-if="build" :skills="otimSkills" />
       </div>
       <div v-show="tab === 'montar'" class="pane" data-aba="montar">
-        <Montar :skills="otimSkills" :pesos="pesosAgora" :foco="settings?.notaFoco" :has-build="!!build" :level="build?.summary.level" :source="build ? formatSource(build.source) : undefined" @build="(r) => applyImport({ ok: true, value: r })" />
+        <Montar :skills="otimSkills" :pesos="pesosAgora" :foco="settings?.notaFoco" :has-build="!!build" :level="build?.summary.level" :source="build ? formatSource(build.source) : undefined" :tem-personagem="!!build && build.source.kind !== 'arquivo-build'" @build="(r) => applyImport({ ok: true, value: r })" />
       </div>
       <div v-show="tab === 'arvore'" class="pane" data-aba="arvore">
         <SemPersonagem v-if="!build" @ir="(t) => (tab = t as Tab)" />
@@ -623,11 +640,21 @@ onMounted(async () => {
               :key="g.index + '.' + a.index"
               :value="g.index + '.' + a.index"
             >
-              {{ gemPt(a.name) ?? '?' }} — dano por segundo {{ gameNum(a.CombinedDPS) }}
+              {{ gemPt(a.name) ?? '?' }} · {{ gameNum(a.CombinedDPS === undefined ? undefined : Math.round(a.CombinedDPS)) }}/s
               {{ a.disableReason ? '(desligada: ' + motivoPt(a.disableReason) + ')' : '' }}
             </option>
           </template>
         </select>
+      </label>
+      <div v-if="mainAtiva" class="muted mini painel">
+        <template v-if="mainAtiva.painel">Como no painel de habilidade do jogo: <b>{{ mainAtiva.painel.dps !== undefined ? gameNum(Math.round(mainAtiva.painel.dps)) + ' por segundo' : 'sem dano por segundo' }}</b>, {{ gameNum(Math.round(mainAtiva.painel.golpe * 10) / 10) }} por golpe.
+          O jogo não conta o inimigo nem o dano contínuo (sangramento, veneno, queimadura); o app conta os dois{{ mainAtiva.TotalDotDPS ? ` (${gameNum(Math.round(mainAtiva.TotalDotDPS))}/s contínuo)` : '' }}.</template>
+        <template v-else>Só dano contínuo: o painel do jogo não mostra golpe para ela.</template>
+        <template v-for="e in estagiosLista" :key="e.nome"><br />{{ gemPt(e.nome) ?? e.nome }}: contada com {{ e.estagios }} estágios (canalização cheia), como o painel do jogo.</template>
+      </div>
+      <label class="mini comojogo" title="Desligado: o mínimo do PoB (1 estágio, sem tempo de canalização). Ligado: habilidades com estágios no máximo, como o painel do jogo, para comparar os números com o jogo. Vale para o app inteiro.">
+        <input type="checkbox" :checked="settings?.comoNoJogo === true" @change="setComoNoJogo(($event.target as HTMLInputElement).checked)" />
+        Como no painel do jogo (estágios no máximo)
       </label>
       <div class="lbl" title="cada habilidade marcada ganha a sua linha de dano por segundo em cada item; o ranking usa a principal">Acompanhar nas análises</div>
       <div class="track">
@@ -704,6 +731,7 @@ tr.parado td { opacity: 0.6; }
 .side .sidehead { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; padding-bottom: 4px; margin-bottom: 8px; border-bottom: 1px solid var(--bronze); }
 .side .nomep { font-size: 15px; }
 .side select { width: 100%; }
+.side .painel { margin-top: 4px; line-height: 1.35; }
 .side .rodape { margin-top: 12px; }
 .kvs { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 4px; }
 .kv { display: flex; gap: 8px; align-items: baseline; }
@@ -735,4 +763,5 @@ strong, b { color: var(--ouro-claro); }
 .muted { color: var(--cinza); }
 .erro { color: var(--perda); }
 .stats th { text-align: left; padding-right: 1rem; }
+.comojogo { display: block; margin: 4px 0 8px; }
 </style>

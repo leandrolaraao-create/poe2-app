@@ -72,6 +72,8 @@ export interface BuildSummary {
   resistPenalty?: number
   /** fase 3: o inimigo que o PoB usa na conta */
   alvo?: AlvoInfo
+  /** 0.1.79: habilidades contadas com os estágios no máximo (canalizar e soltar), como o painel do jogo */
+  estagios?: { nome: string; estagios: number }[] | Record<string, never>
   /** E1: versão da árvore da build (ex. "0_5") e a mais nova que o motor tem (ex. "1_0") */
   arvore?: { atual?: string; ultima?: string }
   /** E1: resultado de tree_convert */
@@ -99,7 +101,19 @@ export interface SkillGroup {
   enabled: boolean
   slot?: string
   mainActive?: number
-  actives: { index: number; name?: string; disableReason?: string; CombinedDPS?: number }[]
+  actives: {
+    index: number
+    name?: string
+    disableReason?: string
+    CombinedDPS?: number
+    /** 0.1.79: dano de golpe por segundo, golpe médio e dano contínuo do PoB (contra o alvo escolhido) */
+    TotalDPS?: number
+    AverageHit?: number
+    TotalDotDPS?: number
+    Speed?: number
+    /** 0.1.79: o que o painel de habilidade do jogo mostra: sem o inimigo e sem dano contínuo */
+    painel?: { golpe: number; dps?: number }
+  }[]
 }
 
 export interface SkillList {
@@ -219,6 +233,7 @@ export interface EngineCommands {
   support_set: { params: { group: number; supports: { id: string; level?: number }[] }; result: BuildSummary }
   /** fase 15e: peças-chave (teste de remoção de cada peça e de pares candidatos) */
   set_focus: { params: { key: string }; result: { key: string } }
+  set_como_jogo: { params: { on: boolean }; result: { on: boolean; summary?: BuildSummary } }
   /** E5a: detector de pacotes (só leitura) */
   pacotes: { params: { tracks: { group: number; active: number }[]; maxPecas?: number }; result: import('./pacotes').PacotesResult }
   /** E3: regras do app (stats dos dados do jogo que o PoB não lê) e o estado de cada uma */

@@ -92,6 +92,8 @@ export interface AppSettings {
   conditionsAuto: boolean
   /** peça 4: desliga as caixas da Configuração ligadas sem nada na build que aplique o estado (a referência fica com a do autor) */
   conditionsHonest: boolean
+  /** 0.1.80 (Leandro 17/12): habilidades com estágios no máximo, como o painel do jogo; desligado = o mínimo do PoB */
+  comoNoJogo: boolean
   /** posição e tamanho da janela de análise, em % da janela do jogo */
   panelRect: PanelRect
 }
@@ -173,6 +175,8 @@ export interface EvaluationRecord {
   conditions?: import('./conditions').ConditionRow[]
   /** texto do item no formato do PoB ("Por que esse número?" com o item trocado) */
   pobRaw?: string
+  /** 0.1.80: guia em paralelo: nota contra o guia e contra a variação */
+  paralelo?: import('./paralelo').ParaleloItem
 }
 
 /** Medições para o teste no PC (etapa 9). */
@@ -323,6 +327,8 @@ export interface AppApi {
   conditions(): Promise<Result<import('./conditions').ConditionView>>
   /** liga/desliga as caixas que o app liga sozinho; devolve a lista nova e o resumo da build */
   setConditionsAuto(on: boolean): Promise<Result<{ view: import('./conditions').ConditionView; summary: BuildSummary }>>
+  /** 0.1.80: chave "Como no painel do jogo" (estágios no máximo) para o app inteiro */
+  setComoNoJogo(on: boolean): Promise<Result<BuildSummary>>
   setConditionsHonest(on: boolean): Promise<Result<{ view: import('./conditions').ConditionView; summary: BuildSummary }>>
   getSettings(): Promise<AppSettings>
   setSettings(s: AppSettings): Promise<AppSettings>
@@ -332,6 +338,13 @@ export interface AppApi {
   /** o personagem foi atualizado pela tecla no jogo */
   onRefreshed(cb: (r: ImportResult) => void): void
   evaluateText(text: string): Promise<void>
+  /** 0.1.80: seguir o guia aberto em paralelo (você agora / guia / melhor variação) */
+  paraleloSeguir(sel?: { spec?: number; itemSet?: number | string; skillSet?: number | string; configSet?: number | string }): Promise<Result<import('./paralelo').ParaleloEstado>>
+  paraleloParar(): Promise<import('./paralelo').ParaleloEstado>
+  paraleloEstado(): Promise<import('./paralelo').ParaleloEstado>
+  /** habilidade comparada nas três colunas; vazio = a principal da lateral */
+  paraleloSkill(nome?: string): Promise<import('./paralelo').ParaleloEstado>
+  onParalelo(cb: (e: import('./paralelo').ParaleloEstado) => void): void
 }
 
 /** Selo perto do cursor (Fase 1). */

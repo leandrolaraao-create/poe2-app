@@ -40,6 +40,9 @@ import { EngineUpdater } from './engine/EngineUpdater'
 import pobAprovado from '../../engine/pob-aprovado.json'
 import { existsSync, readFileSync, unlinkSync } from 'node:fs'
 import { BuildService } from './build/BuildService'
+import { Paralelo } from './build/Paralelo'
+import { linhasParalelo } from '@shared/paralelo'
+import { gemPt } from '@shared/gemNames'
 import { ItemEvaluator } from './item/ItemEvaluator'
 import { Overlay } from './overlay/Overlay'
 import { attachToGame } from './overlay/attach'
@@ -72,6 +75,20 @@ function applyMarkerMode(): void {
 }
 let settings: Settings
 let mainWindow: BrowserWindow | undefined
+// 0.1.80: guia em paralelo (você agora / guia / melhor variação). A build da pessoa é o personagem quando ela não veio
+// do próprio guia (.build); sem personagem, a variação parte do guia sem os itens dela.
+const paralelo = new Paralelo({
+  paths: () => enginePaths,
+  principal: () => (buildLoaded ? engine : undefined),
+  temPersonagem: () => buildLoaded && !!builds && builds.currentSource?.kind !== 'arquivo-build',
+  settings: () => settings.get(),
+  condicoes: (w, st) => condWorker(w, st),
+  enviar: (e) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('paralelo', e) },
+  log: (m) => log(m),
+  slotPt: (x) => SLOT_PT[x] ?? x,
+  noPt: (id, en) => (en ? nodePt(id, en) ?? (gameTermsEn() ? en : `${en} (en)`) : String(id)),
+  gemaPt: (en) => gemPt(en) ?? en
+})
 let keyGate: KeyGate | undefined
 let panelGate: KeyGate | undefined
 let clearGate: KeyGate | undefined
@@ -225,6 +242,15 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
   const parados = (out.conditions ?? []).filter((r) => r.status === 'inativo').length
   if (parados > 0) c.lines.push(`⚠ ${parados} mod${parados > 1 ? 's' : ''} parado${parados > 1 ? 's' : ''} na sua build (nada aplica o estado)`)
   showAndRemember(text, { verdict: c.verdict, title: c.title, lines: c.lines, ttlMs: sealTtl() })
+  // 0.1.80: guia em paralelo: a nota do item contra o guia e contra a variação (motor do Ctrl+C, depois do selo)
+  if (paralelo.ativo && out.pobRaw) {
+    const p = await paralelo.avaliarItem(out.pobRaw)
+    if (p) {
+      record.paralelo = p
+      mainWindow?.webContents.send('evaluation', record)
+      if (lastSeal?.text === text) showAndRemember(text, { verdict: c.verdict, title: c.title, lines: [...c.lines, ...linhasParalelo(p, (s) => SLOT_PT[s] ?? s)], ttlMs: sealTtl() })
+    }
+  }
   if (out.pobRaw) lastEquipable = { name: out.itemName ?? out.evaluation.item.name ?? 'item', raw: out.pobRaw, slots: out.evaluation.slots }
   // Janela de análise no overlay: ranking por slot da sessão.
   overlay.addRanked({ key: text, name: out.itemName ?? out.evaluation.item.name ?? 'item', at: record.at, slots: out.evaluation.slots }, cursor)
@@ -253,6 +279,7 @@ async function equipLast(): Promise<void> {
     await refreshOverlaySkills()
     await recalcRanked()
     mainWindow?.webContents.send('build:summary', summary)
+    paralelo.mudou()
   } catch (err) {
     overlay.showSeal({ verdict: 'erro', lines: [`não deu para equipar: ${(err as Error).message}`], ttlMs: sealTtl() })
   }
@@ -313,6 +340,7 @@ async function changeMainSkill(group: number, active: number): Promise<BuildSumm
   await refreshOverlaySkills()
   await recalcRanked()
   mainWindow?.webContents.send('build:summary', value)
+  paralelo.mudou() // a habilidade comparada no guia em paralelo segue a principal da lateral
   return value
 }
 
@@ -379,6 +407,7 @@ async function afterImport(r: ImportResult): Promise<ImportResult> {
   overlay.clearPanel()
   lastSeal = undefined
   await refreshOverlaySkills()
+  paralelo.mudou()
   return r
 }
 
@@ -398,6 +427,7 @@ async function loadPobFile(file: string, keepRanking: boolean): Promise<ImportRe
   if (cs) out = { ...out, summary: cs }
   await refreshOverlaySkills()
   await recalcRanked()
+  paralelo.mudou()
   return out
 }
 
@@ -589,6 +619,7 @@ if (firstInstance) app.whenReady().then(() => {
   // Se o jogo rodar como administrador e o app não, o Windows não deixa a escuta ver as teclas do jogo.
   if (process.platform === 'win32') execFile('net', ['session'], { windowsHide: true }, (err) => log(`app ${err ? 'sem' : 'com'} permissão de administrador`))
   settings = new Settings(join(app.getPath('userData'), 'config.json'))
+  EngineProcess.comoNoJogo = settings.get().comoNoJogo
   setGameTermsLang(settings.get().gameTerms)
   applyMarkerMode()
   ipcMain.handle('app:openLogs', () => shell.openPath(join(app.getPath('userData'), 'logs')))
@@ -1011,6 +1042,25 @@ if (firstInstance) app.whenReady().then(() => {
       return { ok: true, value: await afterImport(r) }
     } catch (err) { return { ok: false, error: (err as Error).message } }
   })
+  // 0.1.80: seguir o guia aberto em paralelo com o personagem (a build do app não muda). Sem personagem, o guia vira a
+  // build da pessoa antes (como o "Usar como a minha build") e a variação parte dele.
+  ipcMain.handle('paralelo:seguir', async (_e, sel: unknown): Promise<Result<import('@shared/paralelo').ParaleloEstado>> => {
+    if (!refXml) return { ok: false, error: 'abra o guia primeiro' }
+    const nome = guia?.etapas[guia.atual]?.nome ?? 'build de referência'
+    if (guia && refArquivo) {
+      paralelo.seguir({ tipo: 'etapas', nome: nome.replace(/^.*? - /, ''), etapas: guia.etapas.map((x) => ({ nome: x.nome, dados: x.dados })), escolhida: guia.atual, nivel: refArquivo.level })
+    } else {
+      // código do PoB: a etapa escolhida na tela (árvore, itens, gemas) vira o guia
+      const r = await comRef(async (w) => { await w.request('ref_profile', selRef(sel)); return (await w.request('export_xml', {})).xml })
+      if (!r.ok) return r
+      paralelo.seguir({ tipo: 'xml', nome, xml: r.value })
+    }
+    log('guia em paralelo: seguindo')
+    return { ok: true, value: paralelo.estado }
+  })
+  ipcMain.handle('paralelo:parar', () => { paralelo.parar(); return paralelo.estado })
+  ipcMain.handle('paralelo:estado', () => paralelo.estado)
+  ipcMain.handle('paralelo:skill', (_e, nome: unknown) => { paralelo.escolherSkill(typeof nome === 'string' ? nome : undefined); return paralelo.estado })
   ipcMain.handle('ref:etapa', (_e, sel: unknown) => comRef((w) => w.request('ref_profile', selRef(sel))))
   // Fase 15e: peças-chave da referência (etapa escolhida; a habilidade X é achada pelo nome)
   ipcMain.handle('ref:pecas', (_e, sel: unknown, skillName: unknown) => comRef(async (w) => {
@@ -1223,6 +1273,22 @@ if (firstInstance) app.whenReady().then(() => {
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     try {
       return { ok: true, value: await conditionsNow() }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  // 0.1.80 (Leandro 17/12): padrão = o mínimo do PoB; a chave liga os estágios no máximo, como o painel do jogo
+  ipcMain.handle('build:setComoNoJogo', async (_e, on: unknown): Promise<Result<BuildSummary>> => {
+    settings.set({ ...settings.get(), comoNoJogo: on === true })
+    EngineProcess.comoNoJogo = on === true
+    paralelo.reiniciarCmp()
+    paralelo.mudou()
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try {
+      const r = await engine.request('set_como_jogo', { on: on === true })
+      log(`como no painel do jogo: ${on === true ? 'ligado' : 'desligado'}`)
+      await recalcRanked()
+      const summary = r.summary ?? (await engine.request('summary', {}))
+      mainWindow?.webContents.send('build:summary', summary)
+      return { ok: true, value: summary }
     } catch (err) { return { ok: false, error: (err as Error).message } }
   })
   ipcMain.handle('build:setConditionsHonest', async (_e, on: unknown) => {
@@ -1477,6 +1543,7 @@ app.on('before-quit', () => {
   setTimeout(() => { log('fechamento demorou: encerrando à força'); app.exit(0) }, 3000).unref()
   // saiu direito: sem sinal de vida, a próxima cópia não procura sobras
   if (firstInstance) try { unlinkSync(aliveFile) } catch { /* já não existe */ }
+  paralelo.fechar()
   void engine?.stop()
 })
 
