@@ -15,6 +15,8 @@ window.overlay.onSeal((p) => {
 <template>
   <div v-if="seal" class="seal" :class="seal.verdict" :style="{ left: seal.x + 18 + 'px', top: seal.y + 18 + 'px' }">
     <div v-if="seal.title" class="title">{{ seal.title }}</div>
+    <!-- U5 (Leandro 17/12): a cor da borda sozinha não diz nada para um leigo (nem para quem é daltônico) -->
+    <div v-if="seal.palavra" class="palavra" :class="seal.tom">{{ seal.palavra }}</div>
     <div v-for="(l, i) in seal.lines" :key="i">{{ l }}</div>
   </div>
 </template>
@@ -25,6 +27,11 @@ window.overlay.onSeal((p) => {
   color: #fff; background: rgba(40, 40, 46, 0.92); border-left: 4px solid #888; pointer-events: none; max-width: 360px;
 }
 .seal .title { font-weight: 400; font-size: 12px; opacity: 0.8; }
+.seal .palavra { font-weight: 800; letter-spacing: 0.03em; }
+.seal .palavra.agora { color: #3ccf6e; }
+.seal .palavra.pior { color: #ff5a5a; }
+.seal .palavra.futuro { color: #e8c77a; }
+.seal .palavra.neutro { color: #c9c9d1; }
 .seal.melhor { border-left-color: #3ccf6e; }
 .seal.pior, .seal.erro { border-left-color: #ff5a5a; }
 .seal.misto, .seal.igual, .seal.sem-dado { border-left-color: #9a9aa5; }
