@@ -7,3 +7,4 @@ vendor/
 *.tsbuildinfo
 /build/
 bench/resultado/
+relatorios/
