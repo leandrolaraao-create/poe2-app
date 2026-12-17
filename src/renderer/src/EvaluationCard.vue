@@ -8,6 +8,9 @@ import { describeBreak, ELEMENT_PT, useNote, type Delta } from '@shared/evaluate
 import { SLOT_PT } from '@shared/sealFormat'
 import { inject } from 'vue'
 import type { ExplainStat } from '@shared/engine'
+import { textoHora, textoTaxas, numCurto, type RefMoeda } from '@shared/cambio'
+import { idade, type TradeResultado } from '@shared/tradeLink'
+import { ref } from 'vue'
 
 const props = defineProps<{ record: EvaluationRecord }>()
 type Ask = (stat: ExplainStat, item?: { raw: string; slot: string }, contexto?: string) => void
@@ -37,6 +40,15 @@ const COND_TXT: Record<string, string> = {
   'fonte-sem-caixa': 'a build aplica, mas o PoB não tem caixa para isso', 'sem-dado': 'o PoB não calcula (sem dado)'
 }
 const COND_CLS: Record<string, string> = { ativo: 'ok', inativo: 'parado', 'pode-ligar': 'liga', 'fonte-sem-caixa': '', 'sem-dado': 'sd' }
+const REF_PT: Record<RefMoeda, string> = { divine: 'Orbe Divino', exalted: 'Orbe Exaltado', chaos: 'Orbe do Caos' }
+function abrirTrade(): void { if (props.record.trade) void window.app.abrirTrade(props.record.tradeResultado?.url ?? props.record.trade.url) }
+const consultando = ref(false)
+const resultado = ref<TradeResultado>()
+async function consultar(): Promise<void> {
+  consultando.value = true
+  try { resultado.value = await window.app.consultarTrade(props.record.at) } finally { consultando.value = false }
+}
+const MOEDA: Record<string, string> = { exalted: 'Orbe Exaltado', divine: 'Orbe Divino', chaos: 'Orbe do Caos' }
 const PROP_PT: Record<string, string> = {
   armour: 'armadura', energyShield: 'escudo de energia', spirit: 'espírito', physMin: 'dano físico mín.', physMax: 'dano físico máx.',
   attackRate: 'ataques por segundo', critChance: 'chance de crítico'
@@ -47,6 +59,35 @@ const PROP_PT: Record<string, string> = {
   <article class="card">
     <h3>{{ record.itemName ?? 'Item' }} <span class="muted">{{ new Date(record.at).toLocaleTimeString('pt-BR') }}<template v-if="record.ms !== undefined"> · {{ record.ms }} ms</template></span></h3>
     <p v-if="!record.ok" class="erro">{{ record.error }}</p>
+    <div v-if="record.cambio" class="cambio">
+      <b>Câmbio oficial da GGG · {{ record.cambio.liga || 'liga sem dado' }}</b>
+      <template v-if="record.cambio.preco">
+        <div>1 = {{ textoTaxas(record.cambio.preco) }}<template v-if="record.cambio.pilha && record.cambio.pilha > 1"> · pilha de {{ record.cambio.pilha }} = {{ textoTaxas(record.cambio.preco, record.cambio.pilha) }}</template></div>
+        <table>
+          <tr v-for="(t, r) in record.cambio.preco.taxas" :key="r">
+            <th>em {{ REF_PT[r as RefMoeda] }}</th>
+            <td>média {{ numCurto(t!.media) }} · faixa {{ numCurto(t!.faixa[0]) }} a {{ numCurto(t!.faixa[1]) }} · negociados {{ t!.volumeItem.toLocaleString('pt-BR') }}</td>
+          </tr>
+        </table>
+        <p class="muted small">Média = quantidade negociada de um lado ÷ do outro, na hora {{ textoHora(record.cambio.horaIni) }} (hora do seu PC). A GGG não publica a hora em curso. A faixa vem das ofertas da hora e pode ter pontas isoladas.</p>
+      </template>
+      <p v-else class="muted">{{ record.cambio.semDado }}</p>
+    </div>
+    <div v-if="record.trade" class="trade">
+      <button @click="abrirTrade">🔎 Abrir no trade oficial ({{ record.trade.liga }})</button>
+      <span class="muted small"> abre o site da GGG no navegador com {{ record.trade.filtros.filter((f) => !f.desligado).length }} mod(s) ligados e {{ record.trade.filtros.filter((f) => f.desligado).length }} desligados; o app não consulta o site</span>
+      <button :disabled="consultando" @click="consultar">{{ consultando ? 'consultando…' : '💰 Consultar preços aqui' }}</button>
+      <template v-for="r in [resultado ?? record.tradeResultado]" :key="'r'">
+        <p v-if="r && !r.ok" class="erro">{{ r.erro }}</p>
+        <div v-else-if="r">
+          <b>{{ r.total ?? 0 }} à venda</b><span class="muted"> (mais baratos primeiro; preço pedido pelo vendedor, sem conversão)</span>
+          <table v-if="r.anuncios.length">
+            <tr v-for="(a, i) in r.anuncios" :key="i"><td>{{ a.valor?.toLocaleString('pt-BR') ?? 'sem preço' }} {{ a.moeda ? MOEDA[a.moeda] ?? a.moeda : '' }}</td><td class="muted">{{ idade(a.publicado) }}</td></tr>
+          </table>
+        </div>
+      </template>
+      <div v-if="record.trade.fora.length" class="muted small">Fora da busca (sem mod igual na lista do trade): {{ record.trade.fora.join(' · ') }}</div>
+    </div>
     <template v-if="record.evaluation">
       <div v-for="s in record.evaluation.slots" :key="s.slot" class="slot" :class="s.verdict">
         <h4>contra {{ SLOT_PT[s.slot] ?? s.slot }}<span v-if="s.current?.name" class="muted"> ({{ s.current.name }})</span></h4>
@@ -115,4 +156,7 @@ const PROP_PT: Record<string, string> = {
 .nota { margin: 2px 0 6px; font-size: 13px; }
 .paralelo { margin: 6px 0; padding: 4px 8px; border-left: 2px solid var(--bronze, #6b5a3e); font-size: 13px; }
 .nota strong { color: var(--ouro-claro); }
+.cambio { margin: 6px 0; padding: 4px 8px; border-left: 2px solid var(--ouro-claro, #c9a74a); font-size: 13px; }
+.cambio th { text-align: left; font-weight: 400; color: #9a9aa5; padding-right: 1rem; }
+.trade { margin: 6px 0; font-size: 13px; }
 </style>

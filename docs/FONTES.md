@@ -147,6 +147,29 @@ Se a árvore do PoB mudar de versão (pasta nova em `TreeData/`, como `1_1`), tr
 | Quem usa | Ninguém no app. Serve para confirmar uma interação antes de ela virar regra (ordem de consulta em `planejamento-evolucao/fontes-de-interacoes.md`). O app não lê arquivos do jogo em tempo de execução (regras da GGG) |
 | Atualizar | Achar a versão nova (o índice `Bundles2/_.index.bin` responde 200 no servidor de patch), trocar "patch" no `config.json` da pasta e rodar `npx pathofexile-dat`; ler as notas novas no site oficial |
 
+## 13. Preços: câmbio oficial da GGG (fase 6a, desde 17/12/2026)
+
+| | |
+|---|---|
+| O que é | Resumo por hora do Currency Exchange do jogo: para cada par de itens, a quantidade negociada de cada lado e a menor e a maior taxa da hora |
+| De onde | `GET https://web.poecdn.com/api/currency-exchange/poe2/<hora>`, API pública documentada em pathofexile.com/developer/docs/reference (sem login). A doc diz que é só histórico: a hora em curso não sai |
+| Conta | Preço = quantidade negociada da moeda ÷ quantidade negociada do item, no par direto com Orbe Divino, Exaltado ou do Caos (sem converter por outra moeda). A faixa mostra a menor e a maior taxa vistas na hora |
+| Nomes | O câmbio devolve o código interno do item (`Metadata/Items/...`). O nome en e pt vem da tabela `BaseItemTypes` dos arquivos oficiais (servidor de patch, patch 1.0.0.3.3), extraída na bancada com `pathofexile-dat` e gerada por `scripts/cambio-nomes.py` em `data/cambio/nomes.json`. O app não lê arquivos do jogo no PC |
+| Quando | Um pedido por hora no máximo, guardado em cache no PC; 429 respeitado. Desliga na aba Preços |
+| Atualizar | Depois de um patch: exportar `BaseItemTypes` (como no item 12) e rodar `python3 -I scripts/cambio-nomes.py <pasta tables> <patch>` |
+
+## 14. Busca no trade oficial (fase 6b, desde 17/12/2026)
+
+O app monta o endereço da página de busca do site oficial (`/trade2/search/poe2/<liga>?q=<busca>`) com a base, o nome (único) e os mods do item pelos ids das listas do item 2, com mínimo = valor × a % escolhida (padrão 80%). Quem abre e consulta é o navegador da pessoa: o app não faz pedido nenhum ao trade.
+
+## 15. Preços do trade no selo (fase 6c, desde 17/12/2026, risco 7i aceito pelo Leandro)
+
+| | |
+|---|---|
+| O que é | Total de itens à venda e os 10 mais baratos (preço pedido pelo vendedor, sem conversão, e há quanto tempo foi publicado) para a mesma busca da 6b |
+| De onde | `POST <site>/api/trade2/search/poe2/<liga>` e `GET <site>/api/trade2/fetch/<ids>?query=<id>&realm=poe2` (site www ou br, pelo idioma do cliente). **Fora da API documentada** (ver docs/REGRAS-GGG.md). Mesmo caminho do Exiled Exchange 2 (MIT) |
+| Quando | Só com a opção ligada na aba Preços: uma consulta por Ctrl+C no jogo, ou pelo botão do item. Limites do site lidos dos cabeçalhos a cada resposta |
+
 ## O que o app NÃO usa (decidido)
 
 POESESSID, poe.ninja, poe.re (AGPL), poe2db, Client.txt, leitura da tela e leitura da memória do jogo.

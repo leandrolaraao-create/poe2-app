@@ -94,6 +94,16 @@ export interface AppSettings {
   conditionsHonest: boolean
   /** 0.1.80 (Leandro 17/12): habilidades com estágios no máximo, como o painel do jogo; desligado = o mínimo do PoB */
   comoNoJogo: boolean
+  /** fase 6: liga dos preços e da busca no trade ('' = a de mais mercados no câmbio oficial, sem HC) */
+  liga: string
+  /** fase 6a: buscar o câmbio oficial da GGG (um pedido por hora, no máximo) */
+  cambioLigado: boolean
+  /** fase 6b: valor mínimo dos mods na busca do trade, em % do valor do item */
+  tradeMinPct: number
+  /** fase 6b (pedido do Leandro 17/12): o Ctrl+C no jogo já abre a busca no trade, no navegador */
+  tradeAoCopiar: boolean
+  /** fase 6c (Leandro 17/12, aceitou o risco 7i): consultar o trade a cada Ctrl+C e mostrar os preços no overlay */
+  tradeNoOverlay: boolean
   /** posição e tamanho da janela de análise, em % da janela do jogo */
   panelRect: PanelRect
 }
@@ -177,6 +187,35 @@ export interface EvaluationRecord {
   pobRaw?: string
   /** 0.1.80: guia em paralelo: nota contra o guia e contra a variação */
   paralelo?: import('./paralelo').ParaleloItem
+  /** fase 6b: busca do item no site oficial do trade (o app não consulta o site; o navegador abre) */
+  trade?: { url: string; liga: string; filtros: import('./tradeLink').FiltroTrade[]; fora: string[]; busca: import('./tradeLink').BuscaTrade }
+  /** fase 6c: resultado da consulta do trade (uma por tecla ou clique) */
+  tradeResultado?: import('./tradeLink').TradeResultado
+  /** fase 6a: preço pelo câmbio oficial (moedas e itens de câmbio) */
+  cambio?: CambioItem
+}
+
+/** Fase 6a: preço de um item no câmbio oficial da GGG (resumo de uma hora). */
+export interface CambioItem {
+  nome: string
+  liga: string
+  /** início da hora do resumo (unix, s) */
+  horaIni: number
+  pilha?: number
+  preco?: import('./cambio').PrecoCambio
+  /** sem preço: por quê */
+  semDado?: string
+}
+
+/** Fase 6a: a tabela do câmbio na aba Preços */
+export interface CambioTela {
+  ok: boolean
+  erro?: string
+  ligado: boolean
+  liga?: string
+  ligas: { liga: string; mercados: number }[]
+  buscadoEm?: number
+  tabela?: import('./cambio').CambioTabela
 }
 
 /** Medições para o teste no PC (etapa 9). */
@@ -342,6 +381,12 @@ export interface AppApi {
   paraleloSeguir(sel?: { spec?: number; itemSet?: number | string; skillSet?: number | string; configSet?: number | string }): Promise<Result<import('./paralelo').ParaleloEstado>>
   paraleloParar(): Promise<import('./paralelo').ParaleloEstado>
   paraleloEstado(): Promise<import('./paralelo').ParaleloEstado>
+  /** fase 6a: tabela do câmbio oficial (atualizar = busca de novo se a hora virou) */
+  cambio(atualizar?: boolean): Promise<CambioTela>
+  /** fase 6b: abre a busca no site oficial do trade no navegador */
+  abrirTrade(url: string): Promise<boolean>
+  /** fase 6c: consulta o trade para um item avaliado (um clique = uma consulta) */
+  consultarTrade(at: string): Promise<import('./tradeLink').TradeResultado>
   onParalelo(cb: (e: import('./paralelo').ParaleloEstado) => void): void
 }
 

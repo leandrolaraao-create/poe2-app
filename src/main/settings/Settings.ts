@@ -36,6 +36,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   conditionsAuto: false,
   conditionsHonest: true,
   comoNoJogo: false,
+  liga: '',
+  cambioLigado: true,
+  tradeMinPct: 80,
+  tradeAoCopiar: false,
+  tradeNoOverlay: false,
   panelRect: { x: 76, y: 12, w: 22, h: 76 }
 }
 
@@ -115,6 +120,11 @@ export function sanitize(s: AppSettings): AppSettings {
     conditionsAuto: s.conditionsAuto === true,
     conditionsHonest: s.conditionsHonest !== false,
     comoNoJogo: s.comoNoJogo === true,
+    liga: typeof s.liga === 'string' ? s.liga.trim().slice(0, 80) : '',
+    cambioLigado: s.cambioLigado !== false,
+    tradeAoCopiar: s.tradeAoCopiar === true,
+    tradeNoOverlay: s.tradeNoOverlay === true,
+    tradeMinPct: Number.isFinite(Number(s.tradeMinPct)) ? Math.min(100, Math.max(0, Math.round(Number(s.tradeMinPct)))) : 80,
     notaObjetivo: OBJETIVOS.some((o) => o.id === s.notaObjetivo) ? s.notaObjetivo : 'equilibrio',
     notaPesoDano: Number.isFinite(Number(s.notaPesoDano)) ? Math.min(100, Math.max(0, Math.round(Number(s.notaPesoDano)))) : 50,
     notaFoco: focoOk(s.notaFoco) ? s.notaFoco : 'CombinedDPS',

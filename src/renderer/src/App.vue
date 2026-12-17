@@ -33,6 +33,7 @@ import type { ExplainStat } from '@shared/engine'
 import { provide } from 'vue'
 import Pacotes from './Pacotes.vue'
 import Guiado from './Guiado.vue'
+import Precos from './Precos.vue'
 import { motivoPt } from '@shared/motivoPt'
 
 const status = ref<EngineStatus>({ state: 'parado' })
@@ -46,13 +47,14 @@ const settings = ref<AppSettings>()
 const savedMsg = ref('')
 const itemText = ref('')
 const diag = ref<Diagnostics>()
-type Tab = 'inicio' | 'guiado' | 'personagem' | 'danodefesa' | 'itens' | 'gemas' | 'atributos' | 'otimizador' | 'montar' | 'arvore' | 'condicoes' | 'criterios' | 'config' | 'diag'
+type Tab = 'inicio' | 'guiado' | 'personagem' | 'danodefesa' | 'itens' | 'gemas' | 'atributos' | 'otimizador' | 'montar' | 'arvore' | 'condicoes' | 'criterios' | 'config' | 'diag' | 'precos'
 // Usabilidade (Leandro 17/12, "que leigos usem o app"): três caminhos na frente (avaliar itens, criar build, seguir um guia)
 // e as ferramentas finas num grupo "Avançado" que só abre quando a pessoa pede. Nenhuma aba saiu; só mudaram de lugar.
 type Grupo = 'principal' | 'avancado' | 'sistema'
 const TABS: { id: Tab; label: string; icon: string; grupo: Grupo }[] = [
   { id: 'inicio', label: 'Início', icon: '🏠', grupo: 'principal' }, { id: 'personagem', label: 'Meu personagem', icon: '👤', grupo: 'principal' },
   { id: 'itens', label: 'Avaliar itens', icon: '🛡', grupo: 'principal' }, { id: 'guiado', label: 'Criar build', icon: '🧙', grupo: 'principal' },
+  { id: 'precos', label: 'Preços', icon: '💰', grupo: 'principal' },
   { id: 'danodefesa', label: 'Dano e defesa', icon: '⚔', grupo: 'avancado' }, { id: 'gemas', label: 'Gemas', icon: '💎', grupo: 'avancado' }, { id: 'atributos', label: 'Atributos', icon: '📊', grupo: 'avancado' },
   { id: 'otimizador', label: 'Otimizador', icon: '🧭', grupo: 'avancado' }, { id: 'montar', label: 'Montar build', icon: '🛠', grupo: 'avancado' }, { id: 'arvore', label: 'Árvore', icon: '✦', grupo: 'avancado' },
   { id: 'condicoes', label: 'Condições', icon: '🔗', grupo: 'avancado' }, { id: 'criterios', label: 'Critérios', icon: '⚖', grupo: 'avancado' },
@@ -432,7 +434,7 @@ onMounted(async () => {
       </ol>
       <p class="muted">Sem o jogo aberto, dá para colar aqui o texto de um item (copiado com Ctrl+C):</p>
       <textarea v-model="itemText" rows="3" placeholder="Item Class: ... (cliente em inglês) ou Classe do Item: ... (cliente pt-BR)"></textarea>
-      <button :disabled="!itemText.trim() || !build" @click="evaluatePasted">Avaliar texto</button>
+      <button :disabled="!itemText.trim()" @click="evaluatePasted">Avaliar texto</button>
       <EvaluationCard v-for="r in evaluations" :key="r.at" :record="r" />
     </section>
       </div>
@@ -543,6 +545,9 @@ onMounted(async () => {
       <SlotCriteria v-model="settings.rankOrderBySlot" :slots="charSlots" :general="settings.rankOrder" />
       <p><button class="pri" @click="saveSettings">Salvar critérios</button> <span class="muted">{{ savedMsg }}</span></p>
     </section>
+      </div>
+      <div v-show="tab === 'precos'" class="pane" data-aba="precos">
+        <Precos :settings="settings" @salvar="saveSettings" />
       </div>
       <div v-show="tab === 'config'" class="pane" data-aba="config">
     <section v-if="settings">

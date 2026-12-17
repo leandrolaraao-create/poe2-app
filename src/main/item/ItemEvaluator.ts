@@ -9,6 +9,7 @@ import { ModDictionary, type TradeStatsFile } from './modDictionary'
 import { crossCheck, ctrlcLang, parseCtrlC, toPobRaw, type BaseResolver, type ParsedItem, type ParsedLine, type PropMismatch } from './ctrlc'
 import { loadBaseResolver, loadBaseResolverEn } from './baseNames'
 import { pesosDe, type Pesos } from '@shared/nota'
+import { buscaDoItem, type BuscaDoItem } from '../precos/buscaItem'
 
 export interface EvaluationOutcome {
   ok: boolean
@@ -28,6 +29,8 @@ export interface EvaluationOutcome {
   pobRaw?: string
   /** nome do item como veio do jogo */
   itemName?: string
+  /** fase 6b: busca do item no trade oficial */
+  trade?: BuscaDoItem
 }
 
 const BASE_KEYS = ['physMin', 'physMax', 'attackRate', 'critChance', 'reloadTime', 'armour', 'energyShield', 'spirit'] as const
@@ -56,6 +59,9 @@ export class ItemEvaluator {
   track: { group: number; active: number }[] = []
   /** fase 4b: pesos da nota (objetivo escolhido nas Configurações) */
   pesos: Pesos = pesosDe('equilibrio', 50)
+  /** fase 6b: liga e fração do valor mínimo da busca no trade */
+  liga = ''
+  tradeFracao = 0.8
 
   readonly dict: ModDictionary
   private bases?: BaseResolver
@@ -70,6 +76,14 @@ export class ItemEvaluator {
     if (existsSync(en)) this.basesEn = loadBaseResolverEn(JSON.parse(readFileSync(en, 'utf8')))
   }
 
+  /** Fase 6c: só a busca do trade (sem o PoB), para consultar preço mesmo sem build importada. */
+  buscaDoTexto(text: string): BuscaDoItem | undefined {
+    try {
+      const parsed = parseCtrlC(text, this.dict, ctrlcLang(text) === 'en' ? this.basesEn : this.bases)
+      return buscaDoItem(parsed, this.dict, this.liga, this.tradeFracao)
+    } catch { return undefined }
+  }
+
   async evaluateText(text: string): Promise<EvaluationOutcome> {
     // cliente em inglês ou em português: os dois são aceitos (o texto diz qual é)
     const en = ctrlcLang(text) === 'en'
@@ -79,6 +93,8 @@ export class ItemEvaluator {
     } catch (err) {
       return { ok: false, error: (err as Error).message, skippedLines: [], pobUnsupported: [], mismatches: [], warnings: [] }
     }
+    let trade: BuscaDoItem | undefined
+    try { trade = buscaDoItem(parsed, this.dict, this.liga, this.tradeFracao) } catch { /* sem busca: o resto vale */ }
     // cliente em inglês: base de item raro/único que não está na lista do trade (ex.: base nova) vai como veio; o PoB diz se conhece
     if (en && !parsed.baseEn && parsed.basePt && parsed.rarity !== 'MAGIC') parsed.baseEn = parsed.basePt
     if (!en && !parsed.baseEn && parsed.basePt && this.bases) {
@@ -90,13 +106,13 @@ export class ItemEvaluator {
       const msg = parsed.basePt
         ? `base "${parsed.basePt}" sem par em inglês nos dados do trade: o PoB não consegue calcular este item`
         : `não achei a base no nome "${parsed.name ?? '?'}": o PoB não consegue calcular este item`
-      return { ok: false, error: msg, skippedLines: [], pobUnsupported: [], mismatches: [], warnings: [msg, ...parsed.warnings], itemName: parsed.name }
+      return { ok: false, error: msg, skippedLines: [], pobUnsupported: [], mismatches: [], warnings: [msg, ...parsed.warnings], itemName: parsed.name, trade }
     }
     const { raw, skipped } = toPobRaw(parsed)
     try {
       const result = await this.engine.request('compare', { raw, track: this.track })
       if (result.slots.length === 0) {
-        return { ok: false, error: 'este item não vai em nenhum slot de equipamento da build', skippedLines: skipped, pobUnsupported: result.item.unsupportedLines, mismatches: [], warnings: parsed.warnings, itemName: parsed.name }
+        return { ok: false, error: 'este item não vai em nenhum slot de equipamento da build', skippedLines: skipped, pobUnsupported: result.item.unsupportedLines, mismatches: [], warnings: parsed.warnings, itemName: parsed.name, trade }
       }
       const props = Array.isArray(result.item.props) ? {} : result.item.props
       const evaluation = evaluate(result, this.pesos)
@@ -114,11 +130,12 @@ export class ItemEvaluator {
       return {
         pobRaw: raw,
         conditions,
+        trade,
         ok: true, evaluation, skippedLines: skipped, pobUnsupported: result.item.unsupportedLines,
         mismatches: crossCheck(parsed.shown, props), warnings: parsed.warnings, itemName: parsed.name ?? parsed.basePt
       }
     } catch (err) {
-      return { ok: false, error: (err as Error).message, skippedLines: skipped, pobUnsupported: [], mismatches: [], warnings: parsed.warnings }
+      return { ok: false, error: (err as Error).message, skippedLines: skipped, pobUnsupported: [], mismatches: [], warnings: parsed.warnings, itemName: parsed.name, trade }
     }
   }
 
