@@ -1,7 +1,33 @@
 {
   "_leia": "Banco de provas (plano de evolução, E0c). Cada build de referência roda com a Configuração dela. 'travas' = nós que a pessoa travaria no app (ids da árvore da própria build). 'cega' = prova cega: o resultado não guia ajuste nenhum.",
   "builds": [
-    { "nome": "gemling-arc-totem", "arquivo": "gemling-arc-totem.xml", "origem": "guia de criador (0.5), Configuração C do comparativo de 13/12", "travas": [45202] },
-    { "nome": "monge-veneno", "arquivo": "monge-veneno.xml", "origem": "build do Leandro (0.5), árvore 'Level 96+'", "travas": [] }
+    {
+      "nome": "gemling-arc-totem",
+      "arquivo": "gemling-arc-totem.xml",
+      "origem": "guia de criador (0.5), Configuração C do comparativo de 13/12",
+      "travas": [
+        45202
+      ]
+    },
+    {
+      "nome": "monge-veneno",
+      "arquivo": "monge-veneno.xml",
+      "origem": "build do Leandro (0.5), árvore 'Level 96+'",
+      "travas": []
+    },
+    {
+      "nome": "spark-comet-stormweaver-1.0",
+      "arquivo": "spark-comet-stormweaver-1.0.xml",
+      "origem": "criador animeprincess, Mobalytics, '[1.0] SPARK COMET Stormweaver – Ultimate Endgame Guide' (atualizado 17/12/2026), código PoB do guia, nível 94, árvore 1_0",
+      "travas": [],
+      "cega": true
+    },
+    {
+      "nome": "aftershock-titan-1.0",
+      "arquivo": "aftershock-titan-1.0.xml",
+      "origem": "criador Carnarius, Mobalytics, '[1.0] Behemoth - Aftershock/Armour Stacking Titan' (atualizado 17/12/2026), código PoB do guia, nível 93, árvore 1_0",
+      "travas": [],
+      "cega": true
+    }
   ]
 }
