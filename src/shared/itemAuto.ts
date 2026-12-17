@@ -52,7 +52,7 @@ export interface AutoParams {
   pesos: { dano: number; defesa: number }
   metas: AutoMetas
   /** suportes: quantos (0 = não mexe), do zero ou completando, tier máximo */
-  supports?: { slots: number; keep?: boolean; supportLevel?: number; /** 15e: suportes travados, ficam mesmo do zero */ keepIds?: string[]; /** E5c: suportes de linhagem entram (sem preço) */ linhagem?: boolean; /** E5c: trocar o suporte por um tier mais alto da mesma família */ subirTier?: boolean }
+  supports?: { slots: number; keep?: boolean; supportLevel?: number; /** 15e: suportes travados, ficam mesmo do zero */ keepIds?: string[]; /** E5c: suportes de linhagem entram (sem preço) */ linhagem?: boolean; /** E5c: trocar o suporte por um tier mais alto da mesma família */ subirTier?: boolean; /** 0.1.80: só suportes que o PoB calcula por inteiro (sem stat do jogo sem cálculo) */ soComDado?: boolean }
   /** itens: partes para moldar (vazio = não mexe), teto do nível dos mods, faixa (0,5 = meio; 1 = topo) */
   items?: { slots: string[]; level?: number; range?: number }
   /** 15h: skills de apoio; maxSkills vazio = sem teto (para quando nada mais ajuda) */
@@ -75,7 +75,7 @@ export interface AutoResult {
 }
 export interface Req {
   (cmd: 'support_auto_prepare', p: { tracks: AutoParams['tracks']; keep?: boolean; keepIds?: string[] }): Promise<SupportPrepare>
-  (cmd: 'support_auto_step', p: { tracks: AutoParams['tracks']; metas: AutoMetas; pesos: AutoParams['pesos']; slots: number; supportLevel?: number; linhagem?: boolean; proibidos?: string[] }): Promise<SupportStep>
+  (cmd: 'support_auto_step', p: { tracks: AutoParams['tracks']; metas: AutoMetas; pesos: AutoParams['pesos']; slots: number; supportLevel?: number; linhagem?: boolean; proibidos?: string[]; soComDado?: boolean }): Promise<SupportStep>
   (cmd: 'support_upgrade', p: { tracks: AutoParams['tracks']; metas: AutoMetas; pesos: AutoParams['pesos']; supportLevel?: number; keepIds?: string[] }): Promise<{ trocas: SupportTroca[] | Record<string, never>; after?: Record<string, number>; dps?: (number | false)[] | Record<string, never> }>
   (cmd: 'support_zero', p: { tracks: AutoParams['tracks'] }): Promise<{ zero: { id: string; name: string }[] | Record<string, never> }>
   (cmd: 'support_snapshot', p: { tracks: AutoParams['tracks'] }): Promise<{ id: number }>
@@ -109,7 +109,7 @@ export async function runAuto(req: Req, p: AutoParams, onProgress?: (r: { fase: 
       for (let n = prep.supports; n < slots && !prep.fromItem; n++) {
         if (parar()) { g.motivo = 'cancelado'; break }
         onProgress?.({ fase: 'suportes', passos: n, total: slots })
-        const st = await req('support_auto_step', { ...base, slots, supportLevel: p.supports?.supportLevel, linhagem: p.supports?.linhagem, proibidos })
+        const st = await req('support_auto_step', { ...base, slots, supportLevel: p.supports?.supportLevel, linhagem: p.supports?.linhagem, proibidos, soComDado: p.supports?.soComDado })
         if (st.done || !st.id) { g.motivo = st.reason ?? 'parou'; g.metaFalta = !!st.metaFalta; break }
         g.passos.push({ id: st.id, name: st.name ?? st.id, level: st.level, modo: st.modo ?? 'nota', nota: st.nota, linhagem: st.linhagem, after: st.after ?? {}, dps: arr(st.dps) })
         g.metaFalta = !!st.metaFalta

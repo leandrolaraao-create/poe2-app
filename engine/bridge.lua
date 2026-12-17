@@ -2782,6 +2782,8 @@ end
 -- na 1.0 (ex.: Urgent Totems III) e fica fora.
 -- sem repetir família (o PoB só usa uma de cada família), com atributos que a build tem; não podem desligar a X nem
 -- deixar spirit negativo ou a mana livre abaixo do custo.
+-- efeitos de gema sem cálculo no PoB (definida mais abaixo, junto das peças-chave)
+local statsSemMapa
 function commands.support_auto_step(p)
 	requireBuild()
 	local tracks = validTracks(p)
@@ -2825,7 +2827,10 @@ function commands.support_auto_step(p)
 	for id, gd in pairs(data.gems) do
 		local ge = gd.grantedEffect
 		local lin = p.linhagem and gd.tags and gd.tags.lineage and not linhaUsada[id]
-		if not proib[id] and ge and ge.support and not ge.hidden and gd.name and gd.tags and gd.tags.support and ((gd.Tier or 0) >= 1 or lin) and not usados[id] then
+		-- 0.1.80 (regra global): com soComDado, suporte com efeito do jogo que o PoB não calcula (stat sem mapa, ex.: um custo
+		-- ou uma condição) fica de fora, porque o ganho medido conta só a parte que o PoB lê
+		local semDado = p.soComDado and ge and #statsSemMapa({ grantedEffect = ge }) > 0
+		if not semDado and not proib[id] and ge and ge.support and not ge.hidden and gd.name and gd.tags and gd.tags.support and ((gd.Tier or 0) >= 1 or lin) and not usados[id] then
 			local rep = false
 			for _, f in ipairs(gemFamilies(gd)) do if fams[f] then rep = true end end
 			if not rep then
@@ -3817,7 +3822,7 @@ end
 -- nós de ascensão pegos. Linhas de item que o PoB não entende ficam listadas ("sem dado": não entram na conta).
 -- Pares: candidatos do grafo de condições (uma peça aplica um estado que a outra usa) e das peças mais fortes entre
 -- si; sinergia confirmada quando tirar as duas juntas perde mais do que a soma de tirar cada uma sozinha.
-local copiasManuais, statsSemMapa
+local copiasManuais
 -- Grupos de habilidade que existem por causa de uma peça (nó ou item): o grupo da própria fonte e grupos postos à mão
 -- que repetem a mesma skill (ex.: Virtuous Barrier do nó Essence of Virtue). No jogo a skill só existe por causa da
 -- fonte; sem tirar o grupo junto, a fonte parecia render zero (auditoria 12/12).

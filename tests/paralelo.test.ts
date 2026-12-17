@@ -75,6 +75,10 @@ describe.skipIf(!hasTestEngine())('paralelo no motor (guia Plant Oracle)', () =>
     expect(v.xml.length).toBeGreaterThan(1000)
     expect(v.guia.falta ?? 0).toBeLessThan(1e-6)
     for (const m of v.melhorias) expect(m.nota).toBeGreaterThanOrEqual(0.5)
+    // regra global: suporte que o PoB mede como 0 (Burgeon sem tempo de canalização, Zenith sem cálculo) não sai, e
+    // suporte com efeito sem cálculo no PoB (Minion Pact: dreno de vida do lacaio) não entra
+    const sup = v.melhorias.find((m) => m.tipo === 'suportes')
+    if (sup) { expect(sup.titulo).not.toMatch(/trocar .*(Burgeon|Zenith)/); expect(sup.titulo).not.toMatch(/Minion Pact|Extraction/) }
     expect(v.depois.falta ?? 0).toBeLessThanOrEqual((v.guia.falta ?? 0) + 1e-9)
 
     // passos do guia no personagem

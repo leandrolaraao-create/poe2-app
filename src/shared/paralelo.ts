@@ -110,6 +110,7 @@ export interface ParaleloItem {
   porque?: string
 }
 
+const arr = <T>(v: T[] | Record<string, never> | undefined): T[] => (Array.isArray(v) ? v : [])
 const fin = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
 /** variação de nota abaixo disso não conta como melhoria (ruído de arredondamento do PoB) */
 export const LIMIAR_NOTA = 0.5
@@ -257,7 +258,10 @@ export async function runVariacao(req: Req, p: VariacaoParams, onFase?: (f: stri
     if (gg && !gg.source && antes.length) {
       onFase?.('testando os suportes da habilidade principal')
       const snap = (await req('export_xml', {})).xml
-      const r = await runAuto(req, { tracks: p.tracks, pesos: p.pesos, metas: { ...p.metas, req: true }, supports: { slots: antes.length, keep: false, keepIds: [], linhagem: false, subirTier: true } }, undefined, cancelado)
+      // regra global: suporte do guia que o PoB mede como 0 (efeito sem cálculo, ou que depende de uma caixa da
+      // Configuração) é "sem dado", não inútil: a variação não tira
+      const zero = arr((await req('support_zero', { tracks: p.tracks })).zero)
+      const r = await runAuto(req, { tracks: p.tracks, pesos: p.pesos, metas: { ...p.metas, req: true }, supports: { slots: antes.length, keep: false, keepIds: zero.map((z) => z.id), linhagem: false, subirTier: true, soComDado: true } }, undefined, cancelado)
       const m = await medir()
       const depois = ((await req('gem_groups', {})).groups.find((g) => g.index === X.group)?.gems ?? []).filter((x) => x.support && x.enabled)
       const nomes = (xs: { name?: string; id?: string }[]) => xs.map((x) => x.name ?? x.id ?? '?')
@@ -266,7 +270,7 @@ export async function runVariacao(req: Req, p: VariacaoParams, onFase?: (f: stri
       if ((sai.length || entra.length) && supera(cur, m)) {
         melhorias.push({
           id: 'suportes', tipo: 'suportes', titulo: `Suportes: trocar ${sai.map(gemaPt).join(', ') || 'nenhum'} por ${entra.map(gemaPt).join(', ') || 'nenhum'}`,
-          detalhe: [`mesmo número de encaixes (${antes.length})`, ...(r.suportes?.motivo ? [`procura: ${r.suportes.motivo}`] : [])],
+          detalhe: [`mesmo número de encaixes (${antes.length})`, 'só suportes que o PoB calcula por inteiro', ...(zero.length ? [`ficam ${zero.map((z) => gemaPt(z.name)).join(', ')} (o PoB mede 0: sem dado, não inútil)`] : []), ...(r.suportes?.motivo ? [`procura: ${r.suportes.motivo}`] : [])],
           nota: (m.nota ?? 0) - (cur.nota ?? 0), dano: pct(m, 'Foco'), defesa: pct(m, 'Defesa')
         })
         cur = m
