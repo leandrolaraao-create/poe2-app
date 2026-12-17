@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { enTag, gameTermsEn } from '@shared/gameTerms'
 // Fase 15c (pedido do Leandro, 10/12/2026): build de referência lado a lado. A referência roda num motor separado e
 // não muda a build do app. As etapas são as do PoB (árvores, itens, gemas e configuração com o título do autor).
 import { computed, ref, watch } from 'vue'
@@ -9,7 +10,7 @@ import { gameNum } from '@shared/numFormat'
 import { gemPt } from '@shared/gemNames'
 import PecasChave, { type Travas } from './PecasChave.vue'
 import Roteiro from './Roteiro.vue'
-import type { ImportResult } from '@shared/ipc'
+import type { ImportResult, RefGuiaEtapa } from '@shared/ipc'
 import type { FaltaConfigRow } from '@shared/conditions'
 
 const props = defineProps<{ skills: SkillRef[]; versao: number; hasBuild?: boolean }>()
@@ -48,22 +49,40 @@ async function carregar(): Promise<void> {
   perfil.value = r.profile
   await atualizarMinha()
 }
-// arquivo .build do planejador (guias do Mobalytics): o app monta a build do PoB no nível escolhido
-const nivelArq = ref(100)
-const arqInfo = ref<{ nome: string; faltam: string[]; avisos: string[]; nivelMinimo?: number; nivel: number }>()
-async function abrirArquivo(): Promise<void> {
-  const r = await run(window.app.refArquivoBuild(nivelArq.value))
-  if (!r) { if (erro.value === 'cancelado') erro.value = ''; return }
-  arqInfo.value = { nome: r.nome, faltam: r.faltam, avisos: r.avisos, nivelMinimo: r.nivelMinimo, nivel: r.nivel }
+// 0.1.77: guia .build (Mobalytics) inteiro, uma etapa por arquivo; nível automático (o menor em que a árvore cabe)
+const guia = ref<RefGuiaEtapa>()
+const nivelGuia = ref<number>()
+function aplicarGuia(r: RefGuiaEtapa): void {
+  guia.value = r
+  nivelGuia.value = r.nivel
   sets.value = r.sets
   sel.value = { ...r.sets.active }
   perfil.value = r.profile
+  falta.value = undefined
+}
+async function abrirArquivo(): Promise<void> {
+  const r = await run(window.app.refArquivoBuild())
+  if (!r) { if (erro.value === 'cancelado') erro.value = ''; return }
+  aplicarGuia(r)
   await atualizarMinha()
 }
+async function trocarEtapa(idx: number, nivel?: number): Promise<void> {
+  const r = await run(window.app.refEtapaGuia(idx, nivel))
+  if (!r) return
+  aplicarGuia(r)
+  await atualizarMinha()
+}
+const chefe = computed(() => guia.value?.papeis.find((x) => x.principal))
+const limpar = computed(() => guia.value?.papeis.filter((x) => !x.principal && x.area) ?? [])
+const outras = computed(() => guia.value?.papeis.filter((x) => !x.principal && !x.area) ?? [])
+const nomeSk = (n: string) => gemPt(n) ?? n
 async function usarComoMinha(): Promise<void> {
   const r = await run(window.app.refUsarComoMinha())
-  if (r) emit('build', r)
+  if (r) { emit('build', r); seguindo.value = true }
 }
+const seguindo = ref(false)
+// a build do app mudou: a comparação acompanha sozinha (sem botão "Atualizar a minha build")
+watch(() => props.versao, () => { if (perfil.value && props.hasBuild) void atualizarMinha() })
 // a build chegou depois da referência (ex.: "Usar como a minha build"): já mostra a comparação
 watch(() => props.hasBuild, (v) => { if (v && perfil.value) void atualizarMinha() })
 async function etapa(): Promise<void> {
@@ -78,7 +97,6 @@ async function verFalta(): Promise<void> {
   if (r) falta.value = r
 }
 const STATUS_FALTA = { falta: 'falta na sua build', tem: 'a sua build já aplica', 'ref-sem-fonte': 'nem a referência aplica' } as const
-const desatualizada = computed(() => !!minha.value && versaoMinha.value !== props.versao)
 const linhas = computed(() => (perfil.value && minha.value ? refRows(perfil.value, minha.value) : []))
 const fmt = (v: number | undefined, unit?: string) => (v === undefined ? 'sem dado' : gameNum(v) + (unit ?? ''))
 function dif(r: (typeof linhas.value)[number]): string {
@@ -102,31 +120,50 @@ function usarMetas(): void {
 </script>
 
 <template>
-  <div class="card">
-    <h3>Build de referência</h3>
-    <p class="muted mini">
-      Cole o código do PoB de uma build comprovada (de um guia ou de outro jogador). Escolha a etapa (as árvores e os
-      conjuntos que o autor salvou no PoB, ex.: "Lvl 1-30") e compare com a build do app. Tudo calculado pelo PoB, num
-      motor separado: a sua build não muda. A referência usa a configuração que veio no código dela.
-    </p>
-    <textarea v-model="code" rows="2" placeholder="Código do PoB da build de referência" :disabled="busy"></textarea>
+  <div id="referencia" class="card">
+    <h3>Seguir uma build de guia</h3>
+    <p class="muted mini">Abra o guia do Mobalytics (arquivo .build; dá para escolher todos os arquivos do guia de uma vez, um por etapa) ou cole o código do PoB de uma build. O app monta a build com o PoB e mostra o que falta para chegar nela.</p>
     <div class="opts">
-      <button :disabled="busy || !code.trim()" @click="carregar">{{ busy && !perfil ? 'Carregando…' : 'Carregar referência' }}</button>
-      <span class="muted mini">ou</span>
-      <button :disabled="busy" @click="abrirArquivo">Abrir arquivo .build (guia do Mobalytics)</button>
-      <label class="mini">no nível <input v-model.number="nivelArq" type="number" min="1" max="100" class="num" :disabled="busy" /></label>
-      <button v-if="perfil" :disabled="busy" @click="atualizarMinha">Atualizar a minha build{{ desatualizada ? ' (mudou)' : '' }}</button>
+      <button :disabled="busy" @click="abrirArquivo">{{ busy && !perfil ? 'Abrindo…' : 'Abrir o guia (.build)' }}</button>
     </div>
+    <details class="mini">
+      <summary>Tenho o código do PoB</summary>
+      <textarea v-model="code" rows="2" placeholder="Código do PoB da build de referência" :disabled="busy"></textarea>
+      <div class="opts"><button :disabled="busy || !code.trim()" @click="guia = undefined; carregar()">Carregar código</button></div>
+    </details>
     <p v-if="erro" class="erro">{{ erro }}</p>
-    <p v-if="arqInfo" class="mini">Referência do arquivo: <b>{{ arqInfo.nome }}</b>, montada no nível {{ arqInfo.nivel }} (só as gemas e os itens que o guia marca para esse nível). Os itens raros viram itens com as linhas do guia.
-      <template v-if="arqInfo.faltam.length"><br /><span class="erro">Sem dado no PoB ({{ arqInfo.faltam.length }}): {{ arqInfo.faltam.join('; ') }}</span></template>
-      <template v-else> O PoB reconheceu todas as peças.</template>
-      <template v-for="a in arqInfo.avisos" :key="a"><br /><span class="muted">{{ a }}</span></template>
-      <br /><button class="mini" :disabled="busy" @click="usarComoMinha">Usar como a minha build</button>
-      <span class="muted mini">o Ctrl+C passa a comparar os itens com a build do guia neste nível (no lugar do personagem importado)</span>
-      <template v-if="arqInfo.nivelMinimo"><br /><button class="mini" :disabled="busy" @click="nivelArq = arqInfo.nivelMinimo!; abrirArquivo()">Escolher o arquivo de novo no nível {{ arqInfo.nivelMinimo }}</button></template></p>
-    <template v-if="sets && perfil">
+    <div v-if="guia" class="guia">
       <div class="opts">
+        <b v-if="guia.etapas.length === 1">{{ guia.nome }}</b>
+        <label v-if="guia.etapas.length > 1">Etapa
+          <select :value="guia.etapa" :disabled="busy" @change="trocarEtapa(Number(($event.target as HTMLSelectElement).value))">
+            <option v-for="(e, i) in guia.etapas" :key="e" :value="i">{{ e }}</option>
+          </select></label>
+        <label>Nível <input v-model.number="nivelGuia" type="number" min="1" max="100" class="num1" :disabled="busy" /></label>
+        <button v-if="nivelGuia !== guia.nivel" class="mini" :disabled="busy" @click="trocarEtapa(guia.etapa, nivelGuia)">Usar este nível</button>
+        <button v-if="!guia.nivelAuto" class="mini" :disabled="busy" @click="trocarEtapa(guia.etapa)">Nível automático</button>
+        <span class="muted mini">{{ guia.nivelAuto ? 'automático: o menor nível em que a árvore desta etapa cabe' : 'escolhido por você' }}</span>
+      </div>
+      <p v-if="chefe" class="mini">
+        Chefes: <b>{{ nomeSk(chefe.nome) }}</b> ({{ gameNum(chefe.dps) }} de dano por segundo, a maior do guia no PoB).
+        <template v-if="limpar.length"><br />Limpar mapa: {{ limpar.map((x) => nomeSk(x.nome)).join(', ') }} (habilidades de área).</template>
+        <template v-if="outras.length"><br />Outras com dano: {{ outras.map((x) => nomeSk(x.nome)).join(', ') }}.</template>
+      </p>
+      <div class="opts">
+        <button class="primario" :disabled="busy" @click="usarComoMinha">Seguir esta build</button>
+        <span class="muted mini">{{ seguindo ? 'Seguindo: o Ctrl+C compara os itens com esta build.' : 'Ela vira a sua build no app e o Ctrl+C passa a comparar os itens com ela.' }}</span>
+      </div>
+      <details class="mini">
+        <summary>Detalhes{{ guia.faltam.length ? ` (${guia.faltam.length} sem dado)` : '' }}</summary>
+        <p>Montada no nível {{ guia.nivel }}, só com as gemas e os itens que o guia marca para esse nível. Itens raros têm as linhas do guia.</p>
+        <p v-if="guia.faltam.length" class="erro">Sem dado no PoB: {{ guia.faltam.join('; ') }}</p>
+        <p v-else>O PoB reconheceu todas as gemas e itens.</p>
+        <p v-for="a in guia.avisos" :key="a" class="muted">{{ a }}</p>
+        <p v-if="guia.planejados.length" class="muted">O guia marca {{ guia.planejados.length }} nó(s) para depois (ainda não se ligam à árvore desta etapa): {{ guia.planejados.join(', ') }}.</p>
+      </details>
+    </div>
+    <template v-if="sets && perfil">
+      <div v-if="!guia" class="opts">
         <label>Árvore
           <select v-model.number="sel.spec" :disabled="busy" @change="etapa">
             <option v-for="s in sets.specs" :key="s.id" :value="s.id">{{ titulo(s.title, `${s.points} pontos${s.ascPoints ? ` + ${s.ascPoints} de ascensão` : ''}`) }}</option>
@@ -138,8 +175,8 @@ function usarMetas(): void {
         <label v-if="sets.configSets.length > 1">Configuração
           <select v-model="sel.configSet" :disabled="busy" @change="etapa"><option v-for="s in sets.configSets" :key="s.id" :value="s.id">{{ titulo(s.title) }}</option></select></label>
       </div>
-      <p class="muted mini">Referência: {{ perfil.summary.className ?? 'sem dado' }}{{ perfil.summary.ascendancy && perfil.summary.ascendancy !== 'None' ? ` ${perfil.summary.ascendancy}` : '' }} (en), nível {{ perfil.summary.level ?? 'sem dado' }} (o PoB guarda um nível só para todas as etapas da build). Nomes de habilidade em português pela lista oficial; dano comparado só entre habilidades com o mesmo nome.</p>
-      <p v-if="!props.hasBuild" class="muted mini">Ainda não há build no app para comparar. Com um arquivo .build, "Usar como a minha build" põe a build do guia no app.</p>
+      <p class="muted mini">Referência: {{ perfil.summary.className ?? 'sem dado' }}{{ perfil.summary.ascendancy && perfil.summary.ascendancy !== 'None' ? ` ${perfil.summary.ascendancy}` : '' }}{{ enTag() }}, nível {{ perfil.summary.level ?? 'sem dado' }} (o PoB guarda um nível só para todas as etapas da build). {{ gameTermsEn() ? '' : 'Nomes de habilidade em português pela lista oficial; ' }}Dano comparado só entre habilidades com o mesmo nome.</p>
+      <p v-if="!props.hasBuild" class="muted mini">Ainda não há build no app para comparar. Com um guia aberto, "Seguir esta build" põe a build do guia no app.</p>
       <template v-if="props.hasBuild">
       <table class="cmp">
         <tr><th></th><th>Referência</th><th>Sua build</th><th></th></tr>
@@ -180,6 +217,8 @@ function usarMetas(): void {
 
 <style scoped>
 .num1 { width: 4.5em; }
+.primario { font-size: 1.1em; padding: 0.5em 1.4em; font-weight: 600; }
+.guia { margin: 0.6em 0; }
 .card { border: 1px solid #3a3027; border-radius: 8px; padding: 8px 14px 12px; margin: 12px 0; background: #1c1a1d; }
 .card h3 { margin: 4px 0 8px; }
 .opts { display: flex; gap: 0.8rem; align-items: center; flex-wrap: wrap; margin: 0.4rem 0; }

@@ -162,7 +162,7 @@ export interface EngineCommands {
   equipped: { params: Record<string, never>; result: EquippedSlot[] }
   gem_catalog: { params: { supportLevel?: number }; result: GemCatalog }
   base_arma: { params: { type: string; level: number }; result: { name?: string } }
-  from_planner: { params: Record<string, unknown> & { level: number }; result: { xml: string; faltam: string[] | Record<string, never>; avisos?: string[] | Record<string, never>; nivelMinimo?: number } }
+  from_planner: { params: Record<string, unknown> & { level?: number }; result: PlannerConv }
   gem_actives: { params: { ids: string[] }; result: ComboResult[] | Record<string, never> }
   gem_singles: { params: { active: string; candidates: string[] }; result: { base: ComboResult; singles: ComboResult[] | Record<string, never> } }
   gem_combos: { params: { active: string; combos: string[][] }; result: ComboResult[] | Record<string, never> }
@@ -462,4 +462,17 @@ export type TipoDano = 'Physical' | 'Fire' | 'Cold' | 'Lightning' | 'Chaos'
 export interface Golpes {
   misto: { golpes?: number; semEvitar?: number; tempo?: number }
   tipos: { tipo: TipoDano; golpes?: number; semEvitar?: number; danoPorGolpe?: number; tomadoPorGolpe?: number }[] | Record<string, never>
+}
+
+/** 0.1.77: resultado do from_planner (arquivo .build -> build do PoB) */
+export interface PlannerConv {
+  xml: string
+  faltam: string[] | Record<string, never>
+  avisos?: string[] | Record<string, never>
+  nivelMinimo?: number
+  nivel: number
+  nivelAuto?: boolean
+  planejados?: { id: number; nome: string }[] | Record<string, never>
+  papeis?: { nome: string; dps: number; area: boolean; principal: boolean }[] | Record<string, never>
+  pontos: { used: number; levelMax: number }
 }

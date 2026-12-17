@@ -85,3 +85,21 @@ export function loadBaseResolver(pt: TradeItemsFile, en: TradeItemsFile): BaseRe
     }
   }
 }
+
+/**
+ * Cliente em inglês: o nome da base já é o do PoB. A lista de itens do trade (en) só confirma que é uma base e acha a
+ * base dentro do nome de item mágico ("Ultimate Life Flask of the Doctor").
+ */
+export function loadBaseResolverEn(en: TradeItemsFile): BaseResolver {
+  const names = new Set<string>()
+  for (const g of en.result) for (const e of g.entries) if (!e.flags?.unique && e.type) names.add(e.type)
+  const byLength = [...names].sort((a, b) => b.length - a.length)
+  return {
+    exact: (n) => (names.has(n) ? n : undefined),
+    candidates: () => [],
+    findIn: (full) => {
+      const b = byLength.find((x) => full.includes(x))
+      return b ? { pt: b, en: b } : undefined
+    }
+  }
+}

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { nodePt } from '../src/shared/nodeNames'
 import { nodeGainRows } from '../src/shared/nodeGains'
+import { setGameTermsLang } from '@shared/gameTerms'
+// estes testes conferem os nomes no modo pt-BR (termos do jogo em português); o padrão do app é inglês
+setGameTermsLang('pt')
 
 describe('nome dos nós em pt (lista oficial do trade)', () => {
   it('notável com id e nome em inglês que conferem', () => {

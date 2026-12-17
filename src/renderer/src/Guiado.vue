@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { enTag } from '@shared/gameTerms'
 // Correção 15 (Leandro 13/12, prioridade alta): modo guiado "Meu personagem".
 // Quatro campos (personagem, skill, encaixes de suporte, prioridade) e um botão. Por trás usa as mesmas funções da
 // aba Montar build (suportes automáticos e árvore automática), sem nada novo nas contas. O resto fica em "Avançado".
@@ -202,7 +203,7 @@ async function montar(): Promise<void> {
 
     <div v-if="saida" class="saida">
       <p><b>{{ saida.skill }}</b>: dano {{ saida.fimDps !== undefined ? gameNum(saida.fimDps) : 'sem dado' }} por segundo, vida efetiva {{ saida.fimEhp !== undefined ? gameNum(saida.fimEhp) : 'sem dado' }}.</p>
-      <p v-if="saida.arma">A skill pede uma arma que a build não tinha: o app pôs {{ saida.arma }} (en), uma base comum sem mods, só para a conta. Troque pela sua arma.</p>
+      <p v-if="saida.arma">A skill pede uma arma que a build não tinha: o app pôs {{ saida.arma }}{{ enTag() }}, uma base comum sem mods, só para a conta. Troque pela sua arma.</p>
       <p v-if="saida.desligada" class="erro">A skill está desligada no PoB: {{ motivoPt(saida.desligada) }}</p>
       <p v-if="saida.aviso" class="erro">{{ saida.aviso }}</p>
       <p><b>Suportes</b>, na ordem em que o app escolheu (por quê = o que cada um mudou):</p>

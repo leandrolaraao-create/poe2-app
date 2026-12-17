@@ -60,6 +60,7 @@ const api: AppApi = {
   refCarregar: (code) => ipcRenderer.invoke('ref:carregar', code),
   refArquivoBuild: (level) => ipcRenderer.invoke('ref:arquivoBuild', level),
   refUsarComoMinha: () => ipcRenderer.invoke('ref:usarComoMinha'),
+  refEtapaGuia: (idx, level) => ipcRenderer.invoke('ref:etapaGuia', idx, level),
   refEtapa: (sel) => ipcRenderer.invoke('ref:etapa', JSON.parse(JSON.stringify(sel))),
   refMinha: () => ipcRenderer.invoke('ref:minha'),
   refRoteiro: (skillName) => ipcRenderer.invoke('ref:roteiro', skillName),

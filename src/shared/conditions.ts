@@ -1,6 +1,7 @@
 import type { ConditionApplier, ConditionBoxOff, ConditionBoxOn, ConditionSupported, ConditionGain, ConditionsReport, ConditionSource, ConditionStatus } from './engine'
 import { gemPt } from './gemNames'
 import { nodePt } from './nodeNames'
+import { gameTermsEn } from './gameTerms'
 import { SLOT_PT } from './sealFormat'
 
 /** Linha do grafo de condições pronta para a tela (textos em português quando há fonte oficial, senão "(en)"). */
@@ -132,7 +133,7 @@ export function conditionView(
   desligadas: ConditionBoxOff[] = [],
   honesta = false
 ): ConditionView {
-  const estadoPt = (e: string, pt?: string) => pt ?? estadosPt[e]?.pt ?? `${estadosPt[e]?.en ?? e} (en)`
+  const estadoPt = (e: string, pt?: string) => (gameTermsEn() ? estadosPt[e]?.en ?? e : pt ?? estadosPt[e]?.pt ?? `${estadosPt[e]?.en ?? e} (en)`)
   const counts: Record<ConditionStatus, number> = { ativo: 0, 'pode-ligar': 0, 'fonte-sem-caixa': 0, inativo: 0, 'sem-dado': 0 }
   const rows = arr(report.linhas).map((l): ConditionRow => {
     counts[l.status]++
@@ -187,7 +188,7 @@ export interface FaltaConfigRow {
   minhaPor: string[]
 }
 export function faltaConfig(ref: ConditionSupported[], minha: ConditionSupported[], toPt: ToPt, estadosPt: Record<string, { en: string; pt?: string }>): FaltaConfigRow[] {
-  const estadoPt = (e: string) => estadosPt[e]?.pt ?? `${estadosPt[e]?.en ?? e} (en)`
+  const estadoPt = (e: string) => (gameTermsEn() ? estadosPt[e]?.en ?? e : estadosPt[e]?.pt ?? `${estadosPt[e]?.en ?? e} (en)`)
   const ordem = { falta: 0, 'ref-sem-fonte': 1, tem: 2 } as const
   return ref.filter((c) => c.ligada !== false).map((c): FaltaConfigRow => {
     const m = minha.find((x) => x.var === c.var)

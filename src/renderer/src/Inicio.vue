@@ -40,7 +40,7 @@ const emit = defineEmits<{ (e: 'ir', tab: string): void; (e: 'guia'): void }>()
         <ol>
           <li>Mobalytics: na página do guia, <b>Download Build File</b> (arquivo .build)</li>
           <li>Ou o código do PoB que o criador publicou</li>
-          <li>Abrir no cartão <b>Build de referência</b></li>
+          <li><b>Abrir o guia (.build)</b> e depois <b>Seguir esta build</b></li>
         </ol>
         <button class="pri" @click="emit('guia')">Seguir um guia</button>
       </div>

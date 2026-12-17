@@ -35,7 +35,7 @@ Componentes do motor, todos fixados por commit:
 | De onde | pt: https://br.pathofexile.com/api/trade2/data/stats · en: https://www.pathofexile.com/api/trade2/data/stats |
 | Versão | Baixados por você em 08/12/2026 (dados da 0.5). **Falta a da 1.0:** em 13/12 o site da GGG respondeu "Forbidden" para o download feito da nuvem; precisa ser baixado pelo seu navegador |
 | Onde | `data/trade2/stats-ptbr.json`, `data/trade2/stats-en.json` |
-| Quem usa | Leitura do Ctrl+C em português (`src/main/item/modDictionary.ts`). Efeitos dos nós da árvore em pt (inglês do PoB → pt). Nomes das habilidades que vêm de item ("Concede Habilidade"). Nomes dos nós notáveis (item 4). |
+| Quem usa | Leitura do Ctrl+C em português (`src/main/item/modDictionary.ts`). Com os termos do jogo em português (opção; o padrão desde 0.1.76 é inglês): efeitos dos nós da árvore em pt (inglês do PoB → pt). Nomes das habilidades que vêm de item ("Concede Habilidade"). Nomes dos nós notáveis (item 4). |
 | Atualizar | Abra os dois links no navegador, salve cada um por cima do arquivo com o mesmo nome e rode `npm test`, que mede cobertura e ambiguidades. Depois rode o script do item 4. |
 
 ## 3. Lista de itens e gemas do trade oficial (pt-BR e inglês)
@@ -46,10 +46,12 @@ Componentes do motor, todos fixados por commit:
 | De onde | pt: https://br.pathofexile.com/api/trade2/data/items · en: https://www.pathofexile.com/api/trade2/data/items |
 | Versão | Baixados por você em 08/12/2026 (dados da 0.5). **Falta a da 1.0:** em 13/12 o site da GGG respondeu "Forbidden" para o download feito da nuvem; precisa ser baixado pelo seu navegador |
 | Onde | `data/trade2/items-ptbr.json`, `data/trade2/items-en.json` |
-| Quem usa | Nome da base do item no Ctrl+C em pt → base do PoB, pareado por âncoras de únicos (`src/main/item/`). Nomes das gemas em português (item 4). |
+| Quem usa | Nome da base do item no Ctrl+C em pt → base do PoB, pareado por âncoras de únicos (`src/main/item/`). Ctrl+C em inglês: a lista en confirma a base e acha a base dentro do nome de item mágico. Nomes das gemas em português (item 4, só com os termos do jogo em português). |
 | Atualizar | Igual ao item 2, com os links de `items`. Depois rode `python3 -I scripts/gem-names-ptbr.py` e `npm test`. |
 
 ## 4. Nomes em português gerados a partir dos itens 2 e 3
+
+Só valem com a opção "Termos do jogo: português" nas Configurações. Desde a 0.1.76 o padrão é inglês (Leandro joga com o cliente em inglês): o nome do PoB vai para a tela como está, para gemas, nós (todos, não só os notáveis), mods, classes e ascensões.
 
 Nada aqui é digitado à mão: cada script lê os arquivos oficiais e gera um JSON.
 
@@ -72,7 +74,7 @@ Se a árvore do PoB mudar de versão (pasta nova em `TreeData/`, como `1_1`), tr
 |---|---|
 | O que é | Texto real copiado no jogo (cliente pt-BR, Ctrl+Alt+C), usado só nos testes automáticos |
 | De onde | Enviados por você em 08/12/2026 |
-| Onde | `tests/fixtures/ctrlc-ptbr/` (13 itens) e `tests/fixtures/ctrlc-ptbr-print/` (1 item) · cópia em `/mnt/project-files/fase1/ctrlc-ptbr/` |
+| Onde | `tests/fixtures/ctrlc-ptbr/` (13 itens) e `tests/fixtures/ctrlc-ptbr-print/` (1 item) · cópia em `/mnt/project-files/fase1/ctrlc-ptbr/` · cliente em inglês (0.1.76): `tests/fixtures/ctrlc-en-pob/` (2 itens copiados do jogo que o próprio PoB usa nos testes dele, `spec/System/TestItemParse_spec.lua`, Ctrl+C simples e de antes da 1.0). Cópias reais do Leandro no cliente em inglês, modo avançado (Ctrl+Alt+C, jogo 1.0, 17/12/2026): `tests/fixtures/ctrlc-en/` (6 itens: varinha única, elmo, peitoral e luvas raros, anel e amuleto mágicos); o PoB entende todas as linhas e armadura/ES batem. Ainda sem amostra de arma com dano físico/crítico/ataques por segundo, nem de item corrompido, no cliente em inglês. |
 | Quem usa | `npm test`: garante que a leitura do Ctrl+C continua certa |
 | Atualizar | **Pendente para a 1.0 (13/12/2026):** as amostras são da 0.5; a besta (14) e a maça única (01) mudaram de base na 1.0 e 3 testes falham até virem amostras novas. Se um patch mudar o texto do Ctrl+C, copie alguns itens de novo no jogo, salve como .txt nessa pasta e rode `npm test` |
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { GAME_TERMS_LANGS, gameTermsLang } from '@shared/gameTerms'
 import { FOCOS } from '@shared/foco'
 import { gemPt } from '@shared/gemNames'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
@@ -68,7 +69,7 @@ async function irParaGuia(): Promise<void> {
   tab.value = 'montar'
   await nextTick()
   const alvo = document.getElementById('referencia') ??
-    Array.from(document.querySelectorAll('[data-aba="montar"] h3')).find((h) => /build de refer/i.test(h.textContent ?? ''))?.closest('.card, section, div')
+    Array.from(document.querySelectorAll('[data-aba="montar"] h3')).find((h) => /build de refer|seguir uma build/i.test(h.textContent ?? ''))?.closest('.card, section, div')
   alvo?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 const linkColado = ref<LinkGuia>()
@@ -274,7 +275,10 @@ function adjustInGame(): void {
 
 async function saveSettings(): Promise<void> {
   if (!settings.value) return
+  const antes = gameTermsLang()
   settings.value = await window.app.setSettings(JSON.parse(JSON.stringify(settings.value)))
+  // idioma dos termos do jogo mudou: a tela recarrega para todos os nomes saírem no idioma novo
+  if (settings.value.gameTerms !== antes) { location.reload(); return }
   savedMsg.value = 'salvo'
   setTimeout(() => (savedMsg.value = ''), 1500)
 }
@@ -303,7 +307,7 @@ onMounted(async () => {
       <h1>PoE2 App</h1>
       <nav class="tabs">
         <button v-for="t in TABS.filter((x) => x.grupo === 'principal')" :key="t.id" class="chip" :class="{ on: tab === t.id }" @click="tab = t.id">{{ t.icon }} {{ t.label }}</button>
-        <button class="chip" :class="{ on: tab === 'montar' && !mostrarAvancado }" title="abre o cartão Build de referência (guia do Mobalytics ou código do PoB de um criador)" @click="irParaGuia">📜 Seguir um guia</button>
+        <button class="chip" :class="{ on: tab === 'montar' && !mostrarAvancado }" title="abre o cartão Seguir uma build de guia (arquivo .build do Mobalytics ou código do PoB de um criador)" @click="irParaGuia">📜 Seguir um guia</button>
         <button class="chip avancado" :class="{ on: mostrarAvancado || abaAvancada }" @click="mostrarAvancado = !mostrarAvancado">{{ mostrarAvancado ? '▾' : '▸' }} Avançado</button>
         <span class="sistema">
           <button v-for="t in TABS.filter((x) => x.grupo === 'sistema')" :key="t.id" class="chip" :class="{ on: tab === t.id }" :title="t.label" @click="tab = t.id">{{ t.icon }} {{ t.label }}</button>
@@ -410,7 +414,7 @@ onMounted(async () => {
         <li>Equipou o item? Aperte <strong>{{ settings?.equipKey ? hotKeyLabel(settings.equipKey) : 'a tecla "acabei de equipar"' }}</strong> para o app passar a comparar com ele.</li>
       </ol>
       <p class="muted">Sem o jogo aberto, dá para colar aqui o texto de um item (copiado com Ctrl+C):</p>
-      <textarea v-model="itemText" rows="3" placeholder="Classe do Item: ..."></textarea>
+      <textarea v-model="itemText" rows="3" placeholder="Item Class: ... (cliente em inglês) ou Classe do Item: ... (cliente pt-BR)"></textarea>
       <button :disabled="!itemText.trim() || !build" @click="evaluatePasted">Avaliar texto</button>
       <EvaluationCard v-for="r in evaluations" :key="r.at" :record="r" />
     </section>
@@ -526,6 +530,11 @@ onMounted(async () => {
       <div v-show="tab === 'config'" class="pane" data-aba="config">
     <section v-if="settings">
       <h2>Configurações</h2>
+      <label>Termos do jogo (itens, mods, gemas, nós, ascensões):
+        <select v-model="settings.gameTerms">
+          <option v-for="l in GAME_TERMS_LANGS" :key="l.id" :value="l.id">{{ l.label }}</option>
+        </select></label>
+      <p class="muted">Use o mesmo idioma do seu jogo. O app lê o Ctrl+C nos dois idiomas; botões e explicações ficam em português.</p>
       <p class="muted">O app só escuta estas teclas; quem copia o item é o próprio jogo.</p>
       <label><input v-model="settings.copyKeys.ctrlC" type="checkbox" /> Avaliar com Ctrl+C</label>
       <label><input v-model="settings.copyKeys.ctrlAltC" type="checkbox" /> Avaliar com Ctrl+Alt+C (modo avançado)</label>

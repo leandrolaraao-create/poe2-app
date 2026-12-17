@@ -1879,8 +1879,40 @@ local function pontosDoNivel(lvl)
 	local extra = (build.calcsTab.mainOutput or {}).ExtraPoints or 0
 	return lvl - 1 + quest + extra, act
 end
+-- 0.1.77: escolha do atributo de cada nó "Attribute" (o .build não traz): pelo que falta para os requisitos de gemas e
+-- itens (Leandro 17/12). Um nó por vez: o atributo com mais falta; sem falta, o mais exigido. Devolve a contagem.
+local ATTR_STAT = { Strength = "Str", Dexterity = "Dex", Intelligence = "Int" }
+local function escolherAtributos()
+	local spec = build.spec
+	local lista = {}
+	for id, n in pairs(spec.allocNodes) do if n.isAttribute and n.options then lista[#lista + 1] = id end end
+	table.sort(lista)
+	local conta = { Str = 0, Dex = 0, Int = 0 }
+	for _, id in ipairs(lista) do
+		local o = runCalc().player.output
+		local node = spec.nodes[id]
+		local melhor, mv, mr
+		for idx, opt in ipairs(node.options or {}) do
+			local st = ATTR_STAT[opt.name]
+			if st then
+				local falta = (o["Req" .. st] or 0) - (o[st] or 0)
+				local req = o["Req" .. st] or 0
+				if not melhor or falta > mv or (falta == mv and req > mr) then melhor, mv, mr = idx, falta, req end
+			end
+		end
+		if melhor then
+			spec:SwitchAttributeNode(id, melhor)
+			spec:BuildAllDependsAndPaths()
+			build.buildFlag = true
+			local st = ATTR_STAT[node.options[melhor].name]
+			conta[st] = conta[st] + 1
+		end
+	end
+	return conta, #lista
+end
 function commands.from_planner(p)
-	local nivel = math.floor(tonumber(p.level) or 100)
+	local nivelPedido = tonumber(p.level)
+	local nivel = math.floor(nivelPedido or 100)
 	local function vale(li) return type(li) ~= "table" or ((li[1] or 1) <= nivel and nivel <= (li[2] or 100)) end
 	local faltam, avisos = {}, {}
 	buildLoaded = false
@@ -1902,13 +1934,20 @@ function commands.from_planner(p)
 	spec:ImportFromNodeList(asc, nil, nil, 0, hashes, sets, {}, {}, nil)
 	spec:BuildAllDependsAndPaths()
 	-- o PoB tira os nós que não se ligam ao resto da árvore (guia feito em outra versão da árvore, por exemplo)
-	local fora = {}
+	-- 0.1.77: o .build é um plano (documentação da GGG: nós "visíveis na árvore", sem exigir ligação). A árvore da etapa
+	-- é o que se liga ao início da classe (regra do jogo); o resto o guia marca para depois.
+	local planejados = {}
 	for _, id in ipairs(hashes) do
 		local n = spec.nodes[id]
-		if n and not spec.allocNodes[id] and n.type ~= "ClassStart" and n.type ~= "AscendClassStart" then fora[#fora + 1] = (n.dn or n.name or tostring(id)) end
+		if n and not spec.allocNodes[id] and n.type ~= "ClassStart" and n.type ~= "AscendClassStart" then planejados[#planejados + 1] = { id = id, nome = n.dn or n.name or tostring(id) } end
 	end
-	if #fora > 0 then
-		faltam[#faltam + 1] = string.format("%d nó(s) da árvore não se ligam ao resto na árvore %s do PoB e ficaram de fora: %s", #fora, tostring(spec.treeVersion), table.concat(fora, ", "))
+	-- nível automático: o menor em que os pontos da árvore da etapa cabem (conta de pontos e missões do PoB)
+	local nivelAuto
+	if not nivelPedido then
+		local usados = treePoints().used
+		for l = 1, 100 do if pontosDoNivel(l) >= usados then nivelAuto = l; break end end
+		nivel = nivelAuto or 100
+		if not nivelAuto then avisos[#avisos + 1] = string.format("A árvore desta etapa usa %d pontos, mais do que o nível 100 dá.", usados) end
 	end
 	pcall(commands.set_config, { name = "enemyIsBoss", value = "None" })
 	commands.set_level({ level = nivel })
@@ -1990,10 +2029,14 @@ function commands.from_planner(p)
 		avisos[#avisos + 1] = "Únicos montados pelo nome com os valores no meio da faixa (o guia não diz os valores): " .. table.concat(unicosNoMeio, ", ")
 	end
 	buildLoaded = true
+	local conta, nAttr = escolherAtributos()
+	if nAttr > 0 then
+		avisos[#avisos + 1] = string.format("O guia não diz o atributo dos %d nós de atributo; o app escolheu pelo que falta para os requisitos de gemas e itens: Força %d, Destreza %d, Inteligência %d.", nAttr, conta.Str, conta.Dex, conta.Int)
+	end
 	-- pontos: o guia pode usar mais do que o nível dá
 	local pts = treePoints()
 	local nivelMinimo
-	if pts.used > pts.levelMax then
+	if nivelPedido and pts.used > pts.levelMax then
 		for l = nivel + 1, 100 do if pontosDoNivel(l) >= pts.used then nivelMinimo = l; break end end
 		avisos[#avisos + 1] = string.format("A árvore do guia usa %d pontos, e o nível %d dá %d (conta do PoB).%s", pts.used, nivel, pts.levelMax,
 			nivelMinimo and (" Ela cabe a partir do nível " .. nivelMinimo .. ".") or " Ela não cabe em nenhum nível.")
@@ -2010,7 +2053,7 @@ function commands.from_planner(p)
 	local cands = {}
 	for _, g in ipairs(sk.groups) do
 		for _, a in ipairs(g.actives) do
-			if type(a.CombinedDPS) == "number" and a.CombinedDPS > 0 then cands[#cands + 1] = { group = g.index, active = a.index, dps = a.CombinedDPS, name = a.name } end
+			if type(a.CombinedDPS) == "number" and a.CombinedDPS >= 1 and a.CombinedDPS < math.huge then cands[#cands + 1] = { group = g.index, active = a.index, dps = a.CombinedDPS, name = a.name } end
 		end
 	end
 	table.sort(cands, function(x, y) return x.dps > y.dps end)
@@ -2021,13 +2064,23 @@ function commands.from_planner(p)
 		local v = sm.stats and sm.stats.CombinedDPS
 		if type(v) == "number" and v > 0 then escolhida = c; break end
 	end
+	-- papéis (0.1.77): dano de cada habilidade pelo PoB; "área" pela etiqueta Area da habilidade (dados do jogo no PoB)
+	local papeis = {}
+	for _, c in ipairs(cands) do
+		local g = build.skillsTab.socketGroupList[c.group]
+		local sk = g and g.displaySkillList and g.displaySkillList[c.active]
+		local ge = sk and sk.activeEffect and sk.activeEffect.grantedEffect
+		local area = ge and ge.skillTypes and ge.skillTypes[SkillType.Area] and true or false
+		papeis[#papeis + 1] = { nome = c.name, dps = c.dps, area = area, principal = escolhida and c.group == escolhida.group and c.active == escolhida.active or false }
+	end
 	if escolhida then
 		avisos[#avisos + 1] = "Habilidade principal: " .. tostring(escolhida.name) .. " (a de maior DPS no PoB entre as do guia)."
 	elseif antes.group and build.skillsTab.socketGroupList[antes.group] then
 		commands.set_main_skill(antes)
 	end
 	local xml = commands.export_xml().xml
-	return { xml = xml, faltam = faltam, avisos = avisos, nivelMinimo = nivelMinimo }
+	return { xml = xml, faltam = faltam, avisos = avisos, nivelMinimo = nivelMinimo, nivel = nivel, nivelAuto = nivelAuto ~= nil,
+		planejados = planejados, papeis = papeis, pontos = treePoints() }
 end
 
 -- Todos os nós que dá para pegar ou tirar (árvore normal e a ascensão atual), com o estado de agora.

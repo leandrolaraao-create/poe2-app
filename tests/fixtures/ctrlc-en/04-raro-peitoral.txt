@@ -1,0 +1,21 @@
+Item Class: Body Armours
+Rarity: Rare
+Horror Shelter
+Hermit Garb
+--------
+Evasion Rating: 24 (augmented)
+Energy Shield: 24 (augmented)
+--------
+Sockets: S 
+--------
+Item Level: 8
+--------
+{ Prefix Modifier "Will-o-wisp's" (Tier: 8) — Evasion, Energy Shield }
++8(6-10) to Evasion Rating
++8(5-8) to maximum Energy Shield
+{ Prefix Modifier "Thorny" (Tier: 7) — Damage, Physical }
+1(1-2) to 4(3-4) Physical Thorns damage
+{ Suffix Modifier "of the Newt" (Tier: 11) — Life }
+1.7(1-2) Life Regeneration per second
+{ Suffix Modifier "of the Whelpling" (Tier: 8) — Elemental, Fire, Resistance }
++8(6-10)% to Fire Resistance
