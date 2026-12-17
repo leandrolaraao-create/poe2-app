@@ -4,10 +4,10 @@ import { execFile } from 'node:child_process'
 import { initLog, log } from './log'
 import { APP_EXE, ENGINE_EXE, isStale, killIfNamed, readAlive, writeAlive } from './instance'
 import { hotKeyLabel } from '@shared/hotkeys'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { ENEMY_TYPES, type BuildSummary, type EnemyType } from '@shared/engine'
 import { alvoNome } from '@shared/danoDefesa'
-import type { AppSettings, CopyKeyTrace, Diagnostics, EngineStatus, EvaluationRecord, ImportResult, Result, SealPayload } from '@shared/ipc'
+import type { AppSettings, CopyKeyTrace, Diagnostics, EngineStatus, EvaluationRecord, ImportResult, RefGuiaEtapa, Result, SealPayload } from '@shared/ipc'
 import { electronMemory, processMemoryMB, processPrivateMB } from './engine/diagnostics'
 import type { GameWindowState } from './overlay/attach'
 import { SLOT_PT, sealContent } from '@shared/sealFormat'
@@ -25,6 +25,7 @@ import { conditionView, faltaConfig } from '@shared/conditions'
 import { EXPLAIN_LABEL, explainView } from '@shared/explain'
 import type { ExplainStat } from '@shared/engine'
 import type { ConditionBoxOff, ConditionBoxOn, ConditionGain } from '@shared/engine'
+import type { PlannerConv } from '@shared/engine'
 import { COND_ESTADOS, COND_TEXT } from './build/condData'
 import { supportView } from '@shared/supportRanking'
 import { electronAccelerator } from '@shared/hotkeys'
@@ -950,26 +951,46 @@ if (firstInstance) app.whenReady().then(() => {
     return r
   })
   // Leandro 13/12: arquivo .build do planejador (guias do Mobalytics) como build de referência, no nível escolhido
-  ipcMain.handle('ref:arquivoBuild', async (_e, level: unknown) => {
+  // 0.1.77: o guia inteiro (um ou vários arquivos .build, um por etapa). As etapas ficam na ordem do tamanho da árvore
+  // (cada etapa do guia tem mais nós que a anterior); o nível é automático se a pessoa não escolher.
+  let guia: { etapas: { nome: string; file: string; dados: Record<string, unknown> }[]; atual: number } | undefined
+  const montarEtapa = async (idx: number, level: unknown): Promise<Result<RefGuiaEtapa>> => {
     if (!enginePaths) return { ok: false, error: engineStatus.message ?? 'motor não está pronto' }
-    const esc = await dialog.showOpenDialog({ title: 'Abrir arquivo .build', filters: [{ name: 'Build do planejador', extensions: ['build', 'json'] }], properties: ['openFile'] })
-    if (esc.canceled || !esc.filePaths[0]) return { ok: false, error: 'cancelado' }
-    let d: Record<string, unknown>
-    try { d = JSON.parse(await readFile(esc.filePaths[0], 'utf8')) } catch (err) { return { ok: false, error: `arquivo inválido: ${(err as Error).message}` } }
-    const nivel = typeof level === 'number' && level >= 1 && level <= 100 ? Math.floor(level) : 100
+    const et = guia?.etapas[idx]
+    if (!guia || !et) return { ok: false, error: 'abra o guia (.build) primeiro' }
+    const nivelPedido = typeof level === 'number' && level >= 1 && level <= 100 ? Math.floor(level) : undefined
     const w = new EngineProcess(enginePaths)
-    let conv: { xml: string; faltam: string[] | Record<string, never>; avisos?: string[] | Record<string, never>; nivelMinimo?: number }
+    let conv: PlannerConv
     try {
       await w.start()
-      conv = await w.request('from_planner', { ...d, level: nivel })
+      conv = await w.request('from_planner', { ...et.dados, level: nivelPedido })
     } catch (err) { return { ok: false, error: (err as Error).message.replace(/^.*?:\d+: /, '') } } finally { w.stop() }
     refXml = conv.xml
-    refArquivo = { file: esc.filePaths[0], level: nivel }
+    refArquivo = { file: et.file, level: conv.nivel }
+    guia.atual = idx
     const r = await comRef(async (x) => ({ sets: await x.request('ref_sets', {}), profile: await x.request('ref_profile', {}) }))
     if (!r.ok) { refXml = undefined; return r }
-    log(`build de referência do arquivo .build (nível ${nivel}, ${conv.faltam.length} peça(s) sem dado)`)
-    return { ok: true, value: { ...r.value, nome: typeof d.name === 'string' ? d.name : esc.filePaths[0], faltam: Array.isArray(conv.faltam) ? conv.faltam : [], avisos: Array.isArray(conv.avisos) ? conv.avisos : [], nivelMinimo: conv.nivelMinimo, nivel } }
+    const lista = <T,>(v: T[] | Record<string, never> | undefined): T[] => (Array.isArray(v) ? v : [])
+    log(`guia .build: etapa ${et.nome} no nível ${conv.nivel}${conv.nivelAuto ? ' (automático)' : ''}, ${lista(conv.faltam).length} sem dado, ${lista(conv.planejados).length} nó(s) para depois`)
+    return { ok: true, value: { ...r.value, nome: et.nome, etapas: guia.etapas.map((e) => e.nome), etapa: idx, faltam: lista(conv.faltam), avisos: lista(conv.avisos),
+      nivelMinimo: conv.nivelMinimo, nivel: conv.nivel, nivelAuto: !!conv.nivelAuto, planejados: lista(conv.planejados).map((n) => n.nome), papeis: lista(conv.papeis) } }
+  }
+  ipcMain.handle('ref:arquivoBuild', async (_e, level: unknown) => {
+    if (!enginePaths) return { ok: false, error: engineStatus.message ?? 'motor não está pronto' }
+    const esc = await dialog.showOpenDialog({ title: 'Abrir o guia: um ou vários arquivos .build (um por etapa)', filters: [{ name: 'Build do planejador', extensions: ['build', 'json'] }], properties: ['openFile', 'multiSelections'] })
+    if (esc.canceled || !esc.filePaths.length) return { ok: false, error: 'cancelado' }
+    const etapas: { nome: string; file: string; dados: Record<string, unknown>; tam: number }[] = []
+    for (const f of esc.filePaths) {
+      let d: Record<string, unknown>
+      try { d = JSON.parse(await readFile(f, 'utf8')) } catch (err) { return { ok: false, error: `arquivo inválido (${basename(f)}): ${(err as Error).message}` } }
+      const nos = new Set((Array.isArray(d.passives) ? d.passives : []).map((x) => (typeof x === 'string' ? x : (x as { id?: string })?.id)))
+      etapas.push({ nome: typeof d.name === 'string' && d.name ? d.name : basename(f), file: f, dados: d, tam: nos.size })
+    }
+    etapas.sort((x, y) => x.tam - y.tam || x.nome.localeCompare(y.nome))
+    guia = { etapas: etapas.map(({ nome, file, dados }) => ({ nome, file, dados })), atual: 0 }
+    return montarEtapa(0, level)
   })
+  ipcMain.handle('ref:etapaGuia', (_e, idx: unknown, level: unknown) => montarEtapa(typeof idx === 'number' ? idx : 0, level))
   // 0.1.76 (Leandro 17/12): o .build como a build da pessoa; o Ctrl+C passa a comparar os itens com a build do guia
   ipcMain.handle('ref:usarComoMinha', async (): Promise<Result<ImportResult>> => {
     if (!builds) return { ok: false, error: engineStatus.message ?? 'motor não está pronto' }

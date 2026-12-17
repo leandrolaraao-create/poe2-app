@@ -279,7 +279,10 @@ export interface AppApi {
   trazerPecas(pecas: import('./pecas').Peca[], xGroup?: number): Promise<Result<{ build?: ImportResult; feitas: { id: string; ok: boolean; erro?: string }[] }>>
   /** fase 15c: build de referência */
   refCarregar(code: string): Promise<Result<{ sets: import('./montar').RefSets; profile: import('./montar').RefProfile }>>
-  refArquivoBuild(level: number): Promise<Result<{ sets: import('./montar').RefSets; profile: import('./montar').RefProfile; nome: string; faltam: string[]; avisos: string[]; nivelMinimo?: number; nivel: number }>>
+  /** 0.1.77: abre o guia (um ou vários .build); level ausente = nível automático */
+  refArquivoBuild(level?: number): Promise<Result<RefGuiaEtapa>>
+  /** 0.1.77: monta outra etapa do guia já aberto */
+  refEtapaGuia(idx: number, level?: number): Promise<Result<RefGuiaEtapa>>
   /** 0.1.76: o .build aberto na referência vira a build da pessoa (o Ctrl+C compara com ela) */
   refUsarComoMinha(): Promise<Result<ImportResult>>
   refEtapa(sel: { spec?: number; itemSet?: number | string; skillSet?: number | string; configSet?: number | string }): Promise<Result<import('./montar').RefProfile>>
@@ -362,4 +365,22 @@ export interface OverlayApi {
 export type ArvoreSolverResult = import('./treeSolver').SolverResult & {
   guloso?: { depois: import('./treeSolver').Medida; passos: number; gastos: number; trocas: number; motivo: string }
   metas: import('./treeSolver').SolverOpts['metas']
+}
+
+/** 0.1.77: uma etapa do guia .build montada pelo PoB */
+export interface RefGuiaEtapa {
+  sets: import('./montar').RefSets
+  profile: import('./montar').RefProfile
+  nome: string
+  etapas: string[]
+  etapa: number
+  faltam: string[]
+  avisos: string[]
+  nivelMinimo?: number
+  nivel: number
+  nivelAuto: boolean
+  /** nós que o guia marca para depois (não se ligam à árvore desta etapa) */
+  planejados: string[]
+  /** habilidades com dano no PoB, da maior para a menor; principal = a que o app usa nas contas */
+  papeis: { nome: string; dps: number; area: boolean; principal: boolean }[]
 }
