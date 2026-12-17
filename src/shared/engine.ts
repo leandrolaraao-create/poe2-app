@@ -162,7 +162,7 @@ export interface EngineCommands {
   equipped: { params: Record<string, never>; result: EquippedSlot[] }
   gem_catalog: { params: { supportLevel?: number }; result: GemCatalog }
   base_arma: { params: { type: string; level: number }; result: { name?: string } }
-  from_planner: { params: Record<string, unknown> & { level: number }; result: { xml: string; faltam: string[] | Record<string, never> } }
+  from_planner: { params: Record<string, unknown> & { level: number }; result: { xml: string; faltam: string[] | Record<string, never>; avisos?: string[] | Record<string, never>; nivelMinimo?: number } }
   gem_actives: { params: { ids: string[] }; result: ComboResult[] | Record<string, never> }
   gem_singles: { params: { active: string; candidates: string[] }; result: { base: ComboResult; singles: ComboResult[] | Record<string, never> } }
   gem_combos: { params: { active: string; combos: string[][] }; result: ComboResult[] | Record<string, never> }

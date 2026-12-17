@@ -234,6 +234,8 @@ const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JS
       </div>
     </div>
 
+    <!-- 0.1.76: a referência aparece também sem build (um .build do guia pode virar a build da pessoa) -->
+    <Referencia :skills="props.skills" :versao="versao" :has-build="props.hasBuild" @metas="usarMetas" @build="applied" @travas="travar" />
     <template v-if="props.hasBuild">
       <div class="card">
         <h3>Nível do personagem</h3>
@@ -243,7 +245,6 @@ const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JS
         </div>
       </div>
 
-      <Referencia :skills="props.skills" :versao="versao" @metas="usarMetas" @build="applied" @travas="travar" />
       <div class="card"><Pacotes :skills="props.skills" aplicar @build="applied" @travas="travar" /></div>
       <div v-if="temTravas" class="card">
         <h3>Peças travadas</h3>

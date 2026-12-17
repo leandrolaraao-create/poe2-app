@@ -19,6 +19,7 @@ export type BuildSource =
   | { kind: 'codigo-pob'; importedAt: string }
   | { kind: 'api-ggg'; characterName: string; importedAt: string }
   | { kind: 'arquivo-pob'; file: string; importedAt: string }
+  | { kind: 'arquivo-build'; file: string; level: number; importedAt: string }
   /** fase 12a: montada no app (do zero ou editando a build importada) */
   | { kind: 'montada'; base: string; importedAt: string }
 
@@ -280,7 +281,9 @@ export interface AppApi {
   trazerPecas(pecas: import('./pecas').Peca[], xGroup?: number): Promise<Result<{ build?: ImportResult; feitas: { id: string; ok: boolean; erro?: string }[] }>>
   /** fase 15c: build de referência */
   refCarregar(code: string): Promise<Result<{ sets: import('./montar').RefSets; profile: import('./montar').RefProfile }>>
-  refArquivoBuild(level: number): Promise<Result<{ sets: import('./montar').RefSets; profile: import('./montar').RefProfile; nome: string; faltam: string[]; nivel: number }>>
+  refArquivoBuild(level: number): Promise<Result<{ sets: import('./montar').RefSets; profile: import('./montar').RefProfile; nome: string; faltam: string[]; avisos: string[]; nivelMinimo?: number; nivel: number }>>
+  /** 0.1.76: o .build aberto na referência vira a build da pessoa (o Ctrl+C compara com ela) */
+  refUsarComoMinha(): Promise<Result<ImportResult>>
   refEtapa(sel: { spec?: number; itemSet?: number | string; skillSet?: number | string; configSet?: number | string }): Promise<Result<import('./montar').RefProfile>>
   refMinha(): Promise<Result<import('./montar').RefProfile>>
   refRoteiro(skillName?: string): Promise<Result<import('./roteiro').RoteiroRef & { skill?: string }>>
