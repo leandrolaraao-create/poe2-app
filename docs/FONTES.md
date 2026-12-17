@@ -33,7 +33,7 @@ Componentes do motor, todos fixados por commit:
 |---|---|
 | O que é | A lista oficial de mods do trade. O mesmo id liga o texto em português ao texto em inglês. |
 | De onde | pt: https://br.pathofexile.com/api/trade2/data/stats · en: https://www.pathofexile.com/api/trade2/data/stats |
-| Versão | Baixados por você em 08/12/2026 (dados da 0.5). **Falta a da 1.0:** em 13/12 o site da GGG respondeu "Forbidden" para o download feito da nuvem; precisa ser baixado pelo seu navegador |
+| Versão | Baixados por você em 17/12/2026 (dados da 1.0; antes, 08/12 da 0.5). O site da GGG responde "Forbidden" para o download feito da nuvem: baixe pelo seu navegador |
 | Onde | `data/trade2/stats-ptbr.json`, `data/trade2/stats-en.json` |
 | Quem usa | Leitura do Ctrl+C em português (`src/main/item/modDictionary.ts`). Com os termos do jogo em português (opção; o padrão desde 0.1.76 é inglês): efeitos dos nós da árvore em pt (inglês do PoB → pt). Nomes das habilidades que vêm de item ("Concede Habilidade"). Nomes dos nós notáveis (item 4). |
 | Atualizar | Abra os dois links no navegador, salve cada um por cima do arquivo com o mesmo nome e rode `npm test`, que mede cobertura e ambiguidades. Depois rode o script do item 4. |
@@ -44,7 +44,7 @@ Componentes do motor, todos fixados por commit:
 |---|---|
 | O que é | Os nomes de bases, únicos e gemas como aparecem no trade |
 | De onde | pt: https://br.pathofexile.com/api/trade2/data/items · en: https://www.pathofexile.com/api/trade2/data/items |
-| Versão | Baixados por você em 08/12/2026 (dados da 0.5). **Falta a da 1.0:** em 13/12 o site da GGG respondeu "Forbidden" para o download feito da nuvem; precisa ser baixado pelo seu navegador |
+| Versão | Baixados por você em 17/12/2026 (dados da 1.0; antes, 08/12 da 0.5). O site da GGG responde "Forbidden" para o download feito da nuvem: baixe pelo seu navegador |
 | Onde | `data/trade2/items-ptbr.json`, `data/trade2/items-en.json` |
 | Quem usa | Nome da base do item no Ctrl+C em pt → base do PoB, pareado por âncoras de únicos (`src/main/item/`). Ctrl+C em inglês: a lista en confirma a base e acha a base dentro do nome de item mágico. Nomes das gemas em português (item 4, só com os termos do jogo em português). |
 | Atualizar | Igual ao item 2, com os links de `items`. Depois rode `python3 -I scripts/gem-names-ptbr.py` e `npm test`. |
@@ -58,7 +58,7 @@ Nada aqui é digitado à mão: cada script lê os arquivos oficiais e gera um JS
 | Arquivo gerado | Script | Fonte | Conteúdo |
 |---|---|---|---|
 | `src/shared/data/gem-names-ptbr.json` | `scripts/gem-names-ptbr.py` | `items-*.json` (categoria gem) | Nome da gema inglês → pt. Gema sem par aparece com "(en)", por exemplo Thunderstorm, Thrashing Vines e Vine Arrow, que ainda não estão na lista pt. |
-| `src/shared/data/node-names-ptbr.json` | `scripts/node-names-ptbr.py` | `stats-*.json` (mod "Allocates #" / "Atribui #", com o id do nó) + `vendor/pob/src/TreeData/1_0/tree.lua` (lido pelo luajit do motor com `scripts/tree-names.lua`) | Nome dos nós notáveis em pt. Em 13/12/2026: 805 (as listas do trade ainda são de 08/12, da 0.5; 70 nós mudaram de nome na 1.0 e ficam "(en)" até baixar as listas novas). Nós pequenos não estão nessa lista. |
+| `src/shared/data/node-names-ptbr.json` | `scripts/node-names-ptbr.py` | `stats-*.json` (mod "Allocates #" / "Atribui #", com o id do nó) + `vendor/pob/src/TreeData/1_0/tree.lua` (lido pelo luajit do motor com `scripts/tree-names.lua`) | Nome dos nós notáveis em pt. Em 17/12/2026, com as listas 1.0: 880, nenhum descartado (eram 805 com as listas da 0.5). Nós pequenos não estão nessa lista. |
 
 Atualizar: depois de trocar os itens 2 e 3, ou o PoB, rode:
 ```
@@ -146,6 +146,29 @@ Se a árvore do PoB mudar de versão (pasta nova em `TreeData/`, como `1_1`), tr
 | Onde | Fora do git, na pasta do projeto: `dados-jogo-1.0.0.3.3/` e `planejamento-evolucao/notas-oficiais-1.0.0.txt` |
 | Quem usa | Ninguém no app. Serve para confirmar uma interação antes de ela virar regra (ordem de consulta em `planejamento-evolucao/fontes-de-interacoes.md`). O app não lê arquivos do jogo em tempo de execução (regras da GGG) |
 | Atualizar | Achar a versão nova (o índice `Bundles2/_.index.bin` responde 200 no servidor de patch), trocar "patch" no `config.json` da pasta e rodar `npx pathofexile-dat`; ler as notas novas no site oficial |
+
+## 13. Preços: câmbio oficial da GGG (fase 6a, desde 17/12/2026)
+
+| | |
+|---|---|
+| O que é | Resumo por hora do Currency Exchange do jogo: para cada par de itens, a quantidade negociada de cada lado e a menor e a maior taxa da hora |
+| De onde | `GET https://web.poecdn.com/api/currency-exchange/poe2/<hora>`, API pública documentada em pathofexile.com/developer/docs/reference (sem login). A doc diz que é só histórico: a hora em curso não sai |
+| Conta | Preço = quantidade negociada da moeda ÷ quantidade negociada do item, no par direto com Orbe Divino, Exaltado ou do Caos (sem converter por outra moeda). A faixa mostra a menor e a maior taxa vistas na hora |
+| Nomes | O câmbio devolve o código interno do item (`Metadata/Items/...`). O nome en e pt vem da tabela `BaseItemTypes` dos arquivos oficiais (servidor de patch, patch 1.0.0.3.3), extraída na bancada com `pathofexile-dat` e gerada por `scripts/cambio-nomes.py` em `data/cambio/nomes.json`. O app não lê arquivos do jogo no PC |
+| Quando | Um pedido por hora no máximo, guardado em cache no PC; 429 respeitado. Desliga na aba Preços |
+| Atualizar | Depois de um patch: exportar `BaseItemTypes` (como no item 12) e rodar `python3 -I scripts/cambio-nomes.py <pasta tables> <patch>` |
+
+## 14. Busca no trade oficial (fase 6b, desde 17/12/2026)
+
+O app monta o endereço da página de busca do site oficial (`/trade2/search/poe2/<liga>?q=<busca>`) com a base, o nome (único) e os mods do item pelos ids das listas do item 2, com mínimo = valor × a % escolhida (padrão 80%). Quem abre e consulta é o navegador da pessoa: o app não faz pedido nenhum ao trade.
+
+## 15. Preços do trade no selo (fase 6c, desde 17/12/2026, risco 7i aceito pelo Leandro)
+
+| | |
+|---|---|
+| O que é | Total de itens à venda e os 10 mais baratos (preço pedido pelo vendedor, sem conversão, e há quanto tempo foi publicado) para a mesma busca da 6b |
+| De onde | `POST <site>/api/trade2/search/poe2/<liga>` e `GET <site>/api/trade2/fetch/<ids>?query=<id>&realm=poe2` (site www ou br, pelo idioma do cliente). **Fora da API documentada** (ver docs/REGRAS-GGG.md). Mesmo caminho do Exiled Exchange 2 (MIT) |
+| Quando | Só com a opção ligada na aba Preços: uma consulta por Ctrl+C no jogo, ou pelo botão do item. Limites do site lidos dos cabeçalhos a cada resposta |
 
 ## O que o app NÃO usa (decidido)
 

@@ -11,6 +11,8 @@ extraResources:
     to: engine
   - from: data/trade2
     to: data/trade2
+  - from: data/cambio
+    to: data/cambio
 asarUnpack:
   - node_modules/uiohook-napi/**
   - node_modules/electron-overlay-window/**

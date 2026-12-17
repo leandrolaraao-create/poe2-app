@@ -18,9 +18,9 @@ describe('nomes de base pt -> inglês (lista de itens do trade)', () => {
   it('pareia por âncoras dos únicos e deixa sem tradução os trechos que não batem', () => {
     const { stats } = buildBaseMap(d('items-ptbr.json'), d('items-en.json'))
     // medido em 08/12/2026
-    expect(stats.anchors).toBe(674)
-    expect(stats.pairedBetweenAnchors).toBe(1506)
-    expect(stats.unresolved).toBe(937)
+    expect(stats.anchors).toBe(723) // listas 1.0 de 17/12/2026 (eram 674 na 0.5)
+    expect(stats.pairedBetweenAnchors).toBe(1722)
+    expect(stats.unresolved).toBe(1072) // eram 937 na 0.5; a lista 1.0 tem 4.363 nomes pt e 4.380 en
   })
   it('acha a base dentro do nome de item mágico', () => {
     expect(bases.findIn('Frasco de Vida Gigantesco Vertiginoso do Médico')).toEqual({ pt: 'Frasco de Vida Gigantesco', en: 'Gargantuan Life Flask' })

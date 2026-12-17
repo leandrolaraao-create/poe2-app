@@ -49,6 +49,8 @@ export class ModDictionary {
   /** skills concedidas por item: nome pt -> nome en (do par "Concede Habilidade: X nível #" / "Grants Skill: Level # Y") */
   private grantedSkills = new Map<string, string>()
   readonly size: number
+  /** fase 6b: modelos por idioma do cliente, com o id do mod no trade (grupo.stat_x) */
+  private tradeIdx: Record<'pt' | 'en', Map<string, { group: string; id: string; regex: RegExp; local: boolean }[]>> = { pt: new Map(), en: new Map() }
 
   /** "Disparo Flamejante" -> "Firebolt" (lista oficial do trade); sem par = undefined */
   grantedSkill(ptName: string): string | undefined {
@@ -83,6 +85,12 @@ export class ModDictionary {
         const enClean = stripLocal(enText)
         for (const [ptLine, enLine] of zipLines(ptClean, enClean)) {
           const t: Template = { group: g.id, id: e.id, pt: ptLine, en: enLine, regex: compile(ptLine), slots: ptLine.split('#').length - 1 }
+          for (const [lang, txt] of [['pt', ptLine], ['en', enLine]] as const) {
+            const k = skeleton(txt)
+            const l = this.tradeIdx[lang].get(k) ?? []
+            if (!l.some((x) => x.id === e.id)) l.push({ group: g.id, id: e.id, regex: compile(txt), local: /\((?:Local|Local Jewel)\)\s*$/i.test(e.text) })
+            this.tradeIdx[lang].set(k, l)
+          }
           const key = skeleton(ptLine)
           const list = this.byKey.get(key) ?? []
           if (!list.some((x) => x.pt === t.pt && x.en === t.en)) {
@@ -112,6 +120,24 @@ export class ModDictionary {
       return t.pt.replace(/#/g, () => (m[i++] ?? '#').replace('.', ','))
     }))]
     return pts.length === 1 ? pts[0] : undefined
+  }
+
+  /**
+   * Fase 6b: o mod do trade oficial para uma linha do item (no idioma do cliente) e os valores dela.
+   * Só com um id único no grupo certo (explícito, implícito, runa, encantamento); senão undefined (fica fora da busca).
+   */
+  tradeStat(line: string, lang: 'pt' | 'en', grupos: string[], preferirLocal = false): { id: string; valores: number[] } | undefined {
+    const clean = line.trim()
+    let cands = (this.tradeIdx[lang].get(skeleton(clean)) ?? []).filter((t) => grupos.includes(t.group) && t.regex.test(clean))
+    // o mesmo texto local (arma/armadura) e global: o trade separa; vale o do tipo do item, se só um for desse tipo
+    if (new Set(cands.map((c) => c.id)).size > 1) {
+      const pref = cands.filter((c) => c.local === preferirLocal)
+      if (new Set(pref.map((c) => c.id)).size === 1) cands = pref
+    }
+    const ids = [...new Set(cands.map((c) => c.id))]
+    if (ids.length !== 1) return undefined
+    const m = cands[0]!.regex.exec(clean)!
+    return { id: ids[0]!, valores: m.slice(1).map((v) => Number(v.replace(',', '.'))).filter((v) => isFinite(v)) }
   }
 
   translateLine(line: string): LineTranslation {

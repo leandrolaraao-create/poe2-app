@@ -52,6 +52,13 @@ import { gameElevation } from './instance'
 import { panelCombos } from './input/panelKey'
 import { Settings, sanitizeRect } from './settings/Settings'
 import type { KeyGate } from './input/KeyGate'
+import { Cambio } from './precos/Cambio'
+import { TradeApi } from './precos/TradeApi'
+import { idade, textoAnuncios, type TradeResultado } from '@shared/tradeLink'
+import type { BuscaDoItem } from './precos/buscaItem'
+import { acharPorNome, nomeEPilha, textoHora, textoTaxas, type CambioNomes } from '@shared/cambio'
+import { urlTrade, urlTradeValida } from '@shared/tradeLink'
+import type { CambioItem, CambioTela } from '@shared/ipc'
 
 let engineStatus: EngineStatus = { state: 'parado' }
 let engine: EngineProcess | undefined
@@ -118,6 +125,74 @@ let engineBootMs: number | undefined
 let lastEvaluationMs: number | undefined
 const sealTtl = () => settings.get().sealSeconds * 1000 // plano: o selo some sozinho em cerca de 2 segundos
 
+function dataRoot(): string {
+  return app.isPackaged ? join(process.resourcesPath, 'data') : join(app.getAppPath(), 'data')
+}
+
+// Fase 6a: câmbio oficial (nomes vêm da tabela do jogo, gerada na bancada em data/cambio/nomes.json)
+let cambio: Cambio | undefined
+let cambioNomes: Set<string> | undefined
+function cambioInit(): Cambio | undefined {
+  if (cambio) return cambio
+  try {
+    const n = JSON.parse(readFileSync(join(dataRoot(), 'cambio', 'nomes.json'), 'utf8')) as { itens: CambioNomes }
+    cambioNomes = new Set(Object.values(n.itens).flatMap(([en, pt]) => [en.toLowerCase(), ...(pt ? [pt.toLowerCase()] : [])]))
+    cambio = new Cambio(n.itens, app.getPath('userData'), `poe2-app/${app.getVersion()}`)
+  } catch (err) {
+    log(`câmbio: sem a lista de nomes (${(err as Error).message})`)
+  }
+  return cambio
+}
+const ligaAtual = (): string => settings.get().liga || cambio?.estado().ligaPadrao || ''
+
+/** Item de câmbio (moeda, núcleo, fragmento...): o selo mostra o preço da última hora fechada. */
+async function cambioDoTexto(text: string): Promise<CambioItem | undefined> {
+  if (!settings.get().cambioLigado) return undefined
+  const c = cambioInit()
+  const { nome, pilha } = nomeEPilha(text)
+  if (!c || !nome || !cambioNomes?.has(nome.toLowerCase())) return undefined
+  await c.atualizar()
+  const est = c.estado()
+  const liga = ligaAtual()
+  const tab = c.tabela(liga)
+  if (!tab) return { nome, liga, horaIni: est.horaIni ?? 0, pilha, semDado: est.erro ? `câmbio oficial fora do ar: ${est.erro}` : 'sem o resumo do câmbio oficial' }
+  const p = acharPorNome(tab, nome)
+  if (p === 'ambiguo') return { nome, liga, horaIni: tab.horaIni, pilha, semDado: 'dois itens do jogo com este nome: sem dado para escolher' }
+  if (!p) return { nome, liga, horaIni: tab.horaIni, pilha, semDado: 'sem negócio deste item na hora, nesta liga' }
+  return { nome, liga, horaIni: tab.horaIni, pilha, preco: p }
+}
+
+function seloCambio(ci: CambioItem): SealContent {
+  const lines = ci.preco
+    ? [`1 = ${textoTaxas(ci.preco)}`, ...(ci.pilha && ci.pilha > 1 ? [`pilha de ${ci.pilha} = ${textoTaxas(ci.preco, ci.pilha)}`] : []), `média pela quantidade negociada, ${textoHora(ci.horaIni)}`]
+    : [ci.semDado ?? 'sem dado']
+  return { verdict: ci.preco ? 'igual' : 'sem-dado', title: `Câmbio oficial · ${ci.liga || 'liga sem dado'}`, lines, ttlMs: Math.max(sealTtl(), 5000) }
+}
+
+// Fase 6c: preços do trade no overlay (endereços fora da doc, risco 7i aceito pelo Leandro). Uma consulta por tecla.
+let tradeApi: TradeApi | undefined
+const tradeRegistros: EvaluationRecord[] = []
+function linhasTrade(r: TradeResultado): string[] {
+  if (!r.ok) return [`trade: ${r.erro ?? 'sem dado'}`]
+  if (!r.anuncios.length) return [`trade: nenhum à venda com estes filtros (${settings.get().tradeMinPct}% dos valores)`]
+  return [`trade: ${r.total ?? '?'} à venda · mais baratos: ${textoAnuncios(r.anuncios, 6)}`, `o mais barato publicado ${idade(r.anuncios[0]?.publicado)}`]
+}
+async function consultarTrade(record: EvaluationRecord, text?: string): Promise<void> {
+  if (!record.trade) return
+  tradeApi ??= new TradeApi(`poe2-app/${app.getVersion()}`)
+  const r = await tradeApi.consultar(record.trade.busca)
+  record.tradeResultado = r
+  mainWindow?.webContents.send('evaluation', record)
+  log(`trade: ${r.ok ? `${r.total ?? 0} achados, ${r.anuncios.length} preços` : r.erro}`)
+  if (text !== undefined) {
+    tradeLinhas = { text, lines: linhasTrade(r) }
+    if (lastSeal?.text === text) showAndRemember(text, lastSeal.seal)
+  }
+}
+function tradeDoBusca(b: BuscaDoItem): EvaluationRecord['trade'] {
+  return { url: urlTrade(b.busca), liga: b.busca.liga, filtros: b.busca.filtros, fora: b.fora, busca: b.busca }
+}
+
 function dataDir(): string {
   return app.isPackaged ? join(process.resourcesPath, 'data', 'trade2') : join(app.getAppPath(), 'data', 'trade2')
 }
@@ -169,6 +244,8 @@ async function startEngine(): Promise<void> {
   builds = new BuildService(engine)
   evaluator = new ItemEvaluator(engine, dataDir())
   evaluator.pesos = pesosDe(settings.get().notaObjetivo, settings.get().notaPesoDano)
+  // fase 6a: já busca o resumo da última hora do câmbio oficial (um pedido; depois, no máximo um por hora)
+  if (settings.get().cambioLigado) void cambioInit()?.atualizar()
   try {
     const t0 = Date.now()
     const ready = await engine.start()
@@ -197,9 +274,12 @@ type SealContent = Omit<SealPayload, 'x' | 'y'>
 let lastSeal: { text: string; seal: SealContent } | undefined
 const SAME_TEXT_LINE = 'mesmo texto da cópia anterior'
 
+/** fase 6c: linhas do trade do último texto (ficam no selo mesmo quando outra parte o refaz) */
+let tradeLinhas: { text: string; lines: string[] } | undefined
 function showAndRemember(text: string, seal: SealContent): void {
   lastSeal = { text, seal }
-  overlay.showSeal(seal)
+  const extra = tradeLinhas?.text === text ? tradeLinhas.lines : []
+  overlay.showSeal(extra.length ? { ...seal, lines: [...seal.lines, ...extra], ttlMs: Math.max(seal.ttlMs, 8000) } : seal)
 }
 
 // Evita avaliar duas vezes a mesma cópia em menos de 2 s.
@@ -216,8 +296,30 @@ function onGameCopy(text: string, fresh: boolean, cursor: { x: number; y: number
 
 /** cursor só vem da tecla no jogo; texto colado na janela do app não ganha número no overlay */
 async function onItemText(text: string, cursor?: { x: number; y: number }): Promise<EvaluationRecord | undefined> {
+  // fase 6a: item de câmbio não passa pelo PoB; mostra o preço (mesmo sem build importada)
+  try {
+    const ci = await cambioDoTexto(text)
+    if (ci) {
+      const record: EvaluationRecord = { at: new Date().toISOString(), itemName: ci.nome, ok: true, skippedLines: [], pobUnsupported: [], mismatches: [], cambio: ci }
+      mainWindow?.webContents.send('evaluation', record)
+      showAndRemember(text, seloCambio(ci))
+      log(`câmbio: ${ci.nome} ${ci.preco ? 'com preço' : ci.semDado ?? ''}`)
+      return record
+    }
+  } catch (err) { log(`câmbio: ${(err as Error).message}`) }
   if (!evaluator) return
+  { evaluator.liga = ligaAtual(); evaluator.tradeFracao = settings.get().tradeMinPct / 100 }
   if (!buildLoaded) {
+    // fase 6c: sem build não há comparação, mas o preço do trade sai (se a pessoa ligou)
+    const b = cursor && settings.get().tradeNoOverlay ? evaluator.buscaDoTexto(text) : undefined
+    if (b) {
+      const rec: EvaluationRecord = { at: new Date().toISOString(), ok: false, error: 'importe a sua build para comparar; abaixo, só o preço', skippedLines: [], pobUnsupported: [], mismatches: [], trade: tradeDoBusca(b), itemName: b.busca.nome ?? b.busca.base }
+      tradeRegistros.unshift(rec)
+      const seal: SealContent = { verdict: 'sem-dado', title: rec.itemName, lines: ['sem build: só o preço'], ttlMs: 8000 }
+      showAndRemember(text, seal)
+      void consultarTrade(rec, text)
+      return rec
+    }
     overlay.showSeal({ verdict: 'erro', lines: ['importe a sua build primeiro'], ttlMs: sealTtl() })
     return { at: new Date().toISOString(), ok: false, error: 'importe a sua build primeiro', skippedLines: [], pobUnsupported: [], mismatches: [] }
   }
@@ -228,9 +330,16 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
     at: new Date().toISOString(), ms: lastEvaluationMs, itemName: out.itemName, ok: out.ok, error: out.error, evaluation: out.evaluation,
     skippedLines: out.skippedLines.map((l) => l.pt), pobUnsupported: out.pobUnsupported, mismatches: out.mismatches,
     conditions: out.conditions,
-    pobRaw: out.pobRaw
+    pobRaw: out.pobRaw,
+    trade: out.trade ? tradeDoBusca(out.trade) : undefined
   }
+  tradeRegistros.unshift(record); tradeRegistros.length = Math.min(tradeRegistros.length, 30)
   mainWindow?.webContents.send('evaluation', record)
+  // fase 6c: uma consulta ao trade por tecla (só a tecla no jogo; no app, o botão do item)
+  if (tradeLinhas?.text === text) tradeLinhas = undefined
+  if (cursor && record.trade && settings.get().tradeNoOverlay) void consultarTrade(record, text)
+  // fase 6b: opção "abrir o trade ao copiar" (só pela tecla no jogo; texto colado no app não abre)
+  if (cursor && record.trade && settings.get().tradeAoCopiar && urlTradeValida(record.trade.url)) void shell.openExternal(record.trade.url).catch(() => undefined)
   log(out.ok ? `item avaliado em ${lastEvaluationMs} ms` : `item não avaliado: ${out.error ?? 'sem motivo'}`)
   if (!out.ok || !out.evaluation) {
     showAndRemember(text, { verdict: 'erro', lines: [out.error ?? 'não deu para avaliar'], ttlMs: sealTtl() })
@@ -241,14 +350,14 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
   if (out.mismatches.length > 0) c.lines.push('⚠ o PoB e o jogo discordam neste item: veja o painel')
   const parados = (out.conditions ?? []).filter((r) => r.status === 'inativo').length
   if (parados > 0) c.lines.push(`⚠ ${parados} mod${parados > 1 ? 's' : ''} parado${parados > 1 ? 's' : ''} na sua build (nada aplica o estado)`)
-  showAndRemember(text, { verdict: c.verdict, title: c.title, lines: c.lines, ttlMs: sealTtl() })
+  showAndRemember(text, { verdict: c.verdict, title: c.title, lines: c.lines, palavra: c.palavra, tom: c.tom, ttlMs: sealTtl() })
   // 0.1.80: guia em paralelo: a nota do item contra o guia e contra a variação (motor do Ctrl+C, depois do selo)
   if (paralelo.ativo && out.pobRaw) {
     const p = await paralelo.avaliarItem(out.pobRaw)
     if (p) {
       record.paralelo = p
       mainWindow?.webContents.send('evaluation', record)
-      if (lastSeal?.text === text) showAndRemember(text, { verdict: c.verdict, title: c.title, lines: [...c.lines, ...linhasParalelo(p, (s) => SLOT_PT[s] ?? s)], ttlMs: sealTtl() })
+      if (lastSeal?.text === text) showAndRemember(text, { verdict: c.verdict, title: c.title, lines: [...c.lines, ...linhasParalelo(p, (s) => SLOT_PT[s] ?? s)], palavra: c.palavra, tom: c.tom, ttlMs: sealTtl() })
     }
   }
   if (out.pobRaw) lastEquipable = { name: out.itemName ?? out.evaluation.item.name ?? 'item', raw: out.pobRaw, slots: out.evaluation.slots }
@@ -488,8 +597,18 @@ async function startOverlay(): Promise<void> {
     let backoff = 0
     let elevationChecked = false
     const HOOK_IDLE_MS = 30_000
+    // 0.1.83: religar só o teclado quando há sinal de que ele parou (o mouse pode seguir vivo)
+    let lastKeyRestart = 0
+    const religarTeclado = (why: string, minGapMs: number): void => {
+      if (Date.now() - lastKeyRestart < minGapMs || Date.now() - lastRestart < 3000) return
+      lastKeyRestart = lastRestart = Date.now()
+      input.restart(why)
+    }
+    const KEY_IDLE_MS = 90_000
     setInterval(() => {
       const idle = input.idleMs()
+      // mouse vivo, jogo em foco e nenhuma tecla há 90 s: religa por garantia (processo novo, 0,4 s sem escuta)
+      if (idle < 3000 && game.hasFocus() && !overlay.isInteractive() && input.keyIdleMs() > KEY_IDLE_MS) religarTeclado(`nenhuma tecla há ${Math.round(input.keyIdleMs() / 1000)} s com o jogo em foco`, KEY_IDLE_MS)
       if (idle < 3000) { backoff = 0; return }
       if (!game.hasFocus() || overlay.isInteractive()) return
       const mouseMovedNoEvents = overlay.msSinceCursorMoved() < 2000 && idle > 4000
@@ -521,6 +640,9 @@ async function startOverlay(): Promise<void> {
     // Assim que o jogo aparece: confere se ele roda como administrador (aí o Windows esconde as teclas do app).
     const elevationMsg = 'o jogo está rodando como administrador: o Windows não deixa o app ver as teclas. Feche o jogo e abra de novo normalmente (sem "Executar como administrador"), ou abra o app como administrador.'
     onGameAttach = () => {
+      // 0.1.83: o jogo abrindo/carregando é quando o Windows mais derruba a escuta (logs de 0.1.74 a 0.1.81):
+      // religa por garantia 20 s e 60 s depois de o jogo aparecer, sem depender da ordem em que a pessoa abre
+      for (const ms of [20_000, 60_000]) setTimeout(() => religarTeclado('o jogo abriu há pouco (o Windows costuma derrubar a escuta no carregamento)', 10_000), ms).unref()
       void gameElevation().then((e) => {
         log(`jogo como administrador: ${e ?? 'não deu para saber'}`)
         if (e === 'elevado') {
@@ -555,7 +677,12 @@ async function startOverlay(): Promise<void> {
       for (const [a, [name, fn]] of want) {
         if (registered.has(a)) continue
         try {
-          if (globalShortcut.register(a, () => fireHotkey(name, () => { log(`atalho (Windows): ${name}`); fn() }))) registered.set(a, name)
+          if (globalShortcut.register(a, () => {
+            // a tecla chegou pelo Windows e a escuta não viu tecla nenhuma: o teclado da escuta parou -> religa já
+            // (espera 300 ms: a tecla vista pela escuta chega por outro processo e pode atrasar um pouco)
+            setTimeout(() => { if (input.keyIdleMs() > 1200) religarTeclado('o atalho chegou só pelo Windows: a escuta parou de ver as teclas', 3000) }, 300)
+            fireHotkey(name, () => { log(`atalho (Windows): ${name}`); fn() })
+          })) registered.set(a, name)
           else log(`atalho ${a} (${name}): o Windows não deixou registrar (outro programa usa essa tecla?)`)
         } catch { log(`atalho ${a} (${name}): tecla que o Windows não aceita`) }
       }
@@ -566,7 +693,7 @@ async function startOverlay(): Promise<void> {
     setInterval(() => syncShortcuts?.(), 500).unref()
     app.on('will-quit', () => globalShortcut.unregisterAll())
     onGameFocus = () => {
-      if (input.idleMs() < HOOK_IDLE_MS || Date.now() - lastRestart < 5000) return
+      if (input.keyIdleMs() < HOOK_IDLE_MS || Date.now() - lastRestart < 5000) return
       lastRestart = Date.now()
       input.restart('jogo voltou ao foco')
     }
@@ -698,6 +825,30 @@ if (firstInstance) app.whenReady().then(() => {
     equipGate?.setCombos(panelCombos(saved.equipKey))
     log(`configurações salvas: copiar ${[saved.copyKeys.ctrlC && 'Ctrl+C', saved.copyKeys.ctrlAltC && 'Ctrl+Alt+C'].filter(Boolean).join(', ') || 'desligado'}; janela ${hotKeyLabel(saved.panelKey)}; limpar ${hotKeyLabel(saved.clearKey)}; ajuste ${hotKeyLabel(saved.editKey)}; atualizar ${hotKeyLabel(saved.refreshKey)}; equipar ${hotKeyLabel(saved.equipKey)}`)
     return saved
+  })
+  // Fase 6a: tabela do câmbio oficial na aba Preços
+  ipcMain.handle('cambio:tabela', async (_e, atualizar: unknown): Promise<CambioTela> => {
+    const ligado = settings.get().cambioLigado
+    const c = cambioInit()
+    if (!c) return { ok: false, ligado, erro: 'sem a lista de nomes do câmbio', ligas: [] }
+    if (ligado) await c.atualizar(atualizar === true)
+    const e = c.estado()
+    const liga = ligaAtual()
+    return { ok: e.ok, erro: ligado ? e.erro : 'câmbio desligado nas Configurações', ligado, liga, ligas: e.ligas, buscadoEm: e.buscadoEm, tabela: c.tabela(liga) }
+  })
+  // Fase 6c: botão "Consultar preços" no item avaliado (um clique = uma consulta)
+  ipcMain.handle('trade:consultar', async (_e, at: unknown): Promise<TradeResultado> => {
+    const rec = tradeRegistros.find((r) => r.at === at)
+    if (!rec?.trade) return { ok: false, erro: 'item sem busca do trade', anuncios: [] }
+    await consultarTrade(rec)
+    return rec.tradeResultado ?? { ok: false, erro: 'sem resposta', anuncios: [] }
+  })
+  // Fase 6b: abre a busca do item no site oficial do trade (só endereços do trade da GGG)
+  ipcMain.handle('trade:abrir', async (_e, url: unknown) => {
+    if (typeof url !== 'string' || !urlTradeValida(url)) return false
+    await shell.openExternal(url)
+    log('trade: busca aberta no navegador')
+    return true
   })
   // Avaliar um texto de item colado no painel (mesmo caminho da tecla, sem o jogo).
   ipcMain.handle('item:evaluateText', async (_e, text: unknown) => {

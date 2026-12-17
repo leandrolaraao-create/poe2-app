@@ -1,3 +1,8 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`Ctrl+C em português (amostras reais, modo avançado) > todas as linhas de mod das 13 amostras: traduzidas ou marcadas, nunca inventadas 1`] = `[]`;
+exports[`Ctrl+C em português (amostras reais, modo avançado) > todas as linhas de mod das 13 amostras: traduzidas ou marcadas, nunca inventadas 1`] = `
+[
+  "07-raro-cinto.txt: [sem-traducao] Recuperação de mana de frasco aumentada em 9%",
+  "12-magico-frasco-mana.txt: [sem-traducao] Cargas aumentadas em 43%",
+]
+`;
