@@ -6,8 +6,8 @@ import type { EngineProcess } from '../engine/EngineProcess'
 import { evaluate, sameShown, type ItemEvaluation } from '@shared/evaluate'
 import type { CompareResult } from '@shared/engine'
 import { ModDictionary, type TradeStatsFile } from './modDictionary'
-import { crossCheck, parseCtrlC, toPobRaw, type BaseResolver, type ParsedItem, type ParsedLine, type PropMismatch } from './ctrlc'
-import { loadBaseResolver } from './baseNames'
+import { crossCheck, ctrlcLang, parseCtrlC, toPobRaw, type BaseResolver, type ParsedItem, type ParsedLine, type PropMismatch } from './ctrlc'
+import { loadBaseResolver, loadBaseResolverEn } from './baseNames'
 import { pesosDe, type Pesos } from '@shared/nota'
 
 export interface EvaluationOutcome {
@@ -59,25 +59,29 @@ export class ItemEvaluator {
 
   readonly dict: ModDictionary
   private bases?: BaseResolver
+  /** cliente em inglês: nomes de base do trade en */
+  private basesEn?: BaseResolver
 
   constructor(private readonly engine: EngineProcess, dataDir: string) {
     const read = (f: string) => JSON.parse(readFileSync(join(dataDir, f), 'utf8')) as TradeStatsFile
     this.dict = new ModDictionary(read('stats-ptbr.json'), read('stats-en.json'))
     const pt = join(dataDir, 'items-ptbr.json'), en = join(dataDir, 'items-en.json')
     if (existsSync(pt) && existsSync(en)) this.bases = loadBaseResolver(JSON.parse(readFileSync(pt, 'utf8')), JSON.parse(readFileSync(en, 'utf8')))
+    if (existsSync(en)) this.basesEn = loadBaseResolverEn(JSON.parse(readFileSync(en, 'utf8')))
   }
 
   async evaluateText(text: string): Promise<EvaluationOutcome> {
-    if (text.startsWith('Item Class: ')) {
-      return { ok: false, error: 'cliente em inglês: ainda sem amostras para testar este formato', skippedLines: [], pobUnsupported: [], mismatches: [], warnings: [] }
-    }
+    // cliente em inglês ou em português: os dois são aceitos (o texto diz qual é)
+    const en = ctrlcLang(text) === 'en'
     let parsed
     try {
-      parsed = parseCtrlC(text, this.dict, this.bases)
+      parsed = parseCtrlC(text, this.dict, en ? this.basesEn : this.bases)
     } catch (err) {
       return { ok: false, error: (err as Error).message, skippedLines: [], pobUnsupported: [], mismatches: [], warnings: [] }
     }
-    if (!parsed.baseEn && parsed.basePt && this.bases) {
+    // cliente em inglês: base de item raro/único que não está na lista do trade (ex.: base nova) vai como veio; o PoB diz se conhece
+    if (en && !parsed.baseEn && parsed.basePt && parsed.rarity !== 'MAGIC') parsed.baseEn = parsed.basePt
+    if (!en && !parsed.baseEn && parsed.basePt && this.bases) {
       const r = await resolveBaseByProps(this.engine, parsed, this.bases.candidates(parsed.basePt))
       if (r.en) { parsed.baseEn = r.en; parsed.warnings.push(`base "${parsed.basePt}" reconhecida pelas propriedades: ${r.en}`) }
       else if (r.why) parsed.warnings.push(r.why)

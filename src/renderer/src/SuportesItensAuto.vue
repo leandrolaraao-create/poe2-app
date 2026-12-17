@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { enTag } from '@shared/gameTerms'
 import MetasCampos from './MetasCampos.vue'
 import { linhaFoco } from '@shared/foco'
 // Fase 15d (pedido do Leandro, 10/12/2026): o app escolhe os suportes da habilidade X e os mods de item, com as
@@ -343,7 +344,7 @@ const lista = (l: 'prefixes' | 'suffixes') => (l === 'prefixes' ? 'prefixo' : 's
             <p class="mini"><b>Quanto a restrição custa</b> ({{ result.unicos.modo === 'sem' ? 'sem únicos novos' : `${result.unicos.proibidos} proibido(s)` }}; {{ result.unicos.custo.medidos }} de {{ result.unicos.custo.total }} encaixes medidos no PoB contra a build do fim, sem trocar nada):</p>
             <p v-if="!result.unicos.custo.melhores.length" class="muted mini">Nenhum único de fora melhoraria a nota: a restrição não custa nada aqui.</p>
             <ul v-else class="mini">
-              <li v-for="c in result.unicos.custo.melhores" :key="c.name + c.slot">{{ slotPt(c.slot) }}: {{ c.name }} (en): nota {{ pctTxt(c.nota) }}<template v-if="c.dano !== undefined">, dano {{ pctTxt(c.dano) }}</template><template v-if="c.defesa !== undefined">, defesa {{ pctTxt(c.defesa) }}</template></li>
+              <li v-for="c in result.unicos.custo.melhores" :key="c.name + c.slot">{{ slotPt(c.slot) }}: {{ c.name }}{{ enTag() }}: nota {{ pctTxt(c.nota) }}<template v-if="c.dano !== undefined">, dano {{ pctTxt(c.dano) }}</template><template v-if="c.defesa !== undefined">, defesa {{ pctTxt(c.defesa) }}</template></li>
             </ul>
           </template>
           <p v-if="result.unicos.passos.length" class="muted mini">Fica no fim: {{ result.unicos.postos.map((u) => `${slotPt(u.slot)}: ${u.name}`).join('; ') || 'nada (trocas desfeitas)' }}.</p>

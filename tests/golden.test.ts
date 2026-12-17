@@ -11,6 +11,9 @@ import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { EngineProcess } from '../src/main/engine/EngineProcess'
 import { sealContent } from '../src/shared/sealFormat'
+import { setGameTermsLang } from '@shared/gameTerms'
+// estes testes conferem os nomes no modo pt-BR (termos do jogo em português); o padrão do app é inglês
+setGameTermsLang('pt')
 
 const dir = resolve(__dirname, 'golden')
 const builds = readdirSync(join(dir, 'builds')).filter((f) => f.endsWith('.xml')).sort()

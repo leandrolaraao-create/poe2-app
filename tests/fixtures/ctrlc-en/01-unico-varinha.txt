@@ -1,0 +1,19 @@
+Item Class: Wands
+Rarity: Unique
+Sanguine Diviner
+Bone Wand
+--------
+Item Level: 2
+--------
+Grants Skill: Level 1 Bone Blast
+--------
+{ Unique Modifier }
+36(35-45)% more Spell Damage
+{ Unique Modifier — Life }
+Gain 15(10-15) Life per enemy killed
+{ Unique Modifier }
+25% chance to inflict Bleeding
+{ Unique Modifier — Life, Caster }
+25% of Spell Mana Cost Converted to Life Cost
+--------
+One way or another, it will find what it seeks.

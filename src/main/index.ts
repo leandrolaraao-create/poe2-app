@@ -15,6 +15,7 @@ import { bestSlot } from '@shared/ranking'
 import { pesosDe } from '@shared/nota'
 import { classPtFrom, metasValidas } from '@shared/montar'
 import { nodePt } from '@shared/nodeNames'
+import { gameTermsEn, setGameTermsLang } from '@shared/gameTerms'
 import { runTreeAuto } from '@shared/treeAuto'
 import { runTreeSolver, type SolverResult } from '@shared/treeSolver'
 import { HighsWorker } from './build/HighsWorker'
@@ -57,6 +58,7 @@ let builds: BuildService | undefined
 let evaluator: ItemEvaluator | undefined
 let buildLoaded = false
 const overlay = new Overlay()
+overlay.gameTerms = () => settings?.get().gameTerms ?? 'en'
 /** tecla de limpar: os números somem; a lista junto só se a pessoa escolheu assim */
 function clearKeyPressed(): void {
   if (settings.get().clearAlsoList) overlay.clearSession()
@@ -587,6 +589,7 @@ if (firstInstance) app.whenReady().then(() => {
   // Se o jogo rodar como administrador e o app não, o Windows não deixa a escuta ver as teclas do jogo.
   if (process.platform === 'win32') execFile('net', ['session'], { windowsHide: true }, (err) => log(`app ${err ? 'sem' : 'com'} permissão de administrador`))
   settings = new Settings(join(app.getPath('userData'), 'config.json'))
+  setGameTermsLang(settings.get().gameTerms)
   applyMarkerMode()
   ipcMain.handle('app:openLogs', () => shell.openPath(join(app.getPath('userData'), 'logs')))
   ipcMain.handle('engine:status', () => ({ ...engineStatus, appVersion: app.getVersion(), appCommit: typeof __APP_COMMIT__ === 'string' ? __APP_COMMIT__ : undefined }))
@@ -640,6 +643,13 @@ if (firstInstance) app.whenReady().then(() => {
     // posição da janela e arquivo do PoB só mudam pelos próprios caminhos (a tela pode ter uma cópia velha)
     const cur = settings.get()
     const saved = settings.set({ ...s, panelRect: cur.panelRect, pobBuildFile: cur.pobBuildFile, trackedSkills: cur.trackedSkills })
+    // termos do jogo (inglês/português) mudaram: os nomes dos itens da sessão são refeitos no idioma novo
+    if (saved.gameTerms !== cur.gameTerms) {
+      setGameTermsLang(saved.gameTerms)
+      overlay.reload()
+      log(`termos do jogo: ${saved.gameTerms === 'en' ? 'inglês' : 'português'}`)
+      void recalcRanked()
+    }
     // fase 4b: pesos da nota mudaram -> os itens da sessão ganham a nota nova
     if (evaluator && (saved.notaObjetivo !== cur.notaObjetivo || saved.notaPesoDano !== cur.notaPesoDano)) {
       evaluator.pesos = pesosDe(saved.notaObjetivo, saved.notaPesoDano)
@@ -1273,7 +1283,7 @@ if (firstInstance) app.whenReady().then(() => {
     const classes = (Array.isArray(r.classes) ? r.classes : []).map((c) => ({
       ...c, ascendancies: Array.isArray(c.ascendancies) ? c.ascendancies : [],
       // nome em pt só com fonte oficial: o stat do trade "Pode atribuir habilidades passivas do ponto inicial de X"
-      pt: classPtFrom(evaluator?.dict.toPt(`Can Allocate Passive Skills from the ${c.name}'s starting point`))
+      pt: gameTermsEn() ? c.name : classPtFrom(evaluator?.dict.toPt(`Can Allocate Passive Skills from the ${c.name}'s starting point`))
     }))
     return { ...r, classes }
   }))

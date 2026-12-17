@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { GAME_TERMS_LANGS, gameTermsLang } from '@shared/gameTerms'
 import { FOCOS } from '@shared/foco'
 import { gemPt } from '@shared/gemNames'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -248,7 +249,10 @@ function adjustInGame(): void {
 
 async function saveSettings(): Promise<void> {
   if (!settings.value) return
+  const antes = gameTermsLang()
   settings.value = await window.app.setSettings(JSON.parse(JSON.stringify(settings.value)))
+  // idioma dos termos do jogo mudou: a tela recarrega para todos os nomes saírem no idioma novo
+  if (settings.value.gameTerms !== antes) { location.reload(); return }
   savedMsg.value = 'salvo'
   setTimeout(() => (savedMsg.value = ''), 1500)
 }
@@ -340,7 +344,7 @@ onMounted(async () => {
     <section>
       <h2>Itens avaliados</h2>
       <p class="muted">Com o jogo aberto, passe o mouse num item e aperte Ctrl+C (ou Ctrl+Alt+C). Ou cole aqui o texto de um item:</p>
-      <textarea v-model="itemText" rows="3" placeholder="Classe do Item: ..."></textarea>
+      <textarea v-model="itemText" rows="3" placeholder="Item Class: ... (cliente em inglês) ou Classe do Item: ... (cliente pt-BR)"></textarea>
       <button :disabled="!itemText.trim() || !build" @click="evaluatePasted">Avaliar texto</button>
       <EvaluationCard v-for="r in evaluations" :key="r.at" :record="r" />
     </section>
@@ -456,6 +460,11 @@ onMounted(async () => {
       <div v-show="tab === 'config'" class="pane" data-aba="config">
     <section v-if="settings">
       <h2>Configurações</h2>
+      <label>Termos do jogo (itens, mods, gemas, nós, ascensões):
+        <select v-model="settings.gameTerms">
+          <option v-for="l in GAME_TERMS_LANGS" :key="l.id" :value="l.id">{{ l.label }}</option>
+        </select></label>
+      <p class="muted">Use o mesmo idioma do seu jogo. O app lê o Ctrl+C nos dois idiomas; botões e explicações ficam em português.</p>
       <p class="muted">O app só escuta estas teclas; quem copia o item é o próprio jogo.</p>
       <label><input v-model="settings.copyKeys.ctrlC" type="checkbox" /> Avaliar com Ctrl+C</label>
       <label><input v-model="settings.copyKeys.ctrlAltC" type="checkbox" /> Avaliar com Ctrl+Alt+C (modo avançado)</label>

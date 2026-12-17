@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { enTag, gameTermsEn } from '@shared/gameTerms'
 // Fase 15c (pedido do Leandro, 10/12/2026): build de referência lado a lado. A referência roda num motor separado e
 // não muda a build do app. As etapas são as do PoB (árvores, itens, gemas e configuração com o título do autor).
 import { computed, ref, watch } from 'vue'
@@ -174,7 +175,7 @@ function usarMetas(): void {
         <label v-if="sets.configSets.length > 1">Configuração
           <select v-model="sel.configSet" :disabled="busy" @change="etapa"><option v-for="s in sets.configSets" :key="s.id" :value="s.id">{{ titulo(s.title) }}</option></select></label>
       </div>
-      <p class="muted mini">Referência: {{ perfil.summary.className ?? 'sem dado' }}{{ perfil.summary.ascendancy && perfil.summary.ascendancy !== 'None' ? ` ${perfil.summary.ascendancy}` : '' }} (en), nível {{ perfil.summary.level ?? 'sem dado' }} (o PoB guarda um nível só para todas as etapas da build). Nomes de habilidade em português pela lista oficial; dano comparado só entre habilidades com o mesmo nome.</p>
+      <p class="muted mini">Referência: {{ perfil.summary.className ?? 'sem dado' }}{{ perfil.summary.ascendancy && perfil.summary.ascendancy !== 'None' ? ` ${perfil.summary.ascendancy}` : '' }}{{ enTag() }}, nível {{ perfil.summary.level ?? 'sem dado' }} (o PoB guarda um nível só para todas as etapas da build). {{ gameTermsEn() ? '' : 'Nomes de habilidade em português pela lista oficial; ' }}Dano comparado só entre habilidades com o mesmo nome.</p>
       <p v-if="!props.hasBuild" class="muted mini">Ainda não há build no app para comparar. Com um guia aberto, "Seguir esta build" põe a build do guia no app.</p>
       <template v-if="props.hasBuild">
       <table class="cmp">
