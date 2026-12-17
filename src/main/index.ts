@@ -597,8 +597,18 @@ async function startOverlay(): Promise<void> {
     let backoff = 0
     let elevationChecked = false
     const HOOK_IDLE_MS = 30_000
+    // 0.1.83: religar só o teclado quando há sinal de que ele parou (o mouse pode seguir vivo)
+    let lastKeyRestart = 0
+    const religarTeclado = (why: string, minGapMs: number): void => {
+      if (Date.now() - lastKeyRestart < minGapMs || Date.now() - lastRestart < 3000) return
+      lastKeyRestart = lastRestart = Date.now()
+      input.restart(why)
+    }
+    const KEY_IDLE_MS = 90_000
     setInterval(() => {
       const idle = input.idleMs()
+      // mouse vivo, jogo em foco e nenhuma tecla há 90 s: religa por garantia (processo novo, 0,4 s sem escuta)
+      if (idle < 3000 && game.hasFocus() && !overlay.isInteractive() && input.keyIdleMs() > KEY_IDLE_MS) religarTeclado(`nenhuma tecla há ${Math.round(input.keyIdleMs() / 1000)} s com o jogo em foco`, KEY_IDLE_MS)
       if (idle < 3000) { backoff = 0; return }
       if (!game.hasFocus() || overlay.isInteractive()) return
       const mouseMovedNoEvents = overlay.msSinceCursorMoved() < 2000 && idle > 4000
@@ -630,6 +640,9 @@ async function startOverlay(): Promise<void> {
     // Assim que o jogo aparece: confere se ele roda como administrador (aí o Windows esconde as teclas do app).
     const elevationMsg = 'o jogo está rodando como administrador: o Windows não deixa o app ver as teclas. Feche o jogo e abra de novo normalmente (sem "Executar como administrador"), ou abra o app como administrador.'
     onGameAttach = () => {
+      // 0.1.83: o jogo abrindo/carregando é quando o Windows mais derruba a escuta (logs de 0.1.74 a 0.1.81):
+      // religa por garantia 20 s e 60 s depois de o jogo aparecer, sem depender da ordem em que a pessoa abre
+      for (const ms of [20_000, 60_000]) setTimeout(() => religarTeclado('o jogo abriu há pouco (o Windows costuma derrubar a escuta no carregamento)', 10_000), ms).unref()
       void gameElevation().then((e) => {
         log(`jogo como administrador: ${e ?? 'não deu para saber'}`)
         if (e === 'elevado') {
@@ -664,7 +677,12 @@ async function startOverlay(): Promise<void> {
       for (const [a, [name, fn]] of want) {
         if (registered.has(a)) continue
         try {
-          if (globalShortcut.register(a, () => fireHotkey(name, () => { log(`atalho (Windows): ${name}`); fn() }))) registered.set(a, name)
+          if (globalShortcut.register(a, () => {
+            // a tecla chegou pelo Windows e a escuta não viu tecla nenhuma: o teclado da escuta parou -> religa já
+            // (espera 300 ms: a tecla vista pela escuta chega por outro processo e pode atrasar um pouco)
+            setTimeout(() => { if (input.keyIdleMs() > 1200) religarTeclado('o atalho chegou só pelo Windows: a escuta parou de ver as teclas', 3000) }, 300)
+            fireHotkey(name, () => { log(`atalho (Windows): ${name}`); fn() })
+          })) registered.set(a, name)
           else log(`atalho ${a} (${name}): o Windows não deixou registrar (outro programa usa essa tecla?)`)
         } catch { log(`atalho ${a} (${name}): tecla que o Windows não aceita`) }
       }
@@ -675,7 +693,7 @@ async function startOverlay(): Promise<void> {
     setInterval(() => syncShortcuts?.(), 500).unref()
     app.on('will-quit', () => globalShortcut.unregisterAll())
     onGameFocus = () => {
-      if (input.idleMs() < HOOK_IDLE_MS || Date.now() - lastRestart < 5000) return
+      if (input.keyIdleMs() < HOOK_IDLE_MS || Date.now() - lastRestart < 5000) return
       lastRestart = Date.now()
       input.restart('jogo voltou ao foco')
     }

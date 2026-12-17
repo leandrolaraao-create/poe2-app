@@ -90,3 +90,16 @@ describe('escuta do teclado tirada pelo Windows', () => {
     hookState.stopThrows = false
   })
 })
+
+describe('0.1.83: teclado parado com o mouse vivo', () => {
+  it('movimento do mouse não conta como tecla; tecla zera o tempo sem teclas', async () => {
+    const input = await startGameInput({ gameHasFocus: () => true, onItemText: () => {} }, combosFor({ ctrlC: true, ctrlAltC: false }), [])
+    await wait(30)
+    fire('input', {})
+    fire('mousedown', { button: 1 })
+    expect(input.idleMs()).toBeLessThan(20)
+    expect(input.keyIdleMs()).toBeGreaterThanOrEqual(25)
+    fire('keydown', ev(F8)); fire('keyup', ev(F8))
+    expect(input.keyIdleMs()).toBeLessThan(20)
+  })
+})
