@@ -33,7 +33,7 @@ Componentes do motor, todos fixados por commit:
 |---|---|
 | O que é | A lista oficial de mods do trade. O mesmo id liga o texto em português ao texto em inglês. |
 | De onde | pt: https://br.pathofexile.com/api/trade2/data/stats · en: https://www.pathofexile.com/api/trade2/data/stats |
-| Versão | Baixados por você em 08/12/2026 (dados da 0.5). **Falta a da 1.0:** em 13/12 o site da GGG respondeu "Forbidden" para o download feito da nuvem; precisa ser baixado pelo seu navegador |
+| Versão | Baixados por você em 17/12/2026 (dados da 1.0; antes, 08/12 da 0.5). O site da GGG responde "Forbidden" para o download feito da nuvem: baixe pelo seu navegador |
 | Onde | `data/trade2/stats-ptbr.json`, `data/trade2/stats-en.json` |
 | Quem usa | Leitura do Ctrl+C em português (`src/main/item/modDictionary.ts`). Com os termos do jogo em português (opção; o padrão desde 0.1.76 é inglês): efeitos dos nós da árvore em pt (inglês do PoB → pt). Nomes das habilidades que vêm de item ("Concede Habilidade"). Nomes dos nós notáveis (item 4). |
 | Atualizar | Abra os dois links no navegador, salve cada um por cima do arquivo com o mesmo nome e rode `npm test`, que mede cobertura e ambiguidades. Depois rode o script do item 4. |
@@ -44,7 +44,7 @@ Componentes do motor, todos fixados por commit:
 |---|---|
 | O que é | Os nomes de bases, únicos e gemas como aparecem no trade |
 | De onde | pt: https://br.pathofexile.com/api/trade2/data/items · en: https://www.pathofexile.com/api/trade2/data/items |
-| Versão | Baixados por você em 08/12/2026 (dados da 0.5). **Falta a da 1.0:** em 13/12 o site da GGG respondeu "Forbidden" para o download feito da nuvem; precisa ser baixado pelo seu navegador |
+| Versão | Baixados por você em 17/12/2026 (dados da 1.0; antes, 08/12 da 0.5). O site da GGG responde "Forbidden" para o download feito da nuvem: baixe pelo seu navegador |
 | Onde | `data/trade2/items-ptbr.json`, `data/trade2/items-en.json` |
 | Quem usa | Nome da base do item no Ctrl+C em pt → base do PoB, pareado por âncoras de únicos (`src/main/item/`). Ctrl+C em inglês: a lista en confirma a base e acha a base dentro do nome de item mágico. Nomes das gemas em português (item 4, só com os termos do jogo em português). |
 | Atualizar | Igual ao item 2, com os links de `items`. Depois rode `python3 -I scripts/gem-names-ptbr.py` e `npm test`. |
@@ -58,7 +58,7 @@ Nada aqui é digitado à mão: cada script lê os arquivos oficiais e gera um JS
 | Arquivo gerado | Script | Fonte | Conteúdo |
 |---|---|---|---|
 | `src/shared/data/gem-names-ptbr.json` | `scripts/gem-names-ptbr.py` | `items-*.json` (categoria gem) | Nome da gema inglês → pt. Gema sem par aparece com "(en)", por exemplo Thunderstorm, Thrashing Vines e Vine Arrow, que ainda não estão na lista pt. |
-| `src/shared/data/node-names-ptbr.json` | `scripts/node-names-ptbr.py` | `stats-*.json` (mod "Allocates #" / "Atribui #", com o id do nó) + `vendor/pob/src/TreeData/1_0/tree.lua` (lido pelo luajit do motor com `scripts/tree-names.lua`) | Nome dos nós notáveis em pt. Em 13/12/2026: 805 (as listas do trade ainda são de 08/12, da 0.5; 70 nós mudaram de nome na 1.0 e ficam "(en)" até baixar as listas novas). Nós pequenos não estão nessa lista. |
+| `src/shared/data/node-names-ptbr.json` | `scripts/node-names-ptbr.py` | `stats-*.json` (mod "Allocates #" / "Atribui #", com o id do nó) + `vendor/pob/src/TreeData/1_0/tree.lua` (lido pelo luajit do motor com `scripts/tree-names.lua`) | Nome dos nós notáveis em pt. Em 17/12/2026, com as listas 1.0: 880, nenhum descartado (eram 805 com as listas da 0.5). Nós pequenos não estão nessa lista. |
 
 Atualizar: depois de trocar os itens 2 e 3, ou o PoB, rode:
 ```
