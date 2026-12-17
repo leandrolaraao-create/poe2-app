@@ -189,12 +189,53 @@ local function regrasNoEnv(env)
 	end
 end
 
+-- 0.1.79 (regra global, Leandro 17/12: "ajustar sempre de forma global e não skill por skill"):
+-- habilidade com estágios (canalizar e soltar, ex.: Bonestorm) entra com os estágios no máximo, como o painel
+-- do jogo conta (Bonestorm: 8 golpes/s = 1 projétil a cada 0,125 s). O PoB usa 1 estágio quando o código não diz,
+-- e aí o tempo mínimo de canalização (0,3 s) corta os golpes por segundo. Número escolhido no PoB é respeitado.
+local estagioAuto = setmetatable({}, { __mode = "k" })
+local function estagiosCheios(env)
+	local mudou = 0
+	for _, as in ipairs(env.player.activeSkillList or {}) do
+		local src = as.activeEffect and as.activeEffect.srcInstance
+		local ge = as.activeEffect and as.activeEffect.grantedEffect
+		if src and ge and as.skillModList then
+			local lim = as.skillModList:Sum("BASE", as.skillCfg, "Multiplier:" .. ge.name:gsub("%s+", "") .. "MaxStages")
+			if lim and lim > 0 and (src.skillStageCount == nil or estagioAuto[src]) and src.skillStageCount ~= lim then
+				src.skillStageCount = lim
+				src.skillStageCountCalcs = lim
+				estagioAuto[src] = ge.name
+				mudou = mudou + 1
+			end
+		end
+	end
+	return mudou
+end
+
+-- habilidades que o app pôs com os estágios no máximo (para o aviso na tela)
+local function estagiosAvisos(env)
+	local out, visto = {}, {}
+	for _, as in ipairs(env.player.activeSkillList or {}) do
+		local src = as.activeEffect and as.activeEffect.srcInstance
+		local nome = src and estagioAuto[src]
+		if nome and not visto[nome] then
+			visto[nome] = true
+			out[#out + 1] = { nome = nome, estagios = src.skillStageCount }
+		end
+	end
+	return out
+end
+
 local function runCalc(override)
 	local calcs = build.calcsTab.calcs
-	local env = calcs.initEnv(build, "CALCULATOR", override or {})
-	regrasNoEnv(env)
-	env.override = override or {}
-	calcs.perform(env)
+	local env
+	for _ = 1, 2 do
+		env = calcs.initEnv(build, "CALCULATOR", override or {})
+		regrasNoEnv(env)
+		env.override = override or {}
+		calcs.perform(env)
+		if estagiosCheios(env) == 0 then break end
+	end
 	return env
 end
 
@@ -368,6 +409,8 @@ function commands.summary()
 		resistPenalty = env.configInput.resistancePenalty,
 		-- alvo (fase 3): o que o PoB considera do inimigo nesta conta
 		alvo = alvoInfo(env),
+		-- 0.1.79: habilidades contadas com os estágios no máximo (regra global, como o painel do jogo)
+		estagios = estagiosAvisos(env),
 	}
 end
 
@@ -526,6 +569,30 @@ function commands.node_gains(p)
 	return { before = base, nodes = out }
 end
 
+-- número finito ou nil (para o JSON)
+local function numOuNil(v) if type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge then return v end end
+
+-- 0.1.79: número do painel de habilidade do jogo. O painel não olha o inimigo (armadura, resistência, maldição)
+-- e não soma dano contínuo nem sangramento: golpe médio = dano de cada tipo antes do multiplicador do inimigo
+-- (o PoB guarda <Tipo>EffMult), com o crítico na média; dano por segundo = o de golpe do PoB na mesma proporção.
+local TIPOS_DANO = { "Physical", "Lightning", "Cold", "Fire", "Chaos" }
+local function painelJogo(o)
+	if type(o.AverageHit) ~= "number" or o.AverageHit <= 0 then return nil end
+	local hit, crit = 0, 0
+	for _, t in ipairs(TIPOS_DANO) do
+		local m = o[t .. "EffMult"]
+		if type(m) ~= "number" or m <= 0 then m = 1 end
+		-- média da faixa mínimo-máximo, como o painel ("Total damage 53 - 82" → 67,5)
+		hit = hit + ((numOuNil(o[t .. "Min"]) or 0) + (numOuNil(o[t .. "Max"]) or 0)) / 2 / m
+		crit = crit + ((numOuNil(o[t .. "CritMin"]) or 0) + (numOuNil(o[t .. "CritMax"]) or 0)) / 2 / m
+	end
+	local cc = (numOuNil(o.CritChance) or 0) / 100
+	local media = hit * (1 - cc) + crit * cc
+	if media <= 0 then return nil end
+	local dps = numOuNil(o.TotalDPS)
+	return { golpe = media, dps = dps and dps > 0 and dps * media / o.AverageHit or nil }
+end
+
 function commands.skills()
 	requireBuild()
 	local groups = build.skillsTab.socketGroupList
@@ -541,7 +608,10 @@ function commands.skills()
 				local env = runCalc({ mainSocketGroup = gi })
 				local ms = mainSkillInfo(env) or {}
 				local o = env.player.output
-				entry.actives[#entry.actives + 1] = { index = k, name = ms.name, disableReason = ms.disableReason, CombinedDPS = type(o.CombinedDPS) == "number" and o.CombinedDPS or nil }
+				entry.actives[#entry.actives + 1] = { index = k, name = ms.name, disableReason = ms.disableReason, CombinedDPS = type(o.CombinedDPS) == "number" and o.CombinedDPS or nil,
+					-- 0.1.79: o que o painel de habilidade do jogo mostra (dano de golpe por segundo e por golpe; o jogo
+					-- não soma sangramento, vinhas nem dano contínuo no "Damage per second")
+					TotalDPS = numOuNil(o.TotalDPS), AverageHit = numOuNil(o.AverageHit), TotalDotDPS = numOuNil(o.TotalDotDPS), Speed = numOuNil(o.Speed), painel = painelJogo(o) }
 			end
 			g.mainActiveSkill = old
 		end
@@ -4544,10 +4614,14 @@ local function explainEnv(p)
 		g.mainActiveSkillCalcs = g.mainActiveSkill
 	end
 	local calcs = build.calcsTab.calcs
-	local env = calcs.initEnv(build, "CALCS", override or {})
-	regrasNoEnv(env)
-	env.override = override or {}
-	calcs.perform(env)
+	local env
+	for _ = 1, 2 do
+		env = calcs.initEnv(build, "CALCS", override or {})
+		regrasNoEnv(env)
+		env.override = override or {}
+		calcs.perform(env)
+		if estagiosCheios(env) == 0 then break end
+	end
 	return env
 end
 
