@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { enTag } from '@shared/gameTerms'
 import { focoNome } from '@shared/foco'
 // Fase 12a/12b: montagem manual (escopo do Leandro, 10/12/2026: em duas partes; 12b = árvore por busca e lista).
 // Cada mudança vai para o motor do PoB e passa a valer no app inteiro, até a próxima importação.
@@ -220,7 +221,7 @@ const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JS
         <label>Ascensão
           <select v-model.number="ascId" :disabled="busy">
             <option :value="0">sem ascensão</option>
-            <option v-for="a in cls?.ascendancies ?? []" :key="a.id" :value="a.id">{{ a.name }} (en)</option>
+            <option v-for="a in cls?.ascendancies ?? []" :key="a.id" :value="a.id">{{ a.name }}{{ enTag() }}</option>
           </select>
         </label>
         <label>Nível <input v-model.number="newLevel" type="number" min="1" max="100" :disabled="busy" /></label>

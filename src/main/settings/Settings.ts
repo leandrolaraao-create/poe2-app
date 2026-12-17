@@ -11,6 +11,7 @@ import { hotKeyProblem, isHotKey, type HotKey } from '@shared/hotkeys'
 import { DEFAULT_RANK_ORDER, sanitizeOrder, sanitizeSlotOrders } from '@shared/rankCriteria'
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  gameTerms: 'en',
   copyKeys: { ctrlC: true, ctrlAltC: true },
   sealSeconds: 2,
   markersStay: true,
@@ -98,6 +99,7 @@ function keys(s: AppSettings): Pick<AppSettings, 'panelKey' | 'clearKey' | 'edit
 export function sanitize(s: AppSettings): AppSettings {
   const secs = Number(s.sealSeconds)
   return {
+    gameTerms: s.gameTerms === 'pt' ? 'pt' : 'en',
     copyKeys: { ctrlC: !!s.copyKeys?.ctrlC, ctrlAltC: !!s.copyKeys?.ctrlAltC },
     sealSeconds: Number.isFinite(secs) ? Math.min(10, Math.max(1, secs)) : DEFAULT_SETTINGS.sealSeconds,
     markersStay: typeof s.markersStay === 'boolean' ? s.markersStay : DEFAULT_SETTINGS.markersStay,

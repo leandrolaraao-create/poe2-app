@@ -17,7 +17,17 @@ const short = (id: CriterionId): string => SHORT[id] ?? CRITERIA.find((c) => c.i
 
 export class Overlay {
   private win?: BrowserWindow
+  /** idioma dos termos do jogo (vem das configurações) */
+  gameTerms?: () => string
   private gameBounds = { x: 0, y: 0, width: 0, height: 0 }
+
+  /** termos do jogo mudaram de idioma: a tela do overlay recarrega e recebe a janela de análise de novo */
+  reload(): void {
+    const win = this.win
+    if (!win || win.isDestroyed()) return
+    win.webContents.once('did-finish-load', () => this.sendPanel())
+    win.webContents.reload()
+  }
 
   create(rendererUrl: string | undefined, rendererDir: string): BrowserWindow {
     const win = new BrowserWindow({
@@ -42,6 +52,7 @@ export class Overlay {
     // Onde a janela pega o clique: o renderer diz onde estão os botões (ou a janela inteira no modo de ajuste);
     // o app olha a posição do mouse (GetCursorPos, sem escuta nenhuma) e liga o clique só com o mouse em cima.
     // Antes isso dependia do repasse de movimento do mouse do Windows, que morre junto com a escuta.
+    ipcMain.handle('overlay:gameTerms', () => this.gameTerms?.())
     ipcMain.on('overlay:hit', (_e, rects: unknown, dragging: unknown) => {
       this.hitRects = Array.isArray(rects) ? rects.filter((r): r is HitRect => !!r && typeof r.x === 'number' && typeof r.y === 'number' && typeof r.w === 'number' && typeof r.h === 'number') : []
       this.dragging = dragging === true

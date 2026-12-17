@@ -44,6 +44,8 @@ export const NOTA_DEFESAS: { id: NotaDefesa; label: string }[] = [
 ]
 
 export interface AppSettings {
+  /** idioma dos termos do jogo na tela (itens, mods, gemas, nós, ascensões); a interface fica em português */
+  gameTerms: import('./gameTerms').GameTermsLang
   /** quais teclas de copiar do jogo disparam a avaliação */
   copyKeys: { ctrlC: boolean; ctrlAltC: boolean }
   /** quanto tempo o selo fica na tela */
@@ -340,6 +342,8 @@ export interface SealPayload {
 }
 
 export interface OverlayApi {
+  /** idioma dos termos do jogo ('en' ou 'pt') */
+  gameTerms(): Promise<string | undefined>
   onSeal(cb: (p: SealPayload) => void): void
   onPanel(cb: (p: PanelPayload) => void): void
   /** onde a janela pega o clique (px da janela) e se um arrasto está em andamento; o app liga o clique pela posição do mouse */
