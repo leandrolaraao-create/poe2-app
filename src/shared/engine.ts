@@ -233,6 +233,7 @@ export interface EngineCommands {
   support_set: { params: { group: number; supports: { id: string; level?: number }[] }; result: BuildSummary }
   /** fase 15e: peças-chave (teste de remoção de cada peça e de pares candidatos) */
   set_focus: { params: { key: string }; result: { key: string } }
+  set_como_jogo: { params: { on: boolean }; result: { on: boolean; summary?: BuildSummary } }
   /** E5a: detector de pacotes (só leitura) */
   pacotes: { params: { tracks: { group: number; active: number }[]; maxPecas?: number }; result: import('./pacotes').PacotesResult }
   /** E3: regras do app (stats dos dados do jogo que o PoB não lê) e o estado de cada uma */

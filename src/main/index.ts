@@ -618,6 +618,7 @@ if (firstInstance) app.whenReady().then(() => {
   // Se o jogo rodar como administrador e o app não, o Windows não deixa a escuta ver as teclas do jogo.
   if (process.platform === 'win32') execFile('net', ['session'], { windowsHide: true }, (err) => log(`app ${err ? 'sem' : 'com'} permissão de administrador`))
   settings = new Settings(join(app.getPath('userData'), 'config.json'))
+  EngineProcess.comoNoJogo = settings.get().comoNoJogo
   setGameTermsLang(settings.get().gameTerms)
   applyMarkerMode()
   ipcMain.handle('app:openLogs', () => shell.openPath(join(app.getPath('userData'), 'logs')))
@@ -1270,6 +1271,22 @@ if (firstInstance) app.whenReady().then(() => {
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     try {
       return { ok: true, value: await conditionsNow() }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  // 0.1.80 (Leandro 17/12): padrão = o mínimo do PoB; a chave liga os estágios no máximo, como o painel do jogo
+  ipcMain.handle('build:setComoNoJogo', async (_e, on: unknown): Promise<Result<BuildSummary>> => {
+    settings.set({ ...settings.get(), comoNoJogo: on === true })
+    EngineProcess.comoNoJogo = on === true
+    paralelo.reiniciarCmp()
+    paralelo.mudou()
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try {
+      const r = await engine.request('set_como_jogo', { on: on === true })
+      log(`como no painel do jogo: ${on === true ? 'ligado' : 'desligado'}`)
+      await recalcRanked()
+      const summary = r.summary ?? (await engine.request('summary', {}))
+      mainWindow?.webContents.send('build:summary', summary)
+      return { ok: true, value: summary }
     } catch (err) { return { ok: false, error: (err as Error).message } }
   })
   ipcMain.handle('build:setConditionsHonest', async (_e, on: unknown) => {

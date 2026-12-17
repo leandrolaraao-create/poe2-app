@@ -251,6 +251,13 @@ export class Paralelo {
     }
   }
 
+  /** a chave do jogo mudou: o motor do Ctrl+C nasce de novo com ela */
+  reiniciarCmp(): void {
+    this.cmp?.stop()
+    this.cmp = undefined
+    this.cmpTem = undefined
+  }
+
   fechar(): void {
     this.rodada++
     this.cmp?.stop()

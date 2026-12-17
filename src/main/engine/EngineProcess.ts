@@ -33,12 +33,16 @@ export class EngineProcess {
   private readyPromise?: Promise<{ pobVersion?: string; bootSeconds?: number }>
   private stderrTail: string[] = []
 
+  /** 0.1.80: chave "Como no painel do jogo" (estágios no máximo); todo motor novo nasce com ela */
+  static comoNoJogo = false
+
   constructor(private readonly paths: EnginePaths, private readonly timeoutMs = 30000) {}
 
   start(): Promise<{ pobVersion?: string; bootSeconds?: number }> {
     if (this.readyPromise) return this.readyPromise
     const env = { ...process.env }
     if (this.paths.luaCPath) env['LUA_CPATH'] = `${this.paths.luaCPath};;`
+    env['POE2_COMO_JOGO'] = EngineProcess.comoNoJogo ? '1' : '0'
     const child = spawn(this.paths.luajit, [this.paths.bridge], { cwd: this.paths.pobSrc, env, windowsHide: true })
     this.child = child
     // correção 7: as contas rodam com prioridade baixa, para o Windows não deixar o mouse e a escuta do teclado sem CPU

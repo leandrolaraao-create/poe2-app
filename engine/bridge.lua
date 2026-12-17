@@ -193,8 +193,12 @@ end
 -- habilidade com estágios (canalizar e soltar, ex.: Bonestorm) entra com os estágios no máximo, como o painel
 -- do jogo conta (Bonestorm: 8 golpes/s = 1 projétil a cada 0,125 s). O PoB usa 1 estágio quando o código não diz,
 -- e aí o tempo mínimo de canalização (0,3 s) corta os golpes por segundo. Número escolhido no PoB é respeitado.
+-- 0.1.80 (Leandro 17/12): o padrão volta a ser o do PoB (o mínimo: 1 estágio). A chave "Como no painel do jogo"
+-- liga os estágios no máximo para comparar com o jogo. Vale para todas as habilidades.
+local comoNoJogo = os.getenv("POE2_COMO_JOGO") == "1"
 local estagioAuto = setmetatable({}, { __mode = "k" })
 local function estagiosCheios(env)
+	if not comoNoJogo then return 0 end
 	local mudou = 0
 	for _, as in ipairs(env.player.activeSkillList or {}) do
 		local src = as.activeEffect and as.activeEffect.srcInstance
@@ -472,6 +476,17 @@ local function pctFoco(b, out)
 	local p = (a - b) / b * 100
 	return FOCOS[foco].menor and -p or p
 end
+function commands.set_como_jogo(p)
+	comoNoJogo = p and p.on == true
+	if not comoNoJogo then
+		-- volta ao que o PoB usa: tira os estágios que o app pôs
+		for src in pairs(estagioAuto) do src.skillStageCount = nil; src.skillStageCountCalcs = nil end
+		for k in pairs(estagioAuto) do estagioAuto[k] = nil end
+	end
+	if buildLoaded then return { on = comoNoJogo, summary = commands.summary() } end
+	return { on = comoNoJogo }
+end
+
 function commands.set_focus(p)
 	local k = p and p.key or "CombinedDPS"
 	assert(FOCOS[k], "foco desconhecido: " .. tostring(k))

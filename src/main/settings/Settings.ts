@@ -35,6 +35,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   enemyType: null,
   conditionsAuto: false,
   conditionsHonest: true,
+  comoNoJogo: false,
   panelRect: { x: 76, y: 12, w: 22, h: 76 }
 }
 
@@ -113,6 +114,7 @@ export function sanitize(s: AppSettings): AppSettings {
     enemyType: ENEMY_TYPES.includes(s.enemyType as never) ? s.enemyType : null,
     conditionsAuto: s.conditionsAuto === true,
     conditionsHonest: s.conditionsHonest !== false,
+    comoNoJogo: s.comoNoJogo === true,
     notaObjetivo: OBJETIVOS.some((o) => o.id === s.notaObjetivo) ? s.notaObjetivo : 'equilibrio',
     notaPesoDano: Number.isFinite(Number(s.notaPesoDano)) ? Math.min(100, Math.max(0, Math.round(Number(s.notaPesoDano)))) : 50,
     notaFoco: focoOk(s.notaFoco) ? s.notaFoco : 'CombinedDPS',

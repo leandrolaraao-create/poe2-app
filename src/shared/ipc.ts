@@ -92,6 +92,8 @@ export interface AppSettings {
   conditionsAuto: boolean
   /** peça 4: desliga as caixas da Configuração ligadas sem nada na build que aplique o estado (a referência fica com a do autor) */
   conditionsHonest: boolean
+  /** 0.1.80 (Leandro 17/12): habilidades com estágios no máximo, como o painel do jogo; desligado = o mínimo do PoB */
+  comoNoJogo: boolean
   /** posição e tamanho da janela de análise, em % da janela do jogo */
   panelRect: PanelRect
 }
@@ -325,6 +327,8 @@ export interface AppApi {
   conditions(): Promise<Result<import('./conditions').ConditionView>>
   /** liga/desliga as caixas que o app liga sozinho; devolve a lista nova e o resumo da build */
   setConditionsAuto(on: boolean): Promise<Result<{ view: import('./conditions').ConditionView; summary: BuildSummary }>>
+  /** 0.1.80: chave "Como no painel do jogo" (estágios no máximo) para o app inteiro */
+  setComoNoJogo(on: boolean): Promise<Result<BuildSummary>>
   setConditionsHonest(on: boolean): Promise<Result<{ view: import('./conditions').ConditionView; summary: BuildSummary }>>
   getSettings(): Promise<AppSettings>
   setSettings(s: AppSettings): Promise<AppSettings>

@@ -121,6 +121,12 @@ const estagiosLista = computed(() => {
   const e = build.value?.summary.estagios
   return Array.isArray(e) ? e : []
 })
+// 0.1.80 (Leandro 17/12): chave global; o padrão é o mínimo do PoB
+async function setComoNoJogo(on: boolean): Promise<void> {
+  const r = await window.app.setComoNoJogo(on)
+  settings.value = await window.app.getSettings()
+  if (r.ok && build.value) build.value = { ...build.value, summary: r.value }
+}
 function openLogs(): void { void window.app.openLogs() }
 async function loadDiag(): Promise<void> { diag.value = await window.app.getDiagnostics() }
 // Leandro 13/12: exportar o estado. Lê cada campo de cada aba (também as escondidas) com o título da seção e o rótulo.
@@ -644,8 +650,12 @@ onMounted(async () => {
         <template v-if="mainAtiva.painel">Como no painel de habilidade do jogo: <b>{{ mainAtiva.painel.dps !== undefined ? gameNum(Math.round(mainAtiva.painel.dps)) + ' por segundo' : 'sem dano por segundo' }}</b>, {{ gameNum(Math.round(mainAtiva.painel.golpe * 10) / 10) }} por golpe.
           O jogo não conta o inimigo nem o dano contínuo (sangramento, veneno, queimadura); o app conta os dois{{ mainAtiva.TotalDotDPS ? ` (${gameNum(Math.round(mainAtiva.TotalDotDPS))}/s contínuo)` : '' }}.</template>
         <template v-else>Só dano contínuo: o painel do jogo não mostra golpe para ela.</template>
-        <template v-for="e in estagiosLista" :key="e.nome"><br />{{ gemPt(e.nome) ?? e.nome }}: contada com {{ e.estagios }} estágios (canalização cheia), como o jogo conta.</template>
+        <template v-for="e in estagiosLista" :key="e.nome"><br />{{ gemPt(e.nome) ?? e.nome }}: contada com {{ e.estagios }} estágios (canalização cheia), como o painel do jogo.</template>
       </div>
+      <label class="mini comojogo" title="Desligado: o mínimo do PoB (1 estágio, sem tempo de canalização). Ligado: habilidades com estágios no máximo, como o painel do jogo, para comparar os números com o jogo. Vale para o app inteiro.">
+        <input type="checkbox" :checked="settings?.comoNoJogo === true" @change="setComoNoJogo(($event.target as HTMLInputElement).checked)" />
+        Como no painel do jogo (estágios no máximo)
+      </label>
       <div class="lbl" title="cada habilidade marcada ganha a sua linha de dano por segundo em cada item; o ranking usa a principal">Acompanhar nas análises</div>
       <div class="track">
           <label v-for="n in trackNames" :key="n" class="trackchip">
@@ -753,4 +763,5 @@ strong, b { color: var(--ouro-claro); }
 .muted { color: var(--cinza); }
 .erro { color: var(--perda); }
 .stats th { text-align: left; padding-right: 1rem; }
+.comojogo { display: block; margin: 4px 0 8px; }
 </style>
