@@ -2,7 +2,10 @@
 import { GAME_TERMS_LANGS, gameTermsLang } from '@shared/gameTerms'
 import { FOCOS } from '@shared/foco'
 import { gemPt } from '@shared/gemNames'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { lerLink, type LinkGuia } from '@shared/linkGuia'
+import SemPersonagem from './SemPersonagem.vue'
+import Inicio from './Inicio.vue'
 import './theme/tokens.css'
 import HotkeyInput from './HotkeyInput.vue'
 import { hotKeyLabel } from '@shared/hotkeys'
@@ -42,13 +45,34 @@ const settings = ref<AppSettings>()
 const savedMsg = ref('')
 const itemText = ref('')
 const diag = ref<Diagnostics>()
-type Tab = 'guiado' | 'personagem' | 'danodefesa' | 'itens' | 'gemas' | 'atributos' | 'otimizador' | 'montar' | 'arvore' | 'condicoes' | 'criterios' | 'config' | 'diag'
-const TABS: { id: Tab; label: string; icon: string }[] = [
-  { id: 'guiado', label: 'Meu personagem', icon: '🧙' }, { id: 'personagem', label: 'Importar', icon: '👤' }, { id: 'danodefesa', label: 'Dano e defesa', icon: '⚔' }, { id: 'itens', label: 'Itens avaliados', icon: '🛡' },
-  { id: 'gemas', label: 'Gemas', icon: '💎' }, { id: 'atributos', label: 'Atributos', icon: '📊' }, { id: 'otimizador', label: 'Otimizador', icon: '🧭' }, { id: 'montar', label: 'Montar build', icon: '🛠' }, { id: 'arvore', label: 'Árvore', icon: '✦' }, { id: 'condicoes', label: 'Condições', icon: '🔗' }, { id: 'criterios', label: 'Critérios', icon: '⚖' },
-  { id: 'config', label: 'Configurações', icon: '⚙' }, { id: 'diag', label: 'Diagnóstico', icon: '🩺' }
+type Tab = 'inicio' | 'guiado' | 'personagem' | 'danodefesa' | 'itens' | 'gemas' | 'atributos' | 'otimizador' | 'montar' | 'arvore' | 'condicoes' | 'criterios' | 'config' | 'diag'
+// Usabilidade (Leandro 17/12, "que leigos usem o app"): três caminhos na frente (avaliar itens, criar build, seguir um guia)
+// e as ferramentas finas num grupo "Avançado" que só abre quando a pessoa pede. Nenhuma aba saiu; só mudaram de lugar.
+type Grupo = 'principal' | 'avancado' | 'sistema'
+const TABS: { id: Tab; label: string; icon: string; grupo: Grupo }[] = [
+  { id: 'inicio', label: 'Início', icon: '🏠', grupo: 'principal' }, { id: 'personagem', label: 'Meu personagem', icon: '👤', grupo: 'principal' },
+  { id: 'itens', label: 'Avaliar itens', icon: '🛡', grupo: 'principal' }, { id: 'guiado', label: 'Criar build', icon: '🧙', grupo: 'principal' },
+  { id: 'danodefesa', label: 'Dano e defesa', icon: '⚔', grupo: 'avancado' }, { id: 'gemas', label: 'Gemas', icon: '💎', grupo: 'avancado' }, { id: 'atributos', label: 'Atributos', icon: '📊', grupo: 'avancado' },
+  { id: 'otimizador', label: 'Otimizador', icon: '🧭', grupo: 'avancado' }, { id: 'montar', label: 'Montar build', icon: '🛠', grupo: 'avancado' }, { id: 'arvore', label: 'Árvore', icon: '✦', grupo: 'avancado' },
+  { id: 'condicoes', label: 'Condições', icon: '🔗', grupo: 'avancado' }, { id: 'criterios', label: 'Critérios', icon: '⚖', grupo: 'avancado' },
+  { id: 'config', label: 'Configurações', icon: '⚙', grupo: 'sistema' }, { id: 'diag', label: 'Diagnóstico', icon: '🩺', grupo: 'sistema' }
 ]
-const tab = ref<Tab>('guiado')
+const tab = ref<Tab>('inicio')
+const abaNome = (id: Tab): string => TABS.find((t) => t.id === id)?.label ?? id
+const mostrarAvancado = ref(localStorage.getItem('mostrarAvancado') === '1')
+watch(mostrarAvancado, (v) => localStorage.setItem('mostrarAvancado', v ? '1' : '0'))
+const abaAvancada = computed(() => TABS.find((t) => t.id === tab.value)?.grupo === 'avancado')
+// a barra de erro era de uma ação de outra aba e ficava em todas as abas: some ao trocar de aba
+watch(tab, () => { error.value = ''; linkColado.value = undefined })
+/** "Seguir um guia": o cartão da build de referência fica dentro de Montar build */
+async function irParaGuia(): Promise<void> {
+  tab.value = 'montar'
+  await nextTick()
+  const alvo = document.getElementById('referencia') ??
+    Array.from(document.querySelectorAll('[data-aba="montar"] h3')).find((h) => /build de refer|seguir uma build/i.test(h.textContent ?? ''))?.closest('.card, section, div')
+  alvo?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+const linkColado = ref<LinkGuia>()
 /** fase 10: habilidades da build (uma por nome) e as escolhidas como X e Y */
 const skillOptions = computed<SkillRef[]>(() => {
   const seen = new Set<string>()
@@ -177,8 +201,10 @@ async function converterArvore(): Promise<void> {
 }
 
 async function importCode(): Promise<void> {
-  busy.value = true
   error.value = ''
+  linkColado.value = lerLink(code.value)
+  if (linkColado.value) return
+  busy.value = true
   const r = await window.app.importPobCode(code.value)
   busy.value = false
   if (!r.ok) { error.value = r.error; return }
@@ -289,12 +315,26 @@ onMounted(async () => {
       <svg class="gem" viewBox="0 0 24 24"><path d="M12 2l7 4v9l-7 7-7-7V6z" fill="#8E1B13" stroke="#C9A45C" stroke-width="1.4" /><path d="M12 6l4 2.5v5L12 17l-4-3.5v-5z" fill="#D9503C" /></svg>
       <h1>PoE2 App</h1>
       <nav class="tabs">
-        <button v-for="t in TABS" :key="t.id" class="chip" :class="{ on: tab === t.id }" @click="tab = t.id">{{ t.icon }} {{ t.label }}</button>
+        <button v-for="t in TABS.filter((x) => x.grupo === 'principal')" :key="t.id" class="chip" :class="{ on: tab === t.id }" @click="tab = t.id">{{ t.icon }} {{ t.label }}</button>
+        <button class="chip" :class="{ on: tab === 'montar' && !mostrarAvancado }" title="abre o cartão Seguir uma build de guia (arquivo .build do Mobalytics ou código do PoB de um criador)" @click="irParaGuia">📜 Seguir um guia</button>
+        <button class="chip avancado" :class="{ on: mostrarAvancado || abaAvancada }" @click="mostrarAvancado = !mostrarAvancado">{{ mostrarAvancado ? '▾' : '▸' }} Avançado</button>
+        <span class="sistema">
+          <button v-for="t in TABS.filter((x) => x.grupo === 'sistema')" :key="t.id" class="chip" :class="{ on: tab === t.id }" :title="t.label" @click="tab = t.id">{{ t.icon }} {{ t.label }}</button>
+        </span>
+      </nav>
+      <nav v-if="mostrarAvancado || abaAvancada" class="tabs sub">
+        <span class="muted mini">Ferramentas avançadas:</span>
+        <button v-for="t in TABS.filter((x) => x.grupo === 'avancado')" :key="t.id" class="chip" :class="{ on: tab === t.id }" @click="tab = t.id">{{ t.icon }} {{ t.label }}</button>
       </nav>
     </header>
     <p v-if="error" class="erro barra">{{ error }} <button class="x" @click="error = ''">✕</button></p>
     <div class="corpo">
     <div class="frame conteudo">
+      <div v-show="tab === 'inicio'" class="pane" data-aba="inicio">
+        <Inicio :tem-personagem="!!build" :personagem="build ? `${build.summary.className} ${build.summary.ascendancy ?? ''} · nível ${build.summary.level ?? 'sem dado'}` : undefined"
+          :motor="status.state" :tecla-janela="settings?.panelKey ? hotKeyLabel(settings.panelKey) : undefined" :ctrl-c="settings?.copyKeys.ctrlC !== false"
+          @ir="(t) => (tab = t as Tab)" @guia="irParaGuia" />
+      </div>
       <div v-show="tab === 'guiado'" class="pane" data-aba="guiado">
         <Guiado :has-build="!!build" :level="build?.summary.level" :source="build ? formatSource(build.source) : undefined" @build="(r) => applyImport({ ok: true, value: r })" @avancado="tab = 'montar'" />
       </div>
@@ -304,6 +344,11 @@ onMounted(async () => {
       <p>
         Aqui entram os dados do <strong>seu personagem</strong>: árvore, itens e habilidades. Quem busca esses dados no jogo é o
         Path of Building (PoE2), um programa gratuito. O app lê o que ele montou de um destes jeitos:
+      </p>
+      <p class="aviso-guia">
+        Quer seguir a build de um guia ou de um criador de conteúdo (Mobalytics, código do PoB de outra pessoa)? Não é aqui:
+        o que entra aqui passa a ser o <b>seu</b> personagem. Use <a href="#" @click.prevent="irParaGuia">📜 Seguir um guia</a>.
+        Ainda não tem personagem? <a href="#" @click.prevent="tab = 'guiado'">🧙 Criar build</a> monta uma do zero.
       </p>
       <h3>Jeito 1 (recomendado): arquivo da build salvo no PoB</h3>
       <ol class="passos">
@@ -330,7 +375,23 @@ onMounted(async () => {
       <p class="muted">
         <span v-if="build">Trocou equipamento ou subiu de nível? Não precisa criar build nova: abra a mesma build no PoB e repita os passos 4 a 6. </span>
       </p>
-      <textarea v-model="code" rows="3" placeholder="eNrtfWl..."></textarea>
+      <textarea v-model="code" rows="3" placeholder="eNrtfWl..." @input="linkColado = undefined"></textarea>
+      <div v-if="linkColado" class="caixa-link">
+        <template v-if="linkColado.tipo === 'mobalytics'">
+          <b>Isso é o link de um guia do Mobalytics.</b> O app não abre páginas da internet e o guia não é o seu personagem.
+          Na página do guia, clique em <b>Download Build File</b> (vem um .zip com um arquivo .build por etapa) e abra o arquivo em
+          <a href="#" @click.prevent="irParaGuia">📜 Seguir um guia</a>.
+        </template>
+        <template v-else-if="linkColado.tipo === 'pob'">
+          <b>Isso é um link do {{ linkColado.site }}.</b> O app não abre páginas da internet. Na página, copie o <b>código do PoB</b>
+          (o texto longo que começa com letras e números) e cole aqui. Se a build é de outra pessoa (um guia), cole o código em
+          <a href="#" @click.prevent="irParaGuia">📜 Seguir um guia</a>, não aqui.
+        </template>
+        <template v-else>
+          <b>Isso é um link ({{ linkColado.site }}).</b> O app não abre páginas da internet. Cole aqui o <b>código do PoB</b> do seu personagem
+          (passos acima) ou escolha o arquivo salvo pelo PoB (Jeito 1).
+        </template>
+      </div>
       <button :disabled="busy || !code.trim() || status.state !== 'pronto'" @click="importCode">{{ busy ? 'Calculando…' : 'Importar' }}</button>
     </section>
     <section v-if="build">
@@ -351,24 +412,33 @@ onMounted(async () => {
       </div>
       <div v-show="tab === 'itens'" class="pane" data-aba="itens">
     <section>
-      <h2>Itens avaliados</h2>
-      <p class="muted">Com o jogo aberto, passe o mouse num item e aperte Ctrl+C (ou Ctrl+Alt+C). Ou cole aqui o texto de um item:</p>
+      <h2>Avaliar itens</h2>
+      <SemPersonagem v-if="!build" motivo="O app compara cada item com o que o seu personagem usa agora; sem personagem não há com o que comparar." @ir="(t) => (tab = t as Tab)" />
+      <ol class="passos">
+        <li>Deixe o app aberto e entre no jogo.</li>
+        <li>Passe o mouse num item e aperte <strong>Ctrl+C</strong><template v-if="settings?.copyKeys.ctrlAltC"> (ou Ctrl+Alt+C, que manda o texto com mais detalhes)</template>.
+          <template v-if="settings && !settings.copyKeys.ctrlC"> <span class="erro">O Ctrl+C está desligado em Configurações.</span></template></li>
+        <li>Ao lado do mouse aparece um <strong>selo</strong> com a nota do item contra o que você usa: borda verde = melhor, vermelha = pior, cinza = empata ou ganha numa coisa e perde em outra.</li>
+        <li>Para ver todos os avaliados lado a lado, aperte <strong>{{ settings?.panelKey ? hotKeyLabel(settings.panelKey) : 'a tecla da janela de análise' }}</strong> no jogo (janela de análise). As mesmas contas aparecem aqui embaixo.</li>
+        <li>Equipou o item? Aperte <strong>{{ settings?.equipKey ? hotKeyLabel(settings.equipKey) : 'a tecla "acabei de equipar"' }}</strong> para o app passar a comparar com ele.</li>
+      </ol>
+      <p class="muted">Sem o jogo aberto, dá para colar aqui o texto de um item (copiado com Ctrl+C):</p>
       <textarea v-model="itemText" rows="3" placeholder="Item Class: ... (cliente em inglês) ou Classe do Item: ... (cliente pt-BR)"></textarea>
       <button :disabled="!itemText.trim() || !build" @click="evaluatePasted">Avaliar texto</button>
       <EvaluationCard v-for="r in evaluations" :key="r.at" :record="r" />
     </section>
       </div>
       <div v-show="tab === 'gemas'" class="pane" data-aba="gemas">
-        <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
+        <SemPersonagem v-if="!build" @ir="(t) => (tab = t as Tab)" />
     <SupportRanking v-if="build" />
     <GemRanking v-if="build" />
       </div>
       <div v-show="tab === 'atributos'" class="pane" data-aba="atributos">
-        <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
+        <SemPersonagem v-if="!build" @ir="(t) => (tab = t as Tab)" />
         <ModRanking v-if="build" :objetivo="objetivoTxt" :pesos="pesosAgora" :alvo="alvoNome(build.summary.alvo?.tipo)" :level="build.summary.level" :skills="otimSkills" />
       </div>
       <div v-show="tab === 'otimizador'" class="pane" data-aba="otimizador">
-        <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
+        <SemPersonagem v-if="!build" @ir="(t) => (tab = t as Tab)" />
         <Otimizador v-if="build" v-model="otimSkills" :options="skillOptions" :objetivo="objetivoTxt" :pesos="pesosAgora" :alvo="alvoNome(build.summary.alvo?.tipo)" @tab="(t) => (tab = t as Tab)" />
         <Pacotes v-if="build" :skills="otimSkills" />
       </div>
@@ -376,7 +446,7 @@ onMounted(async () => {
         <Montar :skills="otimSkills" :pesos="pesosAgora" :foco="settings?.notaFoco" :has-build="!!build" :level="build?.summary.level" :source="build ? formatSource(build.source) : undefined" @build="(r) => applyImport({ ok: true, value: r })" />
       </div>
       <div v-show="tab === 'arvore'" class="pane" data-aba="arvore">
-        <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
+        <SemPersonagem v-if="!build" @ir="(t) => (tab = t as Tab)" />
     <section v-if="build">
       <h2>Ganho por nó da árvore</h2>
       <p class="muted">
@@ -413,11 +483,11 @@ onMounted(async () => {
     </section>
       </div>
       <div v-show="tab === 'danodefesa'" class="pane" data-aba="danodefesa">
-        <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
+        <SemPersonagem v-if="!build" @ir="(t) => (tab = t as Tab)" />
         <DanoDefesa v-else :summary="build.summary" :escolhido="settings?.enemyType ?? null" :busy="alvoBusy" :pob-version="status.pobVersion" @alvo="onAlvo" />
       </div>
       <div v-show="tab === 'condicoes'" class="pane" data-aba="condicoes">
-        <p v-if="!build" class="muted">Importe o seu personagem na aba Personagem primeiro.</p>
+        <SemPersonagem v-if="!build" @ir="(t) => (tab = t as Tab)" />
         <Conditions v-show="build" ref="condRef" @counts="(a, b, c) => (condCounts = [a, b, c])" />
       </div>
       <div v-show="tab === 'criterios'" class="pane" data-aba="criterios">
@@ -601,7 +671,7 @@ onMounted(async () => {
           <div class="muted mini">o jogo aplica a do ato em que você está; o app não tem como saber qual é</div>
         <button class="full" :disabled="busy || !settings?.pobBuildFile || status.state !== 'pronto'" @click="refreshFile">⟳ Atualizar personagem</button>
       </template>
-      <p v-else class="muted">Nenhum personagem ainda. Importe na aba <a href="#" @click.prevent="tab = 'personagem'">Personagem</a>.</p>
+      <p v-else class="muted">Nenhum personagem ainda. <a href="#" @click.prevent="tab = 'personagem'">Carregar o meu</a> ou <a href="#" @click.prevent="tab = 'guiado'">criar uma build</a>.</p>
       <div class="muted mini rodape">
         {{ status.appVersion ? 'versão ' + status.appVersion : '' }}<span v-if="status.appCommit"> ({{ status.appCommit }})</span> · motor {{ status.state }}<span v-if="status.pobVersion"> · PoB {{ status.pobVersion }}</span>
         <span v-if="status.message"> · {{ status.message }}</span><span v-if="status.update"> · {{ status.update }}</span>
@@ -623,6 +693,11 @@ h3 { font-size: 14px; margin: 14px 0 6px; }
 .top { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
 .top .gem { width: 26px; height: 26px; }
 .tabs { display: flex; gap: 4px; margin-left: 14px; flex-wrap: wrap; }
+.tabs.sub { flex-basis: 100%; margin-left: 40px; align-items: center; padding-top: 2px; }
+.tabs .sistema { display: inline-flex; gap: 4px; margin-left: 12px; }
+.chip.avancado { border-style: dashed; }
+.aviso-guia { border-left: 3px solid var(--ouro); padding: 4px 10px; }
+.caixa-link { border: 1px solid var(--ouro); border-radius: var(--raio-borda); padding: 8px 12px; margin: 6px 0; background: rgba(201, 164, 92, 0.08); }
 .chip { display: inline-flex; align-items: center; gap: 5px; font: 500 13px var(--fonte-corpo); color: var(--cinza); cursor: pointer; background: var(--pedra-2); border: 1px solid var(--bronze); border-radius: var(--raio-borda); padding: 5px 12px; }
 .chip:hover { color: var(--pergaminho); border-color: var(--ouro); }
 .chip.on { color: var(--ouro-claro); border-color: var(--ouro); background: rgba(201, 164, 92, 0.16); }

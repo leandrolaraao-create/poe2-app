@@ -161,7 +161,7 @@ async function montar(): Promise<void> {
 
 <template>
   <div class="guiado">
-    <h3>Meu personagem: o que pôr e por quê</h3>
+    <h3>Criar build: o que pôr e por quê</h3>
     <p class="muted mini">Quatro escolhas e um botão. O app escolhe os suportes e os pontos da árvore com o PoB e explica cada escolha. As opções finas ficam em <a href="#" @click.prevent="emit('avancado')">Avançado (aba Montar build)</a>.</p>
 
     <div class="campo">
@@ -171,14 +171,15 @@ async function montar(): Promise<void> {
       <span v-if="modo === 'novo'" class="linha">
         <select v-model="classId" :disabled="busy"><option v-for="c in classes?.classes ?? []" :key="c.id" :value="c.id">{{ clsName(c) }}</option></select>
         nível <input v-model.number="nivel" type="number" min="1" max="100" class="num" :disabled="busy" />
-        <button :disabled="busy || classId === undefined" @click="comecar">Começar</button>
+        <button :class="{ pri: !props.hasBuild }" :disabled="busy || classId === undefined" @click="comecar">Começar</button>
       </span>
+      <span v-if="modo === 'novo' && !skills.length" class="dica mini">Escolha a classe e o nível e clique em <b>Começar</b>. Depois disso a lista de habilidades do passo 2 se abre.</span>
     </div>
 
     <div class="campo">
       <b>2. Skill principal</b>
       <select v-model="skillId" :disabled="busy || !skills.length">
-        <option value="" disabled>{{ skills.length ? 'escolha' : 'carregue ou comece um personagem' }}</option>
+        <option value="" disabled>{{ skills.length ? 'escolha' : 'primeiro clique em Começar (passo 1)' }}</option>
         <option v-for="g in skills" :key="g.id" :value="g.id">{{ gemPt(g.name) }}{{ g.level ? ` · Nv ${g.level}` : '' }}</option>
       </select>
       <span class="muted mini">só as que o seu nível e os seus atributos liberam agora</span>
@@ -221,6 +222,7 @@ async function montar(): Promise<void> {
 .campo > b { min-width: 170px; }
 .linha { display: inline-flex; gap: 6px; align-items: center; }
 .num { width: 4.5rem; }
+.dica { flex-basis: 100%; color: var(--ouro-claro); }
 .principal { align-self: flex-start; font-size: 1.05rem; padding: 6px 18px; }
 .saida ol { margin: 4px 0 8px 1.2rem; }
 </style>

@@ -224,7 +224,7 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
   if (out.mismatches.length > 0) c.lines.push('⚠ o PoB e o jogo discordam neste item: veja o painel')
   const parados = (out.conditions ?? []).filter((r) => r.status === 'inativo').length
   if (parados > 0) c.lines.push(`⚠ ${parados} mod${parados > 1 ? 's' : ''} parado${parados > 1 ? 's' : ''} na sua build (nada aplica o estado)`)
-  showAndRemember(text, { verdict: c.verdict, title: c.title, lines: c.lines, ttlMs: sealTtl() })
+  showAndRemember(text, { verdict: c.verdict, title: c.title, lines: c.lines, palavra: c.palavra, tom: c.tom, ttlMs: sealTtl() })
   if (out.pobRaw) lastEquipable = { name: out.itemName ?? out.evaluation.item.name ?? 'item', raw: out.pobRaw, slots: out.evaluation.slots }
   // Janela de análise no overlay: ranking por slot da sessão.
   overlay.addRanked({ key: text, name: out.itemName ?? out.evaluation.item.name ?? 'item', at: record.at, slots: out.evaluation.slots }, cursor)
