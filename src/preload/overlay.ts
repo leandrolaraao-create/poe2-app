@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { OverlayApi, PanelPayload, SealPayload } from '../shared/ipc'
 
 const api: OverlayApi = {
+  gameTerms: () => ipcRenderer.invoke('overlay:gameTerms'),
   onSeal: (cb) => {
     ipcRenderer.on('seal:show', (_e, p: SealPayload) => cb(p))
   },

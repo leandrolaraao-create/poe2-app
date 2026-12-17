@@ -1,0 +1,170 @@
+{
+ "name": "teste",
+ "ascendancy": "Druid1",
+ "passives": [
+  {
+   "id": "AscendancyDruid1Start"
+  },
+  {
+   "id": "placeholder2"
+  },
+  {
+   "id": "area_attacks5_"
+  },
+  {
+   "id": "melee2"
+  },
+  {
+   "id": "area_attacks4"
+  },
+  {
+   "id": "templar_druid_notable1"
+  },
+  {
+   "id": "auras1"
+  },
+  {
+   "id": "auras18"
+  },
+  {
+   "id": "auras4"
+  },
+  {
+   "id": "auras3"
+  },
+  {
+   "id": "intelligence34"
+  },
+  {
+   "id": "spells6"
+  },
+  {
+   "id": "spells4"
+  },
+  {
+   "id": "spells31"
+  },
+  {
+   "id": "spells9"
+  },
+  {
+   "id": "spells30"
+  },
+  {
+   "id": "area_of_effect1"
+  },
+  {
+   "id": "area_of_effect23"
+  },
+  {
+   "id": "duration14"
+  },
+  {
+   "id": "duration15"
+  },
+  {
+   "id": "duration13"
+  },
+  {
+   "id": "templar_druid_notable2"
+  },
+  {
+   "id": "intelligence40"
+  },
+  {
+   "id": "spells6"
+  }
+ ],
+ "skills": [
+  {
+   "id": "Metadata/Items/Gem/SkillGemEntangle",
+   "support_skills": [
+    {
+     "id": "Metadata/Items/Gems/SupportGemExplosiveGrowthTwo"
+    },
+    {
+     "id": "Metadata/Items/Gem/SupportGemConsideredCasting"
+    },
+    {
+     "id": "Metadata/Items/Gems/SupportGemMagnifiedEffectTwo"
+    },
+    {
+     "id": "Metadata/Items/Gem/SupportGemBranchingFissuresTwo"
+    },
+    {
+     "id": "Metadata/Items/Gems/SupportGemSupercritical"
+    }
+   ]
+  },
+  {
+   "id": "Metadata/Items/Gem/SkillGemThrashingVines",
+   "support_skills": [
+    {
+     "id": "Metadata/Items/Gem/SupportGemConsideredCasting"
+    },
+    {
+     "id": "Metadata/Items/Gems/SupportGemConcentratedEffect"
+    },
+    {
+     "id": "Metadata/Items/Gems/SupportGemSupercritical"
+    },
+    {
+     "id": "Metadata/Items/Gem/SupportGemHeft"
+    },
+    {
+     "id": "Metadata/Items/Gems/SupportGemPhysicalMastery"
+    }
+   ]
+  }
+ ],
+ "inventory_slots": [
+  {
+   "additional_text": "Chiming Staff\n1. +83 to maximum Mana\n2. 89% increased Spell Damage\n3. 90% increased Critical Hit Chance for Spells\n4. 129% increased Spell Physical Damage\n5. +5 to Level of all Physical Spell Skills",
+   "inventory_id": "Weapon1",
+   "slot_x": 0,
+   "slot_y": 0
+  },
+  {
+   "inventory_id": "Gloves1",
+   "slot_x": 0,
+   "slot_y": 0,
+   "unique_name": "Nightscale"
+  },
+  {
+   "inventory_id": "Belt1",
+   "slot_x": 0,
+   "slot_y": 0,
+   "unique_name": "Ingenuity"
+  },
+  {
+   "additional_text": "Ultimate Mana Flask\n1. 23% increased Charges gained\n2. 71% increased Amount Recovered",
+   "inventory_id": "Flask1",
+   "slot_x": 0,
+   "slot_y": 0
+  },
+  {
+   "additional_text": "Ultimate Life Flask\n1. 31% increased maximum Charges\n2. 61% increased Amount Recovered",
+   "inventory_id": "Flask1",
+   "slot_x": 1,
+   "slot_y": 0
+  },
+  {
+   "inventory_id": "Charm1",
+   "slot_x": 0,
+   "slot_y": 0,
+   "unique_name": "The Fall of the Axe"
+  },
+  {
+   "inventory_id": "Charm1",
+   "slot_x": 1,
+   "slot_y": 0,
+   "unique_name": "Forsaken Bangle"
+  },
+  {
+   "inventory_id": "Charm1",
+   "slot_x": 2,
+   "slot_y": 0,
+   "unique_name": "Nascent Hope"
+  }
+ ]
+}

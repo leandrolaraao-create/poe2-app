@@ -1,3 +1,4 @@
+import { gameTermsEn } from '@shared/gameTerms'
 // Dicionário pt-BR -> inglês dos textos de mod, montado só com os dados do trade oficial (data/trade2/).
 // O par (grupo, id) é o mesmo nos dois sites; a ordem das listas não é (conferido em 08/12/2026).
 
@@ -102,6 +103,8 @@ export class ModDictionary {
   /** Texto do PoB em inglês -> como o cliente pt-BR escreve. Só com par único no trade; senão undefined. */
   toPt(line: string): string | undefined {
     const clean = line.trim()
+    // termos do jogo em inglês (padrão desde 17/12/2026): o texto do PoB já é o do jogo
+    if (gameTermsEn()) return clean
     const cands = (this.byEnKey.get(skeleton(clean)) ?? []).filter((t) => compile(t.en).test(clean))
     const pts = [...new Set(cands.map((t) => {
       const m = compile(t.en).exec(clean)!

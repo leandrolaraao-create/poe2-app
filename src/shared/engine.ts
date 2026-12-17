@@ -72,6 +72,8 @@ export interface BuildSummary {
   resistPenalty?: number
   /** fase 3: o inimigo que o PoB usa na conta */
   alvo?: AlvoInfo
+  /** 0.1.79: habilidades contadas com os estágios no máximo (canalizar e soltar), como o painel do jogo */
+  estagios?: { nome: string; estagios: number }[] | Record<string, never>
   /** E1: versão da árvore da build (ex. "0_5") e a mais nova que o motor tem (ex. "1_0") */
   arvore?: { atual?: string; ultima?: string }
   /** E1: resultado de tree_convert */
@@ -99,7 +101,19 @@ export interface SkillGroup {
   enabled: boolean
   slot?: string
   mainActive?: number
-  actives: { index: number; name?: string; disableReason?: string; CombinedDPS?: number }[]
+  actives: {
+    index: number
+    name?: string
+    disableReason?: string
+    CombinedDPS?: number
+    /** 0.1.79: dano de golpe por segundo, golpe médio e dano contínuo do PoB (contra o alvo escolhido) */
+    TotalDPS?: number
+    AverageHit?: number
+    TotalDotDPS?: number
+    Speed?: number
+    /** 0.1.79: o que o painel de habilidade do jogo mostra: sem o inimigo e sem dano contínuo */
+    painel?: { golpe: number; dps?: number }
+  }[]
 }
 
 export interface SkillList {
@@ -162,7 +176,7 @@ export interface EngineCommands {
   equipped: { params: Record<string, never>; result: EquippedSlot[] }
   gem_catalog: { params: { supportLevel?: number }; result: GemCatalog }
   base_arma: { params: { type: string; level: number }; result: { name?: string } }
-  from_planner: { params: Record<string, unknown> & { level: number }; result: { xml: string; faltam: string[] | Record<string, never> } }
+  from_planner: { params: Record<string, unknown> & { level?: number }; result: PlannerConv }
   gem_actives: { params: { ids: string[] }; result: ComboResult[] | Record<string, never> }
   gem_singles: { params: { active: string; candidates: string[] }; result: { base: ComboResult; singles: ComboResult[] | Record<string, never> } }
   gem_combos: { params: { active: string; combos: string[][] }; result: ComboResult[] | Record<string, never> }
@@ -462,4 +476,17 @@ export type TipoDano = 'Physical' | 'Fire' | 'Cold' | 'Lightning' | 'Chaos'
 export interface Golpes {
   misto: { golpes?: number; semEvitar?: number; tempo?: number }
   tipos: { tipo: TipoDano; golpes?: number; semEvitar?: number; danoPorGolpe?: number; tomadoPorGolpe?: number }[] | Record<string, never>
+}
+
+/** 0.1.77: resultado do from_planner (arquivo .build -> build do PoB) */
+export interface PlannerConv {
+  xml: string
+  faltam: string[] | Record<string, never>
+  avisos?: string[] | Record<string, never>
+  nivelMinimo?: number
+  nivel: number
+  nivelAuto?: boolean
+  planejados?: { id: number; nome: string }[] | Record<string, never>
+  papeis?: { nome: string; dps: number; area: boolean; principal: boolean }[] | Record<string, never>
+  pontos: { used: number; levelMax: number }
 }

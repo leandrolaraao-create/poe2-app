@@ -189,12 +189,53 @@ local function regrasNoEnv(env)
 	end
 end
 
+-- 0.1.79 (regra global, Leandro 17/12: "ajustar sempre de forma global e não skill por skill"):
+-- habilidade com estágios (canalizar e soltar, ex.: Bonestorm) entra com os estágios no máximo, como o painel
+-- do jogo conta (Bonestorm: 8 golpes/s = 1 projétil a cada 0,125 s). O PoB usa 1 estágio quando o código não diz,
+-- e aí o tempo mínimo de canalização (0,3 s) corta os golpes por segundo. Número escolhido no PoB é respeitado.
+local estagioAuto = setmetatable({}, { __mode = "k" })
+local function estagiosCheios(env)
+	local mudou = 0
+	for _, as in ipairs(env.player.activeSkillList or {}) do
+		local src = as.activeEffect and as.activeEffect.srcInstance
+		local ge = as.activeEffect and as.activeEffect.grantedEffect
+		if src and ge and as.skillModList then
+			local lim = as.skillModList:Sum("BASE", as.skillCfg, "Multiplier:" .. ge.name:gsub("%s+", "") .. "MaxStages")
+			if lim and lim > 0 and (src.skillStageCount == nil or estagioAuto[src]) and src.skillStageCount ~= lim then
+				src.skillStageCount = lim
+				src.skillStageCountCalcs = lim
+				estagioAuto[src] = ge.name
+				mudou = mudou + 1
+			end
+		end
+	end
+	return mudou
+end
+
+-- habilidades que o app pôs com os estágios no máximo (para o aviso na tela)
+local function estagiosAvisos(env)
+	local out, visto = {}, {}
+	for _, as in ipairs(env.player.activeSkillList or {}) do
+		local src = as.activeEffect and as.activeEffect.srcInstance
+		local nome = src and estagioAuto[src]
+		if nome and not visto[nome] then
+			visto[nome] = true
+			out[#out + 1] = { nome = nome, estagios = src.skillStageCount }
+		end
+	end
+	return out
+end
+
 local function runCalc(override)
 	local calcs = build.calcsTab.calcs
-	local env = calcs.initEnv(build, "CALCULATOR", override or {})
-	regrasNoEnv(env)
-	env.override = override or {}
-	calcs.perform(env)
+	local env
+	for _ = 1, 2 do
+		env = calcs.initEnv(build, "CALCULATOR", override or {})
+		regrasNoEnv(env)
+		env.override = override or {}
+		calcs.perform(env)
+		if estagiosCheios(env) == 0 then break end
+	end
 	return env
 end
 
@@ -368,6 +409,8 @@ function commands.summary()
 		resistPenalty = env.configInput.resistancePenalty,
 		-- alvo (fase 3): o que o PoB considera do inimigo nesta conta
 		alvo = alvoInfo(env),
+		-- 0.1.79: habilidades contadas com os estágios no máximo (regra global, como o painel do jogo)
+		estagios = estagiosAvisos(env),
 	}
 end
 
@@ -526,6 +569,30 @@ function commands.node_gains(p)
 	return { before = base, nodes = out }
 end
 
+-- número finito ou nil (para o JSON)
+local function numOuNil(v) if type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge then return v end end
+
+-- 0.1.79: número do painel de habilidade do jogo. O painel não olha o inimigo (armadura, resistência, maldição)
+-- e não soma dano contínuo nem sangramento: golpe médio = dano de cada tipo antes do multiplicador do inimigo
+-- (o PoB guarda <Tipo>EffMult), com o crítico na média; dano por segundo = o de golpe do PoB na mesma proporção.
+local TIPOS_DANO = { "Physical", "Lightning", "Cold", "Fire", "Chaos" }
+local function painelJogo(o)
+	if type(o.AverageHit) ~= "number" or o.AverageHit <= 0 then return nil end
+	local hit, crit = 0, 0
+	for _, t in ipairs(TIPOS_DANO) do
+		local m = o[t .. "EffMult"]
+		if type(m) ~= "number" or m <= 0 then m = 1 end
+		-- média da faixa mínimo-máximo, como o painel ("Total damage 53 - 82" → 67,5)
+		hit = hit + ((numOuNil(o[t .. "Min"]) or 0) + (numOuNil(o[t .. "Max"]) or 0)) / 2 / m
+		crit = crit + ((numOuNil(o[t .. "CritMin"]) or 0) + (numOuNil(o[t .. "CritMax"]) or 0)) / 2 / m
+	end
+	local cc = (numOuNil(o.CritChance) or 0) / 100
+	local media = hit * (1 - cc) + crit * cc
+	if media <= 0 then return nil end
+	local dps = numOuNil(o.TotalDPS)
+	return { golpe = media, dps = dps and dps > 0 and dps * media / o.AverageHit or nil }
+end
+
 function commands.skills()
 	requireBuild()
 	local groups = build.skillsTab.socketGroupList
@@ -541,7 +608,10 @@ function commands.skills()
 				local env = runCalc({ mainSocketGroup = gi })
 				local ms = mainSkillInfo(env) or {}
 				local o = env.player.output
-				entry.actives[#entry.actives + 1] = { index = k, name = ms.name, disableReason = ms.disableReason, CombinedDPS = type(o.CombinedDPS) == "number" and o.CombinedDPS or nil }
+				entry.actives[#entry.actives + 1] = { index = k, name = ms.name, disableReason = ms.disableReason, CombinedDPS = type(o.CombinedDPS) == "number" and o.CombinedDPS or nil,
+					-- 0.1.79: o que o painel de habilidade do jogo mostra (dano de golpe por segundo e por golpe; o jogo
+					-- não soma sangramento, vinhas nem dano contínuo no "Damage per second")
+					TotalDPS = numOuNil(o.TotalDPS), AverageHit = numOuNil(o.AverageHit), TotalDotDPS = numOuNil(o.TotalDotDPS), Speed = numOuNil(o.Speed), painel = painelJogo(o) }
 			end
 			g.mainActiveSkill = old
 		end
@@ -1788,77 +1858,6 @@ function commands.gem_group_set(p)
 	return refresh()
 end
 
--- Leandro 13/12: arquivo .build do planejador (formato dos guias do Mobalytics) vira uma build do PoB. Nós pelo
--- stringId da árvore, gemas pelo id de metadados (gameId do PoB), itens pela base + linhas de mod. Só entra o que vale
--- no nível pedido (level_interval). O que o PoB não reconhece volta em "faltam", nada é inventado.
-local SLOT_PLANNER = { Weapon1 = "Weapon 1", Offhand1 = "Weapon 2", Weapon2 = "Weapon 1 Swap", Offhand2 = "Weapon 2 Swap",
-	Helm1 = "Helmet", BodyArmour1 = "Body Armour", Gloves1 = "Gloves", Boots1 = "Boots", Amulet1 = "Amulet", Belt1 = "Belt",
-	Ring1 = "Ring 1", Ring2 = "Ring 2" }
-function commands.from_planner(p)
-	local nivel = math.floor(tonumber(p.level) or 100)
-	local function vale(li) return type(li) ~= "table" or ((li[1] or 1) <= nivel and nivel <= (li[2] or 100)) end
-	local faltam = {}
-	buildLoaded = false
-	newBuild()
-	finishLoad()
-	local spec = build.spec
-	local porStr = {}
-	for id, node in pairs(spec.nodes) do if node.stringId then porStr[node.stringId] = id end end
-	local hashes, sets = {}, {}
-	for _, ps in ipairs(p.passives or {}) do
-		local id = porStr[ps.id]
-		if id then hashes[#hashes + 1] = id; if ps.weapon_set then sets[id] = ps.weapon_set end
-		else faltam[#faltam + 1] = "nó da árvore " .. tostring(ps.id) end
-	end
-	local asc = p.ascendancy
-	assert(type(asc) == "string" and spec.tree.internalAscendNameMap[asc], "ascensão desconhecida: " .. tostring(asc))
-	spec:ImportFromNodeList(asc, nil, nil, 0, hashes, sets, {}, {}, nil)
-	spec:BuildAllDependsAndPaths()
-	pcall(commands.set_config, { name = "enemyIsBoss", value = "None" })
-	commands.set_level({ level = nivel })
-	local porGame = {}
-	for k, gd in pairs(data.gems) do porGame[k] = k; if gd.gameId then porGame[gd.gameId] = k end end
-	local function gema(id)
-		local k = porGame[id] or porGame[(tostring(id):gsub("/Gem/", "/Gems/"))]
-		if not k then faltam[#faltam + 1] = "gema " .. tostring(id); return nil end
-		return { id = k, level = gemUseLevel(data.gems[k], nivel) or 1, quality = 0 }
-	end
-	for _, sk in ipairs(p.skills or {}) do
-		if vale(sk.level_interval) then
-			local gems = {}
-			local g = gema(sk.id)
-			if g then gems[1] = g end
-			for _, su in ipairs(sk.support_skills or {}) do
-				if vale(su.level_interval) then local x = gema(su.id); if x then gems[#gems + 1] = x end end
-			end
-			if #gems > 0 then
-				local ok, err = pcall(commands.gem_group_set, { gems = gems })
-				if not ok then faltam[#faltam + 1] = "grupo de " .. tostring(sk.id) .. ": " .. tostring(err) end
-			end
-		end
-	end
-	local nFrasco, nAmuleto = 0, 0
-	for _, it in ipairs(p.inventory_slots or {}) do
-		if vale(it.level_interval) and type(it.additional_text) == "string" then
-			local linhas = {}
-			for l in it.additional_text:gmatch("[^\n]+") do linhas[#linhas + 1] = (l:gsub("^%s*%d+%.%s*", "")) end
-			local base = table.remove(linhas, 1)
-			local slot = SLOT_PLANNER[it.inventory_id]
-			if it.inventory_id == "Flask1" then nFrasco = nFrasco + 1; slot = "Flask " .. nFrasco end
-			if it.inventory_id == "Charm1" then nAmuleto = nAmuleto + 1; slot = "Charm " .. nAmuleto end
-			local raw = #linhas > 0 and ("Rarity: Rare\nImportado\n" .. base .. "\n" .. table.concat(linhas, "\n") .. "\n") or ("Rarity: Normal\n" .. base .. "\n")
-			if not slot then faltam[#faltam + 1] = "parte " .. tostring(it.inventory_id) .. " (" .. tostring(base) .. ")"
-			else
-				local ok, err = pcall(commands.equip, { raw = raw, slot = slot })
-				if not ok then faltam[#faltam + 1] = slot .. " (" .. tostring(base) .. "): " .. tostring(err):gsub("^.-:%d+: ", "") end
-			end
-		end
-	end
-	buildLoaded = true
-	local xml = commands.export_xml().xml
-	return { xml = xml, faltam = faltam }
-end
-
 function commands.gem_group_remove(p)
 	requireBuild()
 	local groups = build.skillsTab.socketGroupList
@@ -1911,6 +1910,247 @@ local function treePoints()
 	local levelMax = math.min(usedMax, lvl - 1 + quest + extra)
 	return { used = used - math.min(ws1, ws2), usedMax = usedMax, weaponSet1 = ws1, weaponSet2 = ws2,
 		weaponSetMax = wsMax, ascUsed = ascUsed, ascMax = 8, levelMax = levelMax, act = act, maxActs = build.maxActs, questPoints = quest }
+end
+
+-- Leandro 13/12: arquivo .build do planejador (formato dos guias do Mobalytics) vira uma build do PoB. Nós pelo
+-- stringId da árvore, gemas pelo id de metadados (gameId do PoB), itens pela base + linhas de mod, únicos pelo nome.
+-- Só entra o que vale no nível pedido (level_interval). O que o PoB não reconhece volta em "faltam", nada é inventado.
+-- 0.1.76 (teste do guia Plant Oracle, 17/12): únicos pelo nome, frasco/amuleto no primeiro encaixe que o PoB aceita,
+-- nós que o PoB descarta e pontos acima do nível viram aviso, penalidade de resistência pelo ato do nível (conta do
+-- PoB) e habilidade principal = a de maior DPS (o 1º grupo do arquivo nem sempre é a de dano).
+local SLOT_PLANNER = { Weapon1 = "Weapon 1", Offhand1 = "Weapon 2", Weapon2 = "Weapon 1 Swap", Offhand2 = "Weapon 2 Swap",
+	Helm1 = "Helmet", BodyArmour1 = "Body Armour", Gloves1 = "Gloves", Boots1 = "Boots", Amulet1 = "Amulet", Belt1 = "Belt",
+	Ring1 = "Ring 1", Ring2 = "Ring 2" }
+local SLOTS_VARIOS = { Flask1 = { "Flask 1", "Flask 2" }, Charm1 = { "Charm 1", "Charm 2", "Charm 3" } }
+-- único dos dados do PoB pelo nome (variante = a que o PoB abre; faixas no meio, porque o guia não diz o valor)
+local function unicoPeloNome(nome)
+	for _, l in pairs(data.uniques) do
+		if type(l) == "table" then
+			for _, raw in pairs(l) do
+				if type(raw) == "string" and raw:match("^%s*([^\n]-)%s*\n") == nome then
+					local ok, it = pcall(function() return new("Item"):Item(raw, "UNIQUE") end)
+					if ok and it and it.base then
+						for _, ls in ipairs({ it.explicitModLines or {}, it.implicitModLines or {} }) do
+							for _, ml in ipairs(ls) do if ml.range then ml.range = 0.5 end end
+						end
+						it:BuildAndParseRaw()
+						return it:BuildRaw()
+					end
+				end
+			end
+		end
+	end
+end
+-- pontos que o nível dá (a mesma conta de treePoints, para outro nível)
+local function pontosDoNivel(lvl)
+	local act = 1
+	for a, info in ipairs(build.acts or {}) do if info.level <= lvl then act = a end end
+	local quest = build.acts and build.acts[act] and build.acts[act].questPoints or 0
+	local extra = (build.calcsTab.mainOutput or {}).ExtraPoints or 0
+	return lvl - 1 + quest + extra, act
+end
+-- 0.1.77: escolha do atributo de cada nó "Attribute" (o .build não traz): pelo que falta para os requisitos de gemas e
+-- itens (Leandro 17/12). Um nó por vez: o atributo com mais falta; sem falta, o mais exigido. Devolve a contagem.
+local ATTR_STAT = { Strength = "Str", Dexterity = "Dex", Intelligence = "Int" }
+local function escolherAtributos()
+	local spec = build.spec
+	local lista = {}
+	for id, n in pairs(spec.allocNodes) do if n.isAttribute and n.options then lista[#lista + 1] = id end end
+	table.sort(lista)
+	local conta = { Str = 0, Dex = 0, Int = 0 }
+	for _, id in ipairs(lista) do
+		local o = runCalc().player.output
+		local node = spec.nodes[id]
+		local melhor, mv, mr
+		for idx, opt in ipairs(node.options or {}) do
+			local st = ATTR_STAT[opt.name]
+			if st then
+				local falta = (o["Req" .. st] or 0) - (o[st] or 0)
+				local req = o["Req" .. st] or 0
+				if not melhor or falta > mv or (falta == mv and req > mr) then melhor, mv, mr = idx, falta, req end
+			end
+		end
+		if melhor then
+			spec:SwitchAttributeNode(id, melhor)
+			spec:BuildAllDependsAndPaths()
+			build.buildFlag = true
+			local st = ATTR_STAT[node.options[melhor].name]
+			conta[st] = conta[st] + 1
+		end
+	end
+	return conta, #lista
+end
+function commands.from_planner(p)
+	local nivelPedido = tonumber(p.level)
+	local nivel = math.floor(nivelPedido or 100)
+	local function vale(li) return type(li) ~= "table" or ((li[1] or 1) <= nivel and nivel <= (li[2] or 100)) end
+	local faltam, avisos = {}, {}
+	buildLoaded = false
+	newBuild()
+	finishLoad()
+	local spec = build.spec
+	local porStr = {}
+	for id, node in pairs(spec.nodes) do if node.stringId then porStr[node.stringId] = id end end
+	local hashes, sets, visto = {}, {}, {}
+	for _, ps in ipairs(p.passives or {}) do
+		local id = porStr[ps.id]
+		if id then
+			if not visto[id] then visto[id] = true; hashes[#hashes + 1] = id end
+			if ps.weapon_set then sets[id] = ps.weapon_set end
+		else faltam[#faltam + 1] = "nó da árvore " .. tostring(ps.id) end
+	end
+	local asc = p.ascendancy
+	assert(type(asc) == "string" and spec.tree.internalAscendNameMap[asc], "ascensão desconhecida: " .. tostring(asc))
+	spec:ImportFromNodeList(asc, nil, nil, 0, hashes, sets, {}, {}, nil)
+	spec:BuildAllDependsAndPaths()
+	-- o PoB tira os nós que não se ligam ao resto da árvore (guia feito em outra versão da árvore, por exemplo)
+	-- 0.1.77: o .build é um plano (documentação da GGG: nós "visíveis na árvore", sem exigir ligação). A árvore da etapa
+	-- é o que se liga ao início da classe (regra do jogo); o resto o guia marca para depois.
+	local planejados = {}
+	for _, id in ipairs(hashes) do
+		local n = spec.nodes[id]
+		if n and not spec.allocNodes[id] and n.type ~= "ClassStart" and n.type ~= "AscendClassStart" then planejados[#planejados + 1] = { id = id, nome = n.dn or n.name or tostring(id) } end
+	end
+	-- nível automático: o menor em que os pontos da árvore da etapa cabem (conta de pontos e missões do PoB)
+	local nivelAuto
+	if not nivelPedido then
+		local usados = treePoints().used
+		for l = 1, 100 do if pontosDoNivel(l) >= usados then nivelAuto = l; break end end
+		nivel = nivelAuto or 100
+		if not nivelAuto then avisos[#avisos + 1] = string.format("A árvore desta etapa usa %d pontos, mais do que o nível 100 dá.", usados) end
+	end
+	pcall(commands.set_config, { name = "enemyIsBoss", value = "None" })
+	commands.set_level({ level = nivel })
+	local porGame = {}
+	for k, gd in pairs(data.gems) do porGame[k] = k; if gd.gameId then porGame[gd.gameId] = k end end
+	local function gema(id)
+		local k = porGame[id] or porGame[(tostring(id):gsub("/Gem/", "/Gems/"))]
+		if not k then faltam[#faltam + 1] = "gema " .. tostring(id); return nil end
+		return { id = k, level = gemUseLevel(data.gems[k], nivel) or 1, quality = 0 }
+	end
+	for _, sk in ipairs(p.skills or {}) do
+		if vale(sk.level_interval) then
+			local gems = {}
+			local g = gema(sk.id)
+			if g then gems[1] = g end
+			for _, su in ipairs(sk.support_skills or {}) do
+				if vale(su.level_interval) then local x = gema(su.id); if x then gems[#gems + 1] = x end end
+			end
+			if #gems > 0 then
+				local ok, err = pcall(commands.gem_group_set, { gems = gems })
+				if not ok then faltam[#faltam + 1] = "grupo de " .. tostring(sk.id) .. ": " .. tostring(err) end
+			end
+		end
+	end
+	local function semLinha(err) return (tostring(err):gsub("^.-:%d+: ", "")) end
+	local unicosNoMeio = {}
+	-- cinto antes dos amuletos (o cinto dá os encaixes de amuleto)
+	local itens = {}
+	for i, it in ipairs(p.inventory_slots or {}) do itens[#itens + 1] = { i = i, it = it } end
+	table.sort(itens, function(a, b)
+		local ca, cb = a.it.inventory_id == "Charm1" and 1 or 0, b.it.inventory_id == "Charm1" and 1 or 0
+		if ca ~= cb then return ca < cb end
+		return a.i < b.i
+	end)
+	for _, e in ipairs(itens) do
+		local it = e.it
+		if vale(it.level_interval) then
+			local raw, nome
+			if type(it.unique_name) == "string" and it.unique_name ~= "" then
+				nome = it.unique_name
+				raw = unicoPeloNome(nome)
+				if raw then unicosNoMeio[#unicosNoMeio + 1] = nome
+				else faltam[#faltam + 1] = "único " .. nome .. ": não está nos dados do PoB" end
+			elseif type(it.additional_text) == "string" then
+				local linhas = {}
+				for l in it.additional_text:gmatch("[^\n]+") do linhas[#linhas + 1] = (l:gsub("^%s*%d+%.%s*", "")) end
+				nome = table.remove(linhas, 1)
+				raw = #linhas > 0 and ("Rarity: Rare\nImportado\n" .. nome .. "\n" .. table.concat(linhas, "\n") .. "\n") or ("Rarity: Normal\n" .. nome .. "\n")
+			else
+				faltam[#faltam + 1] = "parte " .. tostring(it.inventory_id) .. ": o arquivo não traz o item"
+			end
+			if raw then
+				local cand = SLOTS_VARIOS[it.inventory_id] or (SLOT_PLANNER[it.inventory_id] and { SLOT_PLANNER[it.inventory_id] })
+				-- frascos e amuletos vêm todos como Flask1/Charm1; slot_x diz a posição. Tenta essa primeiro e depois as
+				-- outras livres (o PoB só aceita vida no Frasco 1 e mana no Frasco 2, e o guia às vezes troca a ordem)
+				local x = tonumber(it.slot_x)
+				if SLOTS_VARIOS[it.inventory_id] and x and cand[x + 1] then
+					local ord = { cand[x + 1] }
+					for _, c in ipairs(cand) do if c ~= cand[x + 1] then ord[#ord + 1] = c end end
+					cand = ord
+				end
+				if not cand then faltam[#faltam + 1] = "parte " .. tostring(it.inventory_id) .. " (" .. tostring(nome) .. ")"
+				else
+					local ok, err = false, "nenhum encaixe livre"
+					for _, slot in ipairs(cand) do
+						local s = build.itemsTab.slots[slot]
+						local livre = s and not build.itemsTab.items[s.selItemId]
+						if livre or #cand == 1 then
+							ok, err = pcall(commands.equip, { raw = raw, slot = slot })
+							if ok then break end
+						end
+					end
+					if not ok then faltam[#faltam + 1] = cand[1]:gsub(" 1$", "") .. " (" .. tostring(nome) .. "): " .. semLinha(err) end
+				end
+			end
+		end
+	end
+	if #unicosNoMeio > 0 then
+		avisos[#avisos + 1] = "Únicos montados pelo nome com os valores no meio da faixa (o guia não diz os valores): " .. table.concat(unicosNoMeio, ", ")
+	end
+	buildLoaded = true
+	local conta, nAttr = escolherAtributos()
+	if nAttr > 0 then
+		avisos[#avisos + 1] = string.format("O guia não diz o atributo dos %d nós de atributo; o app escolheu pelo que falta para os requisitos de gemas e itens: Força %d, Destreza %d, Inteligência %d.", nAttr, conta.Str, conta.Dex, conta.Int)
+	end
+	-- pontos: o guia pode usar mais do que o nível dá
+	local pts = treePoints()
+	local nivelMinimo
+	if nivelPedido and pts.used > pts.levelMax then
+		for l = nivel + 1, 100 do if pontosDoNivel(l) >= pts.used then nivelMinimo = l; break end end
+		avisos[#avisos + 1] = string.format("A árvore do guia usa %d pontos, e o nível %d dá %d (conta do PoB).%s", pts.used, nivel, pts.levelMax,
+			nivelMinimo and (" Ela cabe a partir do nível " .. nivelMinimo .. ".") or " Ela não cabe em nenhum nível.")
+	end
+	-- penalidade de resistência pelo ato do nível (atos e níveis de área dos dados do PoB; valores da Configuração do PoB)
+	local _, ato = pontosDoNivel(nivel)
+	local maxAtos = build.maxActs or 7
+	local pen = ato >= maxAtos and -60 or math.max(-60, -10 * (ato - 1))
+	pcall(commands.set_config, { name = "resistancePenalty", value = pen })
+	avisos[#avisos + 1] = string.format("Penalidade de resistência %d%% (%s no nível %d, pela conta de atos do PoB).", pen, ato >= maxAtos and "fim de jogo" or ("ato " .. ato), nivel)
+	-- habilidade principal: a de maior DPS do PoB entre os grupos do guia. Confere escolhendo de verdade: algumas
+	-- ativas de suporte (ex.: Living Bolt do Living Lightning) mostram número na lista e ficam sem DPS como principal.
+	local sk = commands.skills()
+	local cands = {}
+	for _, g in ipairs(sk.groups) do
+		for _, a in ipairs(g.actives) do
+			if type(a.CombinedDPS) == "number" and a.CombinedDPS >= 1 and a.CombinedDPS < math.huge then cands[#cands + 1] = { group = g.index, active = a.index, dps = a.CombinedDPS, name = a.name } end
+		end
+	end
+	table.sort(cands, function(x, y) return x.dps > y.dps end)
+	local antes = { group = build.mainSocketGroup, active = build.skillsTab.socketGroupList[build.mainSocketGroup] and build.skillsTab.socketGroupList[build.mainSocketGroup].mainActiveSkill }
+	local escolhida
+	for _, c in ipairs(cands) do
+		local sm = commands.set_main_skill({ group = c.group, active = c.active })
+		local v = sm.stats and sm.stats.CombinedDPS
+		if type(v) == "number" and v > 0 then escolhida = c; break end
+	end
+	-- papéis (0.1.77): dano de cada habilidade pelo PoB; "área" pela etiqueta Area da habilidade (dados do jogo no PoB)
+	local papeis = {}
+	for _, c in ipairs(cands) do
+		local g = build.skillsTab.socketGroupList[c.group]
+		local sk = g and g.displaySkillList and g.displaySkillList[c.active]
+		local ge = sk and sk.activeEffect and sk.activeEffect.grantedEffect
+		local area = ge and ge.skillTypes and ge.skillTypes[SkillType.Area] and true or false
+		papeis[#papeis + 1] = { nome = c.name, dps = c.dps, area = area, principal = escolhida and c.group == escolhida.group and c.active == escolhida.active or false }
+	end
+	if escolhida then
+		avisos[#avisos + 1] = "Habilidade principal: " .. tostring(escolhida.name) .. " (a de maior DPS no PoB entre as do guia)."
+	elseif antes.group and build.skillsTab.socketGroupList[antes.group] then
+		commands.set_main_skill(antes)
+	end
+	local xml = commands.export_xml().xml
+	return { xml = xml, faltam = faltam, avisos = avisos, nivelMinimo = nivelMinimo, nivel = nivel, nivelAuto = nivelAuto ~= nil,
+		planejados = planejados, papeis = papeis, pontos = treePoints() }
 end
 
 -- Todos os nós que dá para pegar ou tirar (árvore normal e a ascensão atual), com o estado de agora.
@@ -4374,10 +4614,14 @@ local function explainEnv(p)
 		g.mainActiveSkillCalcs = g.mainActiveSkill
 	end
 	local calcs = build.calcsTab.calcs
-	local env = calcs.initEnv(build, "CALCS", override or {})
-	regrasNoEnv(env)
-	env.override = override or {}
-	calcs.perform(env)
+	local env
+	for _ = 1, 2 do
+		env = calcs.initEnv(build, "CALCS", override or {})
+		regrasNoEnv(env)
+		env.override = override or {}
+		calcs.perform(env)
+		if estagiosCheios(env) == 0 then break end
+	end
 	return env
 end
 

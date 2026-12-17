@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { GAME_TERMS_LANGS, gameTermsLang } from '@shared/gameTerms'
 import { FOCOS } from '@shared/foco'
 import { gemPt } from '@shared/gemNames'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -85,6 +86,15 @@ const mainSel = computed(() => {
   const g = skills.value?.groups.find((x) => x.index === skills.value?.mainGroup)
   const a = g?.actives.find((x) => x.name === build.value?.summary.mainSkill?.name)
   return g && a ? g.index + '.' + a.index : ''
+})
+// 0.1.79: a habilidade principal com os números do painel de habilidade do jogo
+const mainAtiva = computed(() => {
+  const g = skills.value?.groups.find((x) => x.index === skills.value?.mainGroup)
+  return g?.actives.find((x) => x.name === build.value?.summary.mainSkill?.name)
+})
+const estagiosLista = computed(() => {
+  const e = build.value?.summary.estagios
+  return Array.isArray(e) ? e : []
 })
 function openLogs(): void { void window.app.openLogs() }
 async function loadDiag(): Promise<void> { diag.value = await window.app.getDiagnostics() }
@@ -248,7 +258,10 @@ function adjustInGame(): void {
 
 async function saveSettings(): Promise<void> {
   if (!settings.value) return
+  const antes = gameTermsLang()
   settings.value = await window.app.setSettings(JSON.parse(JSON.stringify(settings.value)))
+  // idioma dos termos do jogo mudou: a tela recarrega para todos os nomes saírem no idioma novo
+  if (settings.value.gameTerms !== antes) { location.reload(); return }
   savedMsg.value = 'salvo'
   setTimeout(() => (savedMsg.value = ''), 1500)
 }
@@ -340,7 +353,7 @@ onMounted(async () => {
     <section>
       <h2>Itens avaliados</h2>
       <p class="muted">Com o jogo aberto, passe o mouse num item e aperte Ctrl+C (ou Ctrl+Alt+C). Ou cole aqui o texto de um item:</p>
-      <textarea v-model="itemText" rows="3" placeholder="Classe do Item: ..."></textarea>
+      <textarea v-model="itemText" rows="3" placeholder="Item Class: ... (cliente em inglês) ou Classe do Item: ... (cliente pt-BR)"></textarea>
       <button :disabled="!itemText.trim() || !build" @click="evaluatePasted">Avaliar texto</button>
       <EvaluationCard v-for="r in evaluations" :key="r.at" :record="r" />
     </section>
@@ -456,6 +469,11 @@ onMounted(async () => {
       <div v-show="tab === 'config'" class="pane" data-aba="config">
     <section v-if="settings">
       <h2>Configurações</h2>
+      <label>Termos do jogo (itens, mods, gemas, nós, ascensões):
+        <select v-model="settings.gameTerms">
+          <option v-for="l in GAME_TERMS_LANGS" :key="l.id" :value="l.id">{{ l.label }}</option>
+        </select></label>
+      <p class="muted">Use o mesmo idioma do seu jogo. O app lê o Ctrl+C nos dois idiomas; botões e explicações ficam em português.</p>
       <p class="muted">O app só escuta estas teclas; quem copia o item é o próprio jogo.</p>
       <label><input v-model="settings.copyKeys.ctrlC" type="checkbox" /> Avaliar com Ctrl+C</label>
       <label><input v-model="settings.copyKeys.ctrlAltC" type="checkbox" /> Avaliar com Ctrl+Alt+C (modo avançado)</label>
@@ -544,12 +562,18 @@ onMounted(async () => {
               :key="g.index + '.' + a.index"
               :value="g.index + '.' + a.index"
             >
-              {{ gemPt(a.name) ?? '?' }} — dano por segundo {{ gameNum(a.CombinedDPS) }}
+              {{ gemPt(a.name) ?? '?' }} · {{ gameNum(a.CombinedDPS === undefined ? undefined : Math.round(a.CombinedDPS)) }}/s
               {{ a.disableReason ? '(desligada: ' + motivoPt(a.disableReason) + ')' : '' }}
             </option>
           </template>
         </select>
       </label>
+      <div v-if="mainAtiva" class="muted mini painel">
+        <template v-if="mainAtiva.painel">Como no painel de habilidade do jogo: <b>{{ mainAtiva.painel.dps !== undefined ? gameNum(Math.round(mainAtiva.painel.dps)) + ' por segundo' : 'sem dano por segundo' }}</b>, {{ gameNum(Math.round(mainAtiva.painel.golpe * 10) / 10) }} por golpe.
+          O jogo não conta o inimigo nem o dano contínuo (sangramento, veneno, queimadura); o app conta os dois{{ mainAtiva.TotalDotDPS ? ` (${gameNum(Math.round(mainAtiva.TotalDotDPS))}/s contínuo)` : '' }}.</template>
+        <template v-else>Só dano contínuo: o painel do jogo não mostra golpe para ela.</template>
+        <template v-for="e in estagiosLista" :key="e.nome"><br />{{ gemPt(e.nome) ?? e.nome }}: contada com {{ e.estagios }} estágios (canalização cheia), como o jogo conta.</template>
+      </div>
       <div class="lbl" title="cada habilidade marcada ganha a sua linha de dano por segundo em cada item; o ranking usa a principal">Acompanhar nas análises</div>
       <div class="track">
           <label v-for="n in trackNames" :key="n" class="trackchip">
@@ -620,6 +644,7 @@ tr.parado td { opacity: 0.6; }
 .side .sidehead { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; padding-bottom: 4px; margin-bottom: 8px; border-bottom: 1px solid var(--bronze); }
 .side .nomep { font-size: 15px; }
 .side select { width: 100%; }
+.side .painel { margin-top: 4px; line-height: 1.35; }
 .side .rodape { margin-top: 12px; }
 .kvs { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 4px; }
 .kv { display: flex; gap: 8px; align-items: baseline; }

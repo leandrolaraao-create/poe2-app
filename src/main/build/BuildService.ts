@@ -31,6 +31,14 @@ export class BuildService {
     return { summary, source: this.source }
   }
 
+  /** 0.1.76: arquivo .build do guia (montado pelo from_planner no nível escolhido) como a build da pessoa. */
+  async importPlannerXml(xml: string, file: string, level: number): Promise<{ summary: BuildSummary; source: BuildSource }> {
+    const summary = await this.engine.request('load_xml', { xml, name: 'guia' })
+    this.lastXml = this.importedXml = xml
+    this.source = this.importedSource = { kind: 'arquivo-build', file, level, importedAt: new Date().toISOString() }
+    return { summary, source: this.source }
+  }
+
   /** Caminho principal: JSON do personagem vindo da API oficial (GET /character/poe2/<nome>). */
   async importCharacterJson(json: string, characterName: string, kind: 'api-ggg' = 'api-ggg'): Promise<{ summary: BuildSummary; source: BuildSource }> {
     const summary = await this.engine.request('load_character_json', { json })

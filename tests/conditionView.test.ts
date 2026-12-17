@@ -30,6 +30,9 @@ describe('conditionView', () => {
 })
 
 import { bestUptime, stateUptime } from '../src/shared/conditions'
+import { setGameTermsLang } from '@shared/gameTerms'
+// estes testes conferem os nomes no modo pt-BR (termos do jogo em português); o padrão do app é inglês
+setGameTermsLang('pt')
 describe('tempo ativo', () => {
   it('100% de chance: tempo ativo = acertos × duração até o teto', () => {
     expect(stateUptime(1, 0.5, 1)).toBeCloseTo(0.5)

@@ -1,0 +1,19 @@
+Item Class: Gloves
+Rarity: Rare
+Gale Vise
+Stocky Mitts
+--------
+Armour: 18 (augmented)
+--------
+Requires: Level 8
+--------
+Item Level: 11
+--------
+{ Prefix Modifier "Reinforced" (Tier: 7) — Armour }
+21(15-26)% increased Armour
+{ Prefix Modifier "Reliable" (Tier: 8) — Attack }
++41(33-60) to Accuracy Rating
+{ Prefix Modifier "Healthy" (Tier: 8) — Life }
++29(20-29) to maximum Life
+{ Suffix Modifier "of Menace" (Tier: 5) — Critical }
+14(10-14)% increased Critical Hit Chance

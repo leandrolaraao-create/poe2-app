@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { enTag } from '@shared/gameTerms'
 import { focoNome } from '@shared/foco'
 // Fase 12a/12b: montagem manual (escopo do Leandro, 10/12/2026: em duas partes; 12b = árvore por busca e lista).
 // Cada mudança vai para o motor do PoB e passa a valer no app inteiro, até a próxima importação.
@@ -220,7 +221,7 @@ const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JS
         <label>Ascensão
           <select v-model.number="ascId" :disabled="busy">
             <option :value="0">sem ascensão</option>
-            <option v-for="a in cls?.ascendancies ?? []" :key="a.id" :value="a.id">{{ a.name }} (en)</option>
+            <option v-for="a in cls?.ascendancies ?? []" :key="a.id" :value="a.id">{{ a.name }}{{ enTag() }}</option>
           </select>
         </label>
         <label>Nível <input v-model.number="newLevel" type="number" min="1" max="100" :disabled="busy" /></label>
@@ -233,6 +234,8 @@ const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JS
       </div>
     </div>
 
+    <!-- 0.1.76: a referência aparece também sem build (um .build do guia pode virar a build da pessoa) -->
+    <Referencia :skills="props.skills" :versao="versao" :has-build="props.hasBuild" @metas="usarMetas" @build="applied" @travas="travar" />
     <template v-if="props.hasBuild">
       <div class="card">
         <h3>Nível do personagem</h3>
@@ -242,7 +245,6 @@ const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JS
         </div>
       </div>
 
-      <Referencia :skills="props.skills" :versao="versao" @metas="usarMetas" @build="applied" @travas="travar" />
       <div class="card"><Pacotes :skills="props.skills" aplicar @build="applied" @travas="travar" /></div>
       <div v-if="temTravas" class="card">
         <h3>Peças travadas</h3>
