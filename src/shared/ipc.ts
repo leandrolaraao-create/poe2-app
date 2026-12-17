@@ -173,6 +173,8 @@ export interface EvaluationRecord {
   conditions?: import('./conditions').ConditionRow[]
   /** texto do item no formato do PoB ("Por que esse número?" com o item trocado) */
   pobRaw?: string
+  /** 0.1.80: guia em paralelo: nota contra o guia e contra a variação */
+  paralelo?: import('./paralelo').ParaleloItem
 }
 
 /** Medições para o teste no PC (etapa 9). */
@@ -332,6 +334,11 @@ export interface AppApi {
   /** o personagem foi atualizado pela tecla no jogo */
   onRefreshed(cb: (r: ImportResult) => void): void
   evaluateText(text: string): Promise<void>
+  /** 0.1.80: seguir o guia aberto em paralelo (você agora / guia / melhor variação) */
+  paraleloSeguir(sel?: { spec?: number; itemSet?: number | string; skillSet?: number | string; configSet?: number | string }): Promise<Result<import('./paralelo').ParaleloEstado>>
+  paraleloParar(): Promise<import('./paralelo').ParaleloEstado>
+  paraleloEstado(): Promise<import('./paralelo').ParaleloEstado>
+  onParalelo(cb: (e: import('./paralelo').ParaleloEstado) => void): void
 }
 
 /** Selo perto do cursor (Fase 1). */

@@ -95,6 +95,12 @@ const api: AppApi = {
   },
   onEvaluation: (cb) => {
     ipcRenderer.on('evaluation', (_e, r: EvaluationRecord) => cb(r))
+  },
+  paraleloSeguir: (sel) => ipcRenderer.invoke('paralelo:seguir', JSON.parse(JSON.stringify(sel ?? {}))),
+  paraleloParar: () => ipcRenderer.invoke('paralelo:parar'),
+  paraleloEstado: () => ipcRenderer.invoke('paralelo:estado'),
+  onParalelo: (cb) => {
+    ipcRenderer.on('paralelo', (_e, r) => cb(r))
   }
 }
 

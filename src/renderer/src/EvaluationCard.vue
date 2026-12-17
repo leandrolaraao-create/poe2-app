@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { notaConta, notaCurta } from '@shared/nota'
+import { linhasParalelo } from '@shared/paralelo'
 import { gameNum } from '@shared/numFormat'
 import { gemPt } from '@shared/gemNames'
 import type { EvaluationRecord } from '@shared/ipc'
@@ -65,6 +66,10 @@ const PROP_PT: Record<string, string> = {
         <p v-if="s.usability.canUse === false" class="aviso">🔒 Ainda não pode usar: {{ useNote(s.usability) }} (os números acima são "se pudesse usar")</p>
       </div>
     </template>
+    <div v-if="record.paralelo" class="paralelo">
+      <b>Guia em paralelo</b>
+      <div v-for="l in linhasParalelo(record.paralelo, (x) => SLOT_PT[x] ?? x)" :key="l">{{ l }}</div>
+    </div>
     <div v-if="record.conditions?.length" class="cond">
       <strong>Mods que dependem de um estado</strong>
       <ul>
@@ -108,5 +113,6 @@ const PROP_PT: Record<string, string> = {
 .small { font-size: 0.8rem; margin: 0.2rem 0; }
 .slot th { text-align: left; font-weight: 400; color: #9a9aa5; padding-right: 1rem; }
 .nota { margin: 2px 0 6px; font-size: 13px; }
+.paralelo { margin: 6px 0; padding: 4px 8px; border-left: 2px solid var(--bronze, #6b5a3e); font-size: 13px; }
 .nota strong { color: var(--ouro-claro); }
 </style>

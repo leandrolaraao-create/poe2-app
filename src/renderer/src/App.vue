@@ -6,6 +6,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { lerLink, type LinkGuia } from '@shared/linkGuia'
 import SemPersonagem from './SemPersonagem.vue'
 import Inicio from './Inicio.vue'
+import Paralelo from './Paralelo.vue'
 import './theme/tokens.css'
 import HotkeyInput from './HotkeyInput.vue'
 import { hotKeyLabel } from '@shared/hotkeys'
@@ -295,7 +296,7 @@ onMounted(async () => {
   // tecla de atualizar apertada no jogo
   window.app.onRefreshed((r) => void applyImport({ ok: true, value: r }))
   window.app.onEvaluation((r) => {
-    evaluations.value = [r, ...evaluations.value].slice(0, 30)
+    evaluations.value = evaluations.value.some((x) => x.at === r.at) ? evaluations.value.map((x) => (x.at === r.at ? r : x)) : [r, ...evaluations.value].slice(0, 30)
   })
 })
 </script>
@@ -325,6 +326,7 @@ onMounted(async () => {
         <Inicio :tem-personagem="!!build" :personagem="build ? `${build.summary.className} ${build.summary.ascendancy ?? ''} · nível ${build.summary.level ?? 'sem dado'}` : undefined"
           :motor="status.state" :tecla-janela="settings?.panelKey ? hotKeyLabel(settings.panelKey) : undefined" :ctrl-c="settings?.copyKeys.ctrlC !== false"
           @ir="(t) => (tab = t as Tab)" @guia="irParaGuia" />
+        <Paralelo compacto @abrir="irParaGuia" />
       </div>
       <div v-show="tab === 'guiado'" class="pane" data-aba="guiado">
         <Guiado :has-build="!!build" :level="build?.summary.level" :source="build ? formatSource(build.source) : undefined" @build="(r) => applyImport({ ok: true, value: r })" @avancado="tab = 'montar'" />
@@ -434,7 +436,7 @@ onMounted(async () => {
         <Pacotes v-if="build" :skills="otimSkills" />
       </div>
       <div v-show="tab === 'montar'" class="pane" data-aba="montar">
-        <Montar :skills="otimSkills" :pesos="pesosAgora" :foco="settings?.notaFoco" :has-build="!!build" :level="build?.summary.level" :source="build ? formatSource(build.source) : undefined" @build="(r) => applyImport({ ok: true, value: r })" />
+        <Montar :skills="otimSkills" :pesos="pesosAgora" :foco="settings?.notaFoco" :has-build="!!build" :level="build?.summary.level" :source="build ? formatSource(build.source) : undefined" :tem-personagem="!!build && build.source.kind !== 'arquivo-build'" @build="(r) => applyImport({ ok: true, value: r })" />
       </div>
       <div v-show="tab === 'arvore'" class="pane" data-aba="arvore">
         <SemPersonagem v-if="!build" @ir="(t) => (tab = t as Tab)" />

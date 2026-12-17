@@ -20,7 +20,7 @@ import type { ImportResult, Result } from '@shared/ipc'
 import { gemPt } from '@shared/gemNames'
 import { SLOT_PT } from '@shared/sealFormat'
 
-const props = defineProps<{ hasBuild: boolean; level?: number; source?: string; skills: SkillRef[]; pesos: Pesos; foco?: string }>()
+const props = defineProps<{ hasBuild: boolean; level?: number; source?: string; skills: SkillRef[]; pesos: Pesos; foco?: string; temPersonagem?: boolean }>()
 const emit = defineEmits<{ (e: 'build', r: ImportResult): void }>()
 
 const busy = ref(false)
@@ -235,7 +235,7 @@ const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JS
     </div>
 
     <!-- 0.1.76: a referência aparece também sem build (um .build do guia pode virar a build da pessoa) -->
-    <Referencia :skills="props.skills" :versao="versao" :has-build="props.hasBuild" @metas="usarMetas" @build="applied" @travas="travar" />
+    <Referencia :skills="props.skills" :versao="versao" :has-build="props.hasBuild" :tem-personagem="props.temPersonagem" @metas="usarMetas" @build="applied" @travas="travar" />
     <template v-if="props.hasBuild">
       <div class="card">
         <h3>Nível do personagem</h3>
