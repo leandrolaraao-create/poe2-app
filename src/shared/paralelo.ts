@@ -62,8 +62,11 @@ export interface ProximoPasso {
 
 export interface Coluna {
   nivel?: number
+  /** dano da principal desta build (CombinedDPS) */
   dano?: number
   skill?: string
+  /** dano por segundo de cada habilidade desta build, pelo nome (para comparar a mesma habilidade nas três colunas) */
+  danos?: Record<string, number>
   vida?: number
   escudo?: number
   mana?: number
@@ -82,6 +85,14 @@ export interface ParaleloEstado {
   nivelPersonagem?: number
   temPersonagem: boolean
   colunas?: { voce?: Coluna; guia?: Coluna; variacao?: Coluna }
+  /** habilidade comparada nas três colunas (a escolhida, ou a principal da lateral) */
+  skill?: string
+  /** escolhida pela pessoa no seletor; vazio = segue a principal da lateral */
+  skillEscolhida?: string
+  /** habilidades que aparecem na build da pessoa ou no guia */
+  skills?: string[]
+  /** a habilidade comparada não existe no guia */
+  avisoSkill?: string
   melhorias: Melhoria[]
   /** por que cada parte da procura parou (texto do app) */
   motivos: string[]
@@ -381,11 +392,11 @@ export function porqueDiscordam(guia?: NotaParalelo, variacao?: NotaParalelo, me
 }
 
 /** colunas da tabela "lado a lado" a partir do resumo do PoB de cada build */
-export function colunaDe(s: { level?: number; stats?: Record<string, unknown>; mainSkill?: { name?: string } } | undefined): Coluna | undefined {
+export function colunaDe(s: { level?: number; stats?: Record<string, unknown>; mainSkill?: { name?: string } } | undefined, danos?: Map<string, number>): Coluna | undefined {
   if (!s) return undefined
   const st = (s.stats ?? {}) as Record<string, unknown>
   return {
-    nivel: s.level, dano: fin(st.CombinedDPS), skill: s.mainSkill?.name, vida: fin(st.Life), escudo: fin(st.EnergyShield), mana: fin(st.Mana),
+    nivel: s.level, dano: fin(st.CombinedDPS), skill: s.mainSkill?.name, danos: danos ? Object.fromEntries(danos) : undefined, vida: fin(st.Life), escudo: fin(st.EnergyShield), mana: fin(st.Mana),
     tempo: fin(st.EHPSurvivalTime), golpes: fin(st.TotalNumberOfHits),
     res: { Fire: fin(st.FireResist), Cold: fin(st.ColdResist), Lightning: fin(st.LightningResist), Chaos: fin(st.ChaosResist) }
   }

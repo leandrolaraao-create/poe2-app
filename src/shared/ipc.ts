@@ -342,6 +342,8 @@ export interface AppApi {
   paraleloSeguir(sel?: { spec?: number; itemSet?: number | string; skillSet?: number | string; configSet?: number | string }): Promise<Result<import('./paralelo').ParaleloEstado>>
   paraleloParar(): Promise<import('./paralelo').ParaleloEstado>
   paraleloEstado(): Promise<import('./paralelo').ParaleloEstado>
+  /** habilidade comparada nas três colunas; vazio = a principal da lateral */
+  paraleloSkill(nome?: string): Promise<import('./paralelo').ParaleloEstado>
   onParalelo(cb: (e: import('./paralelo').ParaleloEstado) => void): void
 }
 

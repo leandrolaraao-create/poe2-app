@@ -100,6 +100,7 @@ const api: AppApi = {
   paraleloSeguir: (sel) => ipcRenderer.invoke('paralelo:seguir', JSON.parse(JSON.stringify(sel ?? {}))),
   paraleloParar: () => ipcRenderer.invoke('paralelo:parar'),
   paraleloEstado: () => ipcRenderer.invoke('paralelo:estado'),
+  paraleloSkill: (nome) => ipcRenderer.invoke('paralelo:skill', nome ?? ''),
   onParalelo: (cb) => {
     ipcRenderer.on('paralelo', (_e, r) => cb(r))
   }

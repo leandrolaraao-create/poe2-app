@@ -17,12 +17,22 @@ onMounted(async () => {
 const ativo = computed(() => !!e.value && e.value.fase !== 'parado')
 const ocupado = computed(() => ['montando o guia', 'procurando melhorias', 'medindo os passos do guia'].includes(e.value?.fase ?? ''))
 async function parar(): Promise<void> { e.value = await window.app.paraleloParar() }
+// REGRA (Leandro 17/12): a mesma habilidade nas três colunas; padrão = a principal da lateral, pode trocar aqui
+const nomeSkill = (s?: string) => (s ? gemPt(s) ?? s : '')
+async function escolher(ev: Event): Promise<void> { e.value = await window.app.paraleloSkill((ev.target as HTMLSelectElement).value) }
+function danoDe(c?: Coluna): string {
+  if (!c) return 'sem dado'
+  const s = e.value?.skill
+  if (!s) return `${n(c.dano)}${c.skill ? ` (${nomeSkill(c.skill)})` : ''}`
+  if (!c.danos) return 'sem dado'
+  return c.danos[s] === undefined ? 'não usa esta habilidade' : n(c.danos[s])
+}
 
 type Linha = { rotulo: string; v: (c?: Coluna) => string }
 const n = (v?: number, u = '') => (v === undefined ? 'sem dado' : gameNum(v) + u)
 const LINHAS: Linha[] = [
   { rotulo: 'Nível', v: (c) => (c?.nivel !== undefined ? String(c.nivel) : 'sem dado') },
-  { rotulo: 'Dano por segundo', v: (c) => (c ? `${n(c.dano)}${c.skill ? ` (${gemPt(c.skill) ?? c.skill})` : ''}` : 'sem dado') },
+  { rotulo: 'Dano por segundo', v: danoDe },
   { rotulo: 'Vida', v: (c) => n(c?.vida) },
   { rotulo: 'Escudo de energia', v: (c) => n(c?.escudo) },
   { rotulo: 'Mana', v: (c) => n(c?.mana) },
@@ -47,6 +57,17 @@ const qtdMelhorias = computed(() => e.value?.melhorias.length ?? 0)
     <template v-else>
       <table class="cols">
         <tr><th></th><th>Você agora</th><th>Guia</th><th>Melhor variação</th></tr>
+        <tr v-if="e.skill">
+          <td>Habilidade comparada</td>
+          <td colspan="3">
+            <select :value="e.skillEscolhida ?? ''" @change="escolher">
+              <option value="">a principal da lateral{{ !e.skillEscolhida && e.skill ? ` (${nomeSkill(e.skill)})` : '' }}</option>
+              <option v-for="s in e.skills ?? []" :key="s" :value="s">{{ nomeSkill(s) }}</option>
+            </select>
+            <span class="muted mini"> a mesma nas três colunas</span>
+            <div v-if="e.avisoSkill" class="muted mini">{{ e.avisoSkill }}</div>
+          </td>
+        </tr>
         <tr v-for="l in LINHAS" :key="l.rotulo">
           <td>{{ l.rotulo }}</td>
           <td>{{ e.temPersonagem ? l.v(e.colunas?.voce) : 'sem personagem' }}</td>

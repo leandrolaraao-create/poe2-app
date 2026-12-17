@@ -122,6 +122,24 @@ describe.skipIf(!hasTestEngine())('Paralelo (orquestrador)', () => {
     expect(p.estado.guia?.etapaAuto).toBe(true)
     expect(p.estado.colunas?.voce?.nivel).toBe(24)
     expect(estados).toContain('procurando melhorias')
+    // REGRA (Leandro 17/12): a mesma habilidade nas três colunas; padrão = a principal da pessoa (a da lateral)
+    const sk = p.estado.skill!
+    expect(sk).toBe(p.estado.colunas?.voce?.skill)
+    expect(p.estado.colunas?.voce?.danos?.[sk]).toBeGreaterThan(0)
+    expect(p.estado.colunas?.guia?.danos).toBeTruthy()
+    // trocar a habilidade no seletor refaz a procura com ela
+    const outra = (p.estado.skills ?? []).find((x) => x !== sk && p.estado.colunas?.guia?.danos?.[x] !== undefined)
+    if (outra) {
+      const n0 = estados.length
+      p.escolherSkill(outra)
+      for (let i = 0; i < 300 && !(estados.length > n0 + 1 && ['pronto', 'erro'].includes(p.estado.fase)); i++) await new Promise((r) => setTimeout(r, 500))
+      expect(p.estado.fase).toBe('pronto')
+      expect(p.estado.skill).toBe(outra)
+      expect(p.estado.skillEscolhida).toBe(outra)
+      p.escolherSkill('')
+      expect(p.estado.skillEscolhida).toBeUndefined()
+      for (let i = 0; i < 300 && p.estado.fase !== 'pronto'; i++) await new Promise((r) => setTimeout(r, 500))
+    }
     const eq = await eu.request('equipped', {})
     const raw = eq.find((x) => x.slot === 'Gloves')?.raw ?? eq.find((x) => x.raw)!.raw!
     const r = await p.avaliarItem(raw)
