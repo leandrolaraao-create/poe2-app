@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Fase 15c (pedido do Leandro, 10/12/2026): build de referência lado a lado. A referência roda num motor separado e
 // não muda a build do app. As etapas são as do PoB (árvores, itens, gemas e configuração com o título do autor).
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { RefProfile, RefSets, TreeMetas } from '@shared/montar'
 import type { SkillRef } from '@shared/ascRank'
 import { metasDaRef, PCT_REF_PADRAO, refRows } from '@shared/refProfile'
@@ -12,7 +12,7 @@ import Roteiro from './Roteiro.vue'
 import type { ImportResult } from '@shared/ipc'
 import type { FaltaConfigRow } from '@shared/conditions'
 
-const props = defineProps<{ skills: SkillRef[]; versao: number }>()
+const props = defineProps<{ skills: SkillRef[]; versao: number; hasBuild?: boolean }>()
 const emit = defineEmits<{ (e: 'metas', m: TreeMetas): void; (e: 'build', r: ImportResult): void; (e: 'travas', t: Travas): void }>()
 
 const code = ref('')
@@ -35,6 +35,8 @@ async function run<T>(p: Promise<{ ok: true; value: T } | { ok: false; error: st
   } catch (e) { erro.value = (e as Error).message; return undefined } finally { busy.value = false }
 }
 async function atualizarMinha(): Promise<void> {
+  // 0.1.76: sem build no app (só o .build aberto) não há o que comparar
+  if (!props.hasBuild) return
   const m = await run(window.app.refMinha())
   if (m) { minha.value = m; versaoMinha.value = props.versao }
 }
@@ -48,16 +50,22 @@ async function carregar(): Promise<void> {
 }
 // arquivo .build do planejador (guias do Mobalytics): o app monta a build do PoB no nível escolhido
 const nivelArq = ref(100)
-const arqInfo = ref<{ nome: string; faltam: string[]; nivel: number }>()
+const arqInfo = ref<{ nome: string; faltam: string[]; avisos: string[]; nivelMinimo?: number; nivel: number }>()
 async function abrirArquivo(): Promise<void> {
   const r = await run(window.app.refArquivoBuild(nivelArq.value))
   if (!r) { if (erro.value === 'cancelado') erro.value = ''; return }
-  arqInfo.value = { nome: r.nome, faltam: r.faltam, nivel: r.nivel }
+  arqInfo.value = { nome: r.nome, faltam: r.faltam, avisos: r.avisos, nivelMinimo: r.nivelMinimo, nivel: r.nivel }
   sets.value = r.sets
   sel.value = { ...r.sets.active }
   perfil.value = r.profile
   await atualizarMinha()
 }
+async function usarComoMinha(): Promise<void> {
+  const r = await run(window.app.refUsarComoMinha())
+  if (r) emit('build', r)
+}
+// a build chegou depois da referência (ex.: "Usar como a minha build"): já mostra a comparação
+watch(() => props.hasBuild, (v) => { if (v && perfil.value) void atualizarMinha() })
 async function etapa(): Promise<void> {
   const p = await run(window.app.refEtapa({ ...sel.value }))
   if (p) perfil.value = p
@@ -112,7 +120,11 @@ function usarMetas(): void {
     <p v-if="erro" class="erro">{{ erro }}</p>
     <p v-if="arqInfo" class="mini">Referência do arquivo: <b>{{ arqInfo.nome }}</b>, montada no nível {{ arqInfo.nivel }} (só as gemas e os itens que o guia marca para esse nível). Os itens raros viram itens com as linhas do guia.
       <template v-if="arqInfo.faltam.length"><br /><span class="erro">Sem dado no PoB ({{ arqInfo.faltam.length }}): {{ arqInfo.faltam.join('; ') }}</span></template>
-      <template v-else> O PoB reconheceu todas as peças.</template></p>
+      <template v-else> O PoB reconheceu todas as peças.</template>
+      <template v-for="a in arqInfo.avisos" :key="a"><br /><span class="muted">{{ a }}</span></template>
+      <br /><button class="mini" :disabled="busy" @click="usarComoMinha">Usar como a minha build</button>
+      <span class="muted mini">o Ctrl+C passa a comparar os itens com a build do guia neste nível (no lugar do personagem importado)</span>
+      <template v-if="arqInfo.nivelMinimo"><br /><button class="mini" :disabled="busy" @click="nivelArq = arqInfo.nivelMinimo!; abrirArquivo()">Escolher o arquivo de novo no nível {{ arqInfo.nivelMinimo }}</button></template></p>
     <template v-if="sets && perfil">
       <div class="opts">
         <label>Árvore
@@ -127,6 +139,8 @@ function usarMetas(): void {
           <select v-model="sel.configSet" :disabled="busy" @change="etapa"><option v-for="s in sets.configSets" :key="s.id" :value="s.id">{{ titulo(s.title) }}</option></select></label>
       </div>
       <p class="muted mini">Referência: {{ perfil.summary.className ?? 'sem dado' }}{{ perfil.summary.ascendancy && perfil.summary.ascendancy !== 'None' ? ` ${perfil.summary.ascendancy}` : '' }} (en), nível {{ perfil.summary.level ?? 'sem dado' }} (o PoB guarda um nível só para todas as etapas da build). Nomes de habilidade em português pela lista oficial; dano comparado só entre habilidades com o mesmo nome.</p>
+      <p v-if="!props.hasBuild" class="muted mini">Ainda não há build no app para comparar. Com um arquivo .build, "Usar como a minha build" põe a build do guia no app.</p>
+      <template v-if="props.hasBuild">
       <table class="cmp">
         <tr><th></th><th>Referência</th><th>Sua build</th><th></th></tr>
         <tr v-for="r in linhas" :key="r.key">
@@ -159,6 +173,7 @@ function usarMetas(): void {
       </div>
       <Roteiro :skills="props.skills" />
       <PecasChave :skills="props.skills" :sel="sel" :versao="props.versao" @build="(r) => emit('build', r)" @travas="(t) => emit('travas', t)" />
+      </template>
     </template>
   </div>
 </template>

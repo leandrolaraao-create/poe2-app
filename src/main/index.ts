@@ -915,6 +915,8 @@ if (firstInstance) app.whenReady().then(() => {
   ipcMain.handle('autoItens:cancel', () => { if (autoRun) autoRun.cancel = true })
   // Fase 15c: build de referência, num motor separado (a build do app não muda). Fica só na memória até fechar o app.
   let refXml: string | undefined
+  // 0.1.76: de onde veio a referência, quando foi um arquivo .build (para usar como a build da pessoa)
+  let refArquivo: { file: string; level: number } | undefined
   let refBusy = false
   const comRef = async <T>(fn: (w: EngineProcess) => Promise<T>): Promise<Result<T>> => {
     if (!enginePaths) return { ok: false, error: engineStatus.message ?? 'motor não está pronto' }
@@ -956,16 +958,27 @@ if (firstInstance) app.whenReady().then(() => {
     try { d = JSON.parse(await readFile(esc.filePaths[0], 'utf8')) } catch (err) { return { ok: false, error: `arquivo inválido: ${(err as Error).message}` } }
     const nivel = typeof level === 'number' && level >= 1 && level <= 100 ? Math.floor(level) : 100
     const w = new EngineProcess(enginePaths)
-    let conv: { xml: string; faltam: string[] | Record<string, never> }
+    let conv: { xml: string; faltam: string[] | Record<string, never>; avisos?: string[] | Record<string, never>; nivelMinimo?: number }
     try {
       await w.start()
       conv = await w.request('from_planner', { ...d, level: nivel })
     } catch (err) { return { ok: false, error: (err as Error).message.replace(/^.*?:\d+: /, '') } } finally { w.stop() }
     refXml = conv.xml
+    refArquivo = { file: esc.filePaths[0], level: nivel }
     const r = await comRef(async (x) => ({ sets: await x.request('ref_sets', {}), profile: await x.request('ref_profile', {}) }))
     if (!r.ok) { refXml = undefined; return r }
     log(`build de referência do arquivo .build (nível ${nivel}, ${conv.faltam.length} peça(s) sem dado)`)
-    return { ok: true, value: { ...r.value, nome: typeof d.name === 'string' ? d.name : esc.filePaths[0], faltam: Array.isArray(conv.faltam) ? conv.faltam : [], nivel } }
+    return { ok: true, value: { ...r.value, nome: typeof d.name === 'string' ? d.name : esc.filePaths[0], faltam: Array.isArray(conv.faltam) ? conv.faltam : [], avisos: Array.isArray(conv.avisos) ? conv.avisos : [], nivelMinimo: conv.nivelMinimo, nivel } }
+  })
+  // 0.1.76 (Leandro 17/12): o .build como a build da pessoa; o Ctrl+C passa a comparar os itens com a build do guia
+  ipcMain.handle('ref:usarComoMinha', async (): Promise<Result<ImportResult>> => {
+    if (!builds) return { ok: false, error: engineStatus.message ?? 'motor não está pronto' }
+    if (!refXml || !refArquivo) return { ok: false, error: 'abra um arquivo .build primeiro' }
+    try {
+      const r = await builds.importPlannerXml(refXml, refArquivo.file, refArquivo.level)
+      log(`build da pessoa = arquivo .build (nível ${refArquivo.level})`)
+      return { ok: true, value: await afterImport(r) }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
   })
   ipcMain.handle('ref:etapa', (_e, sel: unknown) => comRef((w) => w.request('ref_profile', selRef(sel))))
   // Fase 15e: peças-chave da referência (etapa escolhida; a habilidade X é achada pelo nome)
