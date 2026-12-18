@@ -2,7 +2,7 @@
 // (2) nós da árvore com os pontos livres, (3) trocas de nós fracos. Cada passo do motor pega o nó que mais ajuda nas
 // metas e, com as metas batidas, o de maior nota por ponto. Estimativa gulosa: não é prova de que é a melhor árvore.
 import { travaCargas, type ExigeCargas } from './cargas'
-import type { TreeAutoStep, TreeMetas, TreeSwapStep } from './montar'
+import type { TreeAttrStep, TreeAutoStep, TreeMetas, TreeSwapStep } from './montar'
 import type { Medida } from './treeSolver'
 
 export interface TreeAutoParams {
@@ -22,8 +22,9 @@ export interface TreeAutoParams {
   metas: TreeMetas
 }
 export interface TreeAutoPasso {
-  tipo: 'ascensao' | 'arvore' | 'troca'
-  id: number; name?: string; attr?: number; cost: number; path: number[]; modo: 'meta' | 'nota'; nota?: number; longe?: boolean; semMetaPerto?: boolean
+  /** atributo: troca a escolha de um nó de atributo já pego (custo 0; `de` = escolha de antes) */
+  tipo: 'ascensao' | 'arvore' | 'troca' | 'atributo'
+  id: number; name?: string; attr?: number; de?: number; cost: number; path: number[]; modo: 'meta' | 'nota'; nota?: number; longe?: boolean; semMetaPerto?: boolean
   /** troca: o nó tirado e o que saiu junto, com os pontos devolvidos */
   remove?: number; removed?: number[]; refund?: number
   after: Record<string, number>; dps: (number | false)[]
@@ -49,10 +50,12 @@ export interface TreeAutoResult {
   cancelled?: boolean
 }
 type StepParams = Omit<TreeAutoParams, 'ascBudget' | 'maxSwaps' | 'lock' | 'ascEscolha'> & { asc?: boolean }
+type AttrParams = { lock?: number[]; tracks: TreeAutoParams['tracks']; pesos: TreeAutoParams['pesos']; metas: TreeMetas }
 type SwapParams = { free: number; maxDist?: number; skip?: string[]; lock?: number[]; tracks: TreeAutoParams['tracks']; pesos: TreeAutoParams['pesos']; metas: TreeMetas }
 export interface Req {
   (cmd: 'tree_auto_step', p: StepParams): Promise<TreeAutoStep>
   (cmd: 'tree_swap_step', p: SwapParams): Promise<TreeSwapStep>
+  (cmd: 'tree_attr_step', p: AttrParams): Promise<TreeAttrStep>
   (cmd: 'asc_set', p: { ascendClassId: number }): Promise<{ ascMantidos?: number[] | Record<string, never>; ascPerdidos?: number[] | Record<string, never> }>
   (cmd: 'asc_list', p: Record<string, never>): Promise<{ current?: number; ascendancies: { id: number; name: string }[] | Record<string, never> }>
   (cmd: 'tree_alloc', p: { id: number; attr?: number }): Promise<unknown>
@@ -63,6 +66,27 @@ export interface Req {
 }
 const arr = <T>(v: T[] | Record<string, never> | undefined): T[] => (Array.isArray(v) ? v : [])
 const MAX_PASSOS = 80
+/** trocas de escolha de nó de atributo por rodada (cada uma é medida pelo PoB) */
+export const MAX_ATTR = 10
+
+/** Requisito de atributo (metas.req): troca a escolha dos nós de atributo já pegos enquanto diminui a falta (ou, sem
+ * falta, sobe a nota). Não gasta ponto. Regra por mecânica: vale para qualquer gema, item ou skill. */
+export async function trocarAtributos(req: (cmd: 'tree_attr_step', p: AttrParams) => Promise<TreeAttrStep>, p: AttrParams, parar?: () => boolean): Promise<{ passos: TreeAutoPasso[]; motivo?: string; metaFalta?: boolean }> {
+  const out: { passos: TreeAutoPasso[]; motivo?: string; metaFalta?: boolean } = { passos: [] }
+  const vistos = new Set<string>()
+  for (let i = 0; i < MAX_ATTR; i++) {
+    if (parar?.()) break
+    const s = await req('tree_attr_step', p)
+    if (s.done || s.id === undefined || s.attr === undefined) { out.motivo = s.reason ?? 'parou'; out.metaFalta = !!s.metaFalta; break }
+    out.passos.push({ tipo: 'atributo', id: s.id, ...(s.name ? { name: s.name } : {}), attr: s.attr, ...(s.de ? { de: s.de } : {}), cost: 0, path: [], modo: s.modo ?? 'nota', nota: s.nota, after: s.after ?? {}, dps: arr(s.dps) })
+    out.metaFalta = !!s.metaFalta
+    // o mesmo nó voltando para uma escolha que já teve: para (evita vai e volta)
+    const k = `${s.id}:${s.attr}`
+    if (vistos.has(k)) { out.motivo = 'parou: a mesma troca de atributo voltou'; break }
+    vistos.add(k)
+  }
+  return out
+}
 
 export async function runTreeAuto(req: Req, p: TreeAutoParams, onProgress?: (r: { gastos: number; budget: number; passos: number; fase: string }) => void, cancelled?: () => boolean): Promise<TreeAutoResult> {
   const ascBudget = Math.max(0, Math.floor(p.ascBudget ?? 0))
@@ -135,6 +159,13 @@ export async function runTreeAuto(req: Req, p: TreeAutoParams, onProgress?: (r: 
     res.motivoAsc = o.motivo
     res.metaFalta = o.metaFalta
   }
+  // requisito de atributo: antes de gastar ponto, troca a escolha dos nós de atributo que já estão pegos (de graça)
+  const attrBase = { tracks: p.tracks, pesos: p.pesos, metas: p.metas, ...(p.lock?.length ? { lock: p.lock } : {}) }
+  if (p.metas.req && !res.cancelled) {
+    onProgress?.({ gastos: 0, budget: p.budget, passos: res.passos.length, fase: 'atributos' })
+    const a = await trocarAtributos(req, attrBase, parar)
+    res.passos.push(...a.passos)
+  }
   // 2) árvore
   while (!res.cancelled && res.gastos < p.budget && res.passos.length < MAX_PASSOS) {
     if (parar()) break
@@ -177,6 +208,13 @@ export async function runTreeAuto(req: Req, p: TreeAutoParams, onProgress?: (r: 
     res.metaFalta = !!s.metaFalta
   }
   res.devolvidosGastos = gastoSobra
+  // requisito de atributo de novo no fim (os nós novos e as trocas mudam o que falta)
+  if (p.metas.req && !res.cancelled && res.passos.some((x) => x.tipo !== 'atributo')) {
+    onProgress?.({ gastos: res.gastos, budget: p.budget, passos: res.passos.length, fase: 'atributos' })
+    const a = await trocarAtributos(req, attrBase, parar)
+    res.passos.push(...a.passos)
+    if (a.passos.length) res.metaFalta = !!a.metaFalta
+  }
   if (res.cancelled) res.motivo = 'cancelado'
   return res
 }

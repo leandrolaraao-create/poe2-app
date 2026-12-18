@@ -2512,6 +2512,31 @@ local function faltaMetas(out, metas)
 	if sp and sp >= 0 and type(v) == "number" and v < sp then f = f + pesoMeta(metas, "spirit") * (sp - v) / math.max(100, sp) end
 	return f
 end
+-- cálculo com a skill X como principal (a primeira das escolhidas)
+local function calcComX(tracks, ov)
+	local o = {}
+	for k, v in pairs(ov or {}) do o[k] = v end
+	local X = tracks[1]
+	if X then
+		o.mainSocketGroup = X.group
+		return withSkill(X, function() return runCalc(o) end)
+	end
+	return runCalc(o)
+end
+-- falta dos requisitos de atributo (o PoB soma gemas, itens e nós em output.Req<Atributo>). No jogo, gema com
+-- requisito que falta cai de nível; o PoB só avisa. Por isso o requisito conta como meta (metas.req).
+local function faltaReq(out)
+	local f = 0
+	for _, a in ipairs({ "Str", "Dex", "Int" }) do
+		local req, v = out["Req" .. a], out[a]
+		if type(req) == "number" and type(v) == "number" and req > 0 and v < req then f = f + (req - v) / req end
+	end
+	return f
+end
+-- falta usada pela árvore (automática, trocas e solver): metas + requisito de atributo quando pedido
+local function faltaArvore(out, metas)
+	return faltaMetas(out, metas) + (metas.req and faltaReq(out) or 0)
+end
 local function pctOf(b, a)
 	if type(b) ~= "number" or type(a) ~= "number" or b <= 0 then return nil end
 	return (a - b) / b * 100
@@ -2552,7 +2577,7 @@ function commands.tree_auto_step(p)
 	local bOut = base.player.output
 	local bX = bOut.CombinedDPS
 	local bF, bHitsA = focoDe(bOut), defesaDe(bOut)
-	local bFalta = faltaMetas(bOut, metas)
+	local bFalta = faltaArvore(bOut, metas)
 	local granted = base.grantedPassives or {}
 	-- 1ª passada: cada caminho com os nós de atributo na escolha atual do PoB (spec.attributeIndex, como o PoB pega);
 	-- 2ª passada: os 20 melhores que têm nó de atributo são refeitos com as outras duas escolhas.
@@ -2570,7 +2595,7 @@ function commands.tree_auto_step(p)
 		if cache[k] then return cache[k] end
 		local out = calc({ addNodes = add }).player.output
 		local nota = notaOf(pctFoco(bF, out), pctOf(bHitsA, defesaDe(out)), pesos)
-		local c = { id = id, attr = idx or nil, cost = node.pathDist, nota = nota, falta = faltaMetas(out, metas) }
+		local c = { id = id, attr = idx or nil, cost = node.pathDist, nota = nota, falta = faltaArvore(out, metas) }
 		cache[k] = c
 		nCand = nCand + 1
 		if nota and (not best or nota / c.cost > best.nota / best.cost or (nota / c.cost == best.nota / best.cost and id < best.id)) then best = c end
@@ -2639,7 +2664,7 @@ function commands.tree_auto_step(p)
 	local pn = build.spec.nodes[pick.id]
 	return { done = false, id = pick.id, name = pn and pn.dn or nil, attr = pick.attr, cost = pick.cost, path = path, modo = modo, nota = pick.nota, longe = longe or nil,
 		semMetaPerto = (modo == "nota" and bFalta > 0) or nil,
-		candidates = nCand, metaFalta = faltaMetas(calc().player.output, metas) > 0, after = pickStats(after.player.output), dps = dpsPorSkill(tracks) }
+		candidates = nCand, metaFalta = faltaArvore(calc().player.output, metas) > 0, after = pickStats(after.player.output), dps = dpsPorSkill(tracks) }
 end
 
 function commands.tree_dealloc(p)
@@ -2663,6 +2688,51 @@ function commands.tree_attr(p)
 	spec:SwitchAttributeNode(node.id, idx)
 	spec:BuildAllDependsAndPaths()
 	return refresh()
+end
+
+-- Fechar requisito de atributo trocando a escolha de um nó de atributo já pego (não gasta ponto). Vale para qualquer
+-- build (regra por mecânica, não por skill): cada nó de atributo pego da árvore normal é medido com as outras duas
+-- escolhas (o PoB calcula com o nó trocado). Vence quem mais diminui a falta (metas + requisito, metas.req); sem falta,
+-- quem sobe a nota acima de 0,05% sem criar falta. Uma troca por chamada, feita de verdade (tree_attr) e conferida.
+function commands.tree_attr_step(p)
+	requireBuild()
+	local spec = build.spec
+	local tracks = validTracks(p)
+	local metas, pesos = p.metas or {}, p.pesos or {}
+	local trava = {}
+	for _, id in ipairs(p.lock or {}) do trava[tonumber(id) or -1] = true end
+	local bOut = calcComX(tracks).player.output
+	local bFalta = faltaArvore(bOut, metas)
+	local bF, bHits = focoDe(bOut), defesaDe(bOut)
+	local best, n = nil, 0
+	local ids = {}
+	for id, node in pairs(spec.allocNodes) do
+		if node.isAttribute and node.options and not node.ascendancyName and not trava[id] then ids[#ids + 1] = id end
+	end
+	table.sort(ids)
+	for _, id in ipairs(ids) do
+		local node = spec.nodes[id]
+		local cur
+		for i, o in ipairs(node.options) do if o.dn == node.dn then cur = i end end
+		for idx = 1, #node.options do
+			if idx ~= cur then
+				local out = calcComX(tracks, { removeNodes = { [node] = true }, addNodes = { [attrCopy(node, idx)] = true } }).player.output
+				local f = faltaArvore(out, metas)
+				local nota = notaOf(pctFoco(bF, out), pctOf(bHits, defesaDe(out)), pesos)
+				n = n + 1
+				local sc
+				if f < bFalta - 1e-9 then sc = 1e6 * (bFalta - f) + (nota or 0)
+				elseif f <= bFalta + 1e-9 and nota and nota > 0.05 then sc = nota end
+				if sc and (not best or sc > best.sc) then best = { id = id, attr = idx, de = cur, sc = sc, nota = nota, falta = f } end
+			end
+		end
+	end
+	if not best then return { done = true, reason = bFalta > 0 and "nenhuma troca de atributo diminui a falta" or "nenhuma troca de atributo melhora a nota", candidates = n, metaFalta = bFalta > 0 } end
+	commands.tree_attr({ id = best.id, attr = best.attr })
+	local after = calcComX(tracks).player.output
+	local pn = build.spec.nodes[best.id]
+	return { done = false, id = best.id, name = pn and pn.dn or nil, attr = best.attr, de = best.de, nota = best.nota, modo = best.falta < bFalta - 1e-9 and "meta" or "nota",
+		candidates = n, metaFalta = faltaArvore(after, metas) > 0, after = pickStats(runCalc().player.output), dps = dpsPorSkill(tracks) }
 end
 
 -- Fase 15b: trocar nós fracos. Tira um nó pego (com o que só se liga por ele) e pega outro com os pontos devolvidos
@@ -2693,10 +2763,10 @@ function commands.tree_swap_step(p)
 		return runCalc(o)
 	end
 	local bOut = calc().player.output
-	local bFalta = faltaMetas(bOut, metas)
+	local bFalta = faltaArvore(bOut, metas)
 	local bF, bHitsS = focoDe(bOut), defesaDe(bOut)
 	local function medir(out)
-		return { nota = notaOf(pctFoco(bF, out), pctOf(bHitsS, defesaDe(out)), pesos), falta = faltaMetas(out, metas) }
+		return { nota = notaOf(pctFoco(bF, out), pctOf(bHitsS, defesaDe(out)), pesos), falta = faltaArvore(out, metas) }
 	end
 	-- melhora: com meta faltando, diminuir a falta (sem piorar a nota além de 0); sem meta, nota acima de 0,05%
 	local function melhor(m)
@@ -2802,25 +2872,6 @@ end
 -- Fase 15d: suportes e mods de item automáticos para a habilidade X, com as metas e a nota da árvore automática.
 -- Tudo pelo PoB. Duas regras a mais que na árvore: (1) os requisitos de atributo das gemas e itens entram como meta
 -- (metas.req), porque trocar mods tira atributo; (2) candidato que piora as metas não entra, nem pela nota.
-local function calcComX(tracks, ov)
-	local o = {}
-	for k, v in pairs(ov or {}) do o[k] = v end
-	local X = tracks[1]
-	if X then
-		o.mainSocketGroup = X.group
-		return withSkill(X, function() return runCalc(o) end)
-	end
-	return runCalc(o)
-end
--- falta dos requisitos de atributo (o PoB soma gemas, itens e nós em output.Req<Atributo>)
-local function faltaReq(out)
-	local f = 0
-	for _, a in ipairs({ "Str", "Dex", "Int" }) do
-		local req, v = out["Req" .. a], out[a]
-		if type(req) == "number" and type(v) == "number" and req > 0 and v < req then f = f + (req - v) / req end
-	end
-	return f
-end
 -- Depois de mudar a build: um cálculo no modo principal do PoB (como na tela do PoB). Alguns números só se atualizam
 -- nesse modo, por exemplo o requisito de atributo das gemas de suporte (5 por gema de cada cor).
 local function recalcPrincipal()
@@ -2828,7 +2879,7 @@ local function recalcPrincipal()
 	runCallback("OnFrame")
 end
 local function falta15d(out, metas)
-	return faltaMetas(out, metas) + (metas.req and faltaReq(out) or 0)
+	return faltaArvore(out, metas)
 end
 local function resultado15d(out, metas, bFalta, bF, bHits, pesos)
 	local f = falta15d(out, metas)
@@ -4512,7 +4563,7 @@ function commands.tree_measure(p)
 	local out = calcComX(tracks).player.output
 	local metas = p.metas or {}
 	local m = medArvore(out, p.ref or { Foco = focoDe(out), Defesa = defesaDe(out) }, p.pesos or {})
-	m.falta = faltaMetas(out, metas) + (metas.req and faltaReq(out) or 0)
+	m.falta = faltaArvore(out, metas)
 	m.used = treePoints().used
 	return m
 end

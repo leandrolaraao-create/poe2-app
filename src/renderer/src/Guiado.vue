@@ -140,12 +140,12 @@ async function montar(): Promise<void> {
         const n = porId.get(p.id)
         const depois = { dps: dps0(p.dps), ehp: p.after.TotalEHP }
         const attrTxt = p.attr ? tree.attributes[p.attr - 1]?.stats.join(' · ') : undefined
-        out.arvore.push({ o: `${attrTxt ? `Atributo: ${attrTxt}` : n ? nodeLabel(n, tree) : p.name ?? 'sem dado'} (${p.cost} ponto${p.cost > 1 ? 's' : ''})`, porque: porque(antes, depois, p.modo === 'meta') })
+        out.arvore.push({ o: p.tipo === 'atributo' ? `Trocar um nó de atributo para ${attrTxt ?? 'sem dado'} (sem gastar ponto, para cumprir o requisito das gemas)` : `${attrTxt ? `Atributo: ${attrTxt}` : n ? nodeLabel(n, tree) : p.name ?? 'sem dado'} (${p.cost} ponto${p.cost > 1 ? 's' : ''})`, porque: porque(antes, depois, p.modo === 'meta') })
         antes = depois
       }
       out.aviso = tres.avisoCargas
       if (tres.passos.length) {
-        const ap = await window.app.montarAplicarPassos(tres.passos.map((p) => ({ id: p.id, ...(p.attr ? { attr: p.attr } : {}) })), undefined)
+        const ap = await window.app.montarAplicarPassos(tres.passos.map((p) => ({ id: p.id, ...(p.attr ? { attr: p.attr } : {}), ...(p.tipo === 'atributo' ? { trocaAttr: true } : {}) })), undefined)
         if (!ap.ok) { erro.value = ap.error; return }
         emit('build', ap.value)
         out.fimDps = antes.dps
