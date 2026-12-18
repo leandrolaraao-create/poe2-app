@@ -974,6 +974,10 @@ function commands.gem_catalog(p)
 			if info.support then res.supports[#res.supports + 1] = info else res.actives[#res.actives + 1] = info end
 		end
 	end
+	-- ordem fixa (nome, depois id): o pairs do Lua não garante ordem, e a lista mudava de uma abertura para outra
+	local byName = function(a, b) if a.name ~= b.name then return a.name < b.name end return a.id < b.id end
+	table.sort(res.actives, byName)
+	table.sort(res.supports, byName)
 	for _, g in ipairs(build.skillsTab.socketGroupList) do
 		local n = 0
 		for _, gem in ipairs(g.gemList or {}) do
@@ -2856,6 +2860,8 @@ function commands.support_auto_step(p)
 			end
 		end
 	end
+	-- ordem fixa: o pairs do Lua não garante ordem, e o empate entre candidatos dava resultados diferentes a cada abertura
+	table.sort(cands, function(x, y) return x.key < y.key end)
 	local function gemOf(c)
 		return { nameSpec = c.gd.name, gemId = c.key, skillId = c.gd.grantedEffectId, level = c.level, quality = 0, enabled = true, enableGlobal1 = true, enableGlobal2 = true, count = 1 }
 	end
@@ -3121,6 +3127,8 @@ function commands.buff_auto_step(p)
 			end
 		end
 	end
+	-- ordem fixa (ver gem_catalog): empate entre candidatos não pode depender da ordem do pairs
+	table.sort(cands, function(x, y) return x.key < y.key end)
 	if #cands == 0 then return { done = true, reason = "nenhuma skill de apoio ou suporte que caiba", metaFalta = bFalta > 0 } end
 	local function por(c)
 		if c.group then

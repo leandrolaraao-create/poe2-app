@@ -1,6 +1,6 @@
 {
   "name": "poe2-app",
-  "version": "0.1.83",
+  "version": "0.1.84",
   "private": true,
   "description": "App desktop PoE2: avaliação de item contra a sua build com o motor do Path of Building",
   "main": "out/main/index.js",
@@ -11,6 +11,8 @@
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && vue-tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
+    "verificar": "node scripts/verificar.mjs",
+    "fumaca": "electron-vite build && xvfb-run -a node scripts/fumaca.cjs",
     "engine:setup": "bash scripts/setup-engine.sh",
     "engine:win": "bash scripts/build-luajit-exe.sh && node scripts/stage-engine.mjs",
     "dist:win": "electron-vite build && electron-builder --win",

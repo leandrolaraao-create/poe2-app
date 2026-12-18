@@ -19,7 +19,7 @@ describe('nomes de base pt -> inglês (lista de itens do trade)', () => {
     const { stats } = buildBaseMap(d('items-ptbr.json'), d('items-en.json'))
     // medido em 08/12/2026
     expect(stats.anchors).toBe(723) // listas 1.0 de 17/12/2026 (eram 674 na 0.5)
-    expect(stats.pairedBetweenAnchors).toBe(1722)
+    expect(stats.pairedBetweenAnchors).toBe(1723) // listas de 18/12/2026 (+1 item); eram 1722 nas de 17/12
     expect(stats.unresolved).toBe(1072) // eram 937 na 0.5; a lista 1.0 tem 4.363 nomes pt e 4.380 en
   })
   it('acha a base dentro do nome de item mágico', () => {
@@ -34,7 +34,8 @@ describe('base sem par em inglês', () => {
   })
 })
 
-// Reconstruído do print do Leandro (08/12/2026): só as linhas visíveis no print.
+// Reconstruído do print do Leandro (08/12/2026): só as linhas visíveis no print. O print é da 0.5.
+// Na 1.0 (dados do PoB 868135a) nenhuma besta tem recarga 0,8: Varnished/Painted/Engraved têm 1,6 ataques/s e 0,6.
 describe.skipIf(!hasTestEngine())('besta mágica do print: base reconhecida pelas propriedades', () => {
   const engine = new EngineProcess(paths)
   beforeAll(async () => {
@@ -42,7 +43,9 @@ describe.skipIf(!hasTestEngine())('besta mágica do print: base reconhecida pela
   })
   afterAll(() => engine.stop())
   const besta = () => readFileSync(resolve(__dirname, 'fixtures/ctrlc-ptbr-print/14-magico-besta.txt'), 'utf8')
-  it('só com as linhas do print: 3 bestas têm crítico 5%, 1,6 ataques/s e recarga 0,8 -> sem dado', async () => {
+  /** o mesmo texto com a recarga que as bases da 1.0 têm */
+  const besta10 = () => besta().replace('Tempo de Recarregamento: 0.80', 'Tempo de Recarregamento: 0.60')
+  it('texto da 0.5 (recarga 0,8): nenhuma base da 1.0 bate -> sem dado, não chuta', async () => {
     const { resolveBaseByProps } = await import('../src/main/item/ItemEvaluator')
     const p = parseCtrlC(besta(), dict, bases)
     expect(p.basePt).toBe('Besta Pintada')
@@ -50,12 +53,19 @@ describe.skipIf(!hasTestEngine())('besta mágica do print: base reconhecida pela
     expect(p.warnings).toEqual([])
     const r = await resolveBaseByProps(engine, p, bases.candidates('Besta Pintada'))
     expect(r.en).toBeUndefined()
+    expect(r.why).toMatch(/0 bases possíveis/)
+  })
+  it('só com as linhas do print na 1.0: 3 bestas têm crítico 5%, 1,6 ataques/s e recarga 0,6 -> sem dado', async () => {
+    const { resolveBaseByProps } = await import('../src/main/item/ItemEvaluator')
+    const p = parseCtrlC(besta10(), dict, bases)
+    const r = await resolveBaseByProps(engine, p, bases.candidates('Besta Pintada'))
+    expect(r.en).toBeUndefined()
     expect(r.why).toMatch(/3 bases possíveis/)
   })
   it('com a linha de dano físico sem mod, só a Painted Crossbow sobra', async () => {
-    // Linha de teste: valor de base da Painted Crossbow no PoB. O texto real do item ainda não chegou.
+    // Linha de teste: valor de base da Painted Crossbow no PoB da 1.0 (28-73). O texto real do item ainda não chegou.
     const { resolveBaseByProps } = await import('../src/main/item/ItemEvaluator')
-    const p = parseCtrlC(besta().replace('Dano de Fogo:', 'Dano Físico: 23-92\nDano de Fogo:'), dict, bases)
+    const p = parseCtrlC(besta10().replace('Dano de Fogo:', 'Dano Físico: 28-73\nDano de Fogo:'), dict, bases)
     const r = await resolveBaseByProps(engine, p, bases.candidates('Besta Pintada'))
     expect(r).toEqual({ en: 'Painted Crossbow' })
   })
@@ -92,13 +102,19 @@ describe.skipIf(!hasTestEngine())('13 itens reais no motor do PoB', () => {
     '13-magico-patua.txt': { base: 'Amethyst Charm', slots: ['Charm 1', 'Charm 2', 'Charm 3'] }
   }
 
+  const diferencas05: Record<string, { prop: string; game: number; pob: number }[]> = {
+    '01-unico-maca.txt': [{ prop: 'physMax', game: 59, pob: 60 }, { prop: 'attackRate', game: 1.77, pob: 1.71 }]
+  }
+
   for (const f of readdirSync(dir)) {
     it(`${f}: base certa e armadura/ES/dano/espírito do PoB = o que o jogo mostra`, async () => {
       const p = parseCtrlC(readFileSync(resolve(dir, f), 'utf8'), dict, bases)
       expect(p.baseEn).toBe(expected[f]!.base)
       const r = await engine.request('compare', { raw: toPobRaw(p).raw })
       expect(r.slots.map((s) => s.slot)).toEqual(expected[f]!.slots)
-      expect(crossCheck(p.shown, r.item.props)).toEqual([])
+      // 01-unico-maca.txt foi copiado na 0.5: a Spiked Club da 1.0 tem 15-25 e 1,4 ataques/s (era 24 de máximo e 1,45).
+      // O app tem de apontar essa diferença jogo x PoB, não escondê-la.
+      expect(crossCheck(p.shown, r.item.props)).toEqual(diferencas05[f] ?? [])
       // qualidade só a do texto (o frasco de mana não tem qualidade no jogo)
       expect(r.item.props?.quality ?? 0).toBe(p.quality ?? 0)
     })

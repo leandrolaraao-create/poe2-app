@@ -13,7 +13,7 @@ Depois de um patch do jogo, siga o **checklist** no fim do arquivo.
 |---|---|
 | O que é | O motor Lua do PoB-PoE2 (MIT). Traz os dados do jogo exportados pela equipe do PoB (gemas, árvore, bases, mods, Configuração) e faz todas as contas (dano, vida, defesas, mana, ranking). |
 | De onde | https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2 |
-| Versão no instalador | **commit `868135a`** (main do PoB de 12/12/2026, depois do "1.0 Export"), fixado em `scripts/setup-engine.sh` (`POB_COMMIT`). É a primeira com os dados do PoE2 1.0: a release v0.25.0 (11/12) trouxe a árvore 1.0, mas ainda as gemas da 0.5 (ex.: Spell Totem 10%, a nota oficial da 1.0 diz 20%). Antes: 0.24.0 (`473b801`, dados 0.5) até 13/12/2026; `97b8e1d` até 09/12/2026. |
+| Versão no instalador | **commit `1871953`** (main do PoB de 17/12/2026, depois da release v0.26.0 de 14/12; troca feita em 18/12/2026), fixado em `scripts/setup-engine.sh` (`POB_COMMIT`). Os dados de gemas deste commit batem com o jogo 1.0.0.5.3 em 1.615 de 1.625 conjuntos de stats (conferido em 18/12; as 10 diferenças são raio de área e Heralds). Antes: **`868135a`** (main do PoB de 12/12/2026, depois do "1.0 Export"), fixado em `scripts/setup-engine.sh` (`POB_COMMIT`). É a primeira com os dados do PoE2 1.0: a release v0.25.0 (11/12) trouxe a árvore 1.0, mas ainda as gemas da 0.5 (ex.: Spell Totem 10%, a nota oficial da 1.0 diz 20%). Antes: 0.24.0 (`473b801`, dados 0.5) até 13/12/2026; `97b8e1d` até 09/12/2026. |
 | Versão no seu PC | Só versão **aprovada nos números de referência** (lista em `engine/pob-aprovado.json`; desde 13/12/2026 a lista está vazia, porque nenhuma release do PoB tem os dados da 1.0 inteiros: o app usa o motor do instalador e deixa de lado a 0.24.0 baixada antes). O app baixa a release nova do PoB só se ela estiver na lista e passar no autoteste. Versão baixada antes e não aprovada fica de lado (o app usa a do instalador e avisa no registro). A versão em uso aparece no rodapé do painel do personagem. |
 | Onde | `vendor/pob/` (fora do git, criado por `npm run engine:setup`) |
 | Quem usa | Tudo que é número: avaliação de itens, ranking da janela de análise, ranking de gemas e pares, ganho por nó da árvore, simulação de mana, critérios |
@@ -33,7 +33,7 @@ Componentes do motor, todos fixados por commit:
 |---|---|
 | O que é | A lista oficial de mods do trade. O mesmo id liga o texto em português ao texto em inglês. |
 | De onde | pt: https://br.pathofexile.com/api/trade2/data/stats · en: https://www.pathofexile.com/api/trade2/data/stats |
-| Versão | Baixados por você em 17/12/2026 (dados da 1.0; antes, 08/12 da 0.5). O site da GGG responde "Forbidden" para o download feito da nuvem: baixe pelo seu navegador |
+| Versão | Baixados em 18/12/2026 pelo navegador do app de desktop do seu PC (a nuvem recebe "Forbidden"); antes, 17/12 (1.0) e 08/12 (0.5). Em 18/12: 9.461 mods (+14) e 4.381 itens (+1) |
 | Onde | `data/trade2/stats-ptbr.json`, `data/trade2/stats-en.json` |
 | Quem usa | Leitura do Ctrl+C em português (`src/main/item/modDictionary.ts`). Com os termos do jogo em português (opção; o padrão desde 0.1.76 é inglês): efeitos dos nós da árvore em pt (inglês do PoB → pt). Nomes das habilidades que vêm de item ("Concede Habilidade"). Nomes dos nós notáveis (item 4). |
 | Atualizar | Abra os dois links no navegador, salve cada um por cima do arquivo com o mesmo nome e rode `npm test`, que mede cobertura e ambiguidades. Depois rode o script do item 4. |
@@ -44,7 +44,7 @@ Componentes do motor, todos fixados por commit:
 |---|---|
 | O que é | Os nomes de bases, únicos e gemas como aparecem no trade |
 | De onde | pt: https://br.pathofexile.com/api/trade2/data/items · en: https://www.pathofexile.com/api/trade2/data/items |
-| Versão | Baixados por você em 17/12/2026 (dados da 1.0; antes, 08/12 da 0.5). O site da GGG responde "Forbidden" para o download feito da nuvem: baixe pelo seu navegador |
+| Versão | Baixados em 18/12/2026 pelo navegador do app de desktop do seu PC (a nuvem recebe "Forbidden"); antes, 17/12 (1.0) e 08/12 (0.5). Em 18/12: 9.461 mods (+14) e 4.381 itens (+1) |
 | Onde | `data/trade2/items-ptbr.json`, `data/trade2/items-en.json` |
 | Quem usa | Nome da base do item no Ctrl+C em pt → base do PoB, pareado por âncoras de únicos (`src/main/item/`). Ctrl+C em inglês: a lista en confirma a base e acha a base dentro do nome de item mágico. Nomes das gemas em português (item 4, só com os termos do jogo em português). |
 | Atualizar | Igual ao item 2, com os links de `items`. Depois rode `python3 -I scripts/gem-names-ptbr.py` e `npm test`. |
@@ -123,7 +123,7 @@ Se a árvore do PoB mudar de versão (pasta nova em `TreeData/`, como `1_1`), tr
 |---|---|
 | O que é | Os números que o próprio PoB calcula, sozinho e sem a ponte do app, para 5 builds fixas, mais o selo de 3 amostras de Ctrl+C. O teste confere duas coisas: que o app dá os mesmos números que o PoB e que nada mudou sem querer. |
 | De onde | PoB (item 1), pelo mesmo caminho da tela do PoB (`tests/golden/pob-oficial.lua`). Builds: as do item 6, mais a de nível 2 e a corpo a corpo do catálogo. |
-| Versão | Regravados com o PoB `868135a` (dados da 1.0) em 13/12/2026; antes, 0.24.0 em 09/12/2026 (a versão fica anotada em cada arquivo). Mudaram só por causa dos dados da 1.0; a ponte do app continua dando o mesmo número que o PoB sozinho |
+| Versão | 18/12/2026, PoB `1871953`: só `corpo-a-corpo` e `teste-condicoes` mudaram e foram regravados (Boneshatter passou a ter o tempo extra de ataque que vem dos dados 1.0, PoB #2812: 1,35 → 0,84 ataque/s); os outros ficaram iguais. Antes: regravados com o PoB `868135a` (dados da 1.0) em 13/12/2026; antes, 0.24.0 em 09/12/2026 (a versão fica anotada em cada arquivo). Mudaram só por causa dos dados da 1.0; a ponte do app continua dando o mesmo número que o PoB sozinho |
 | Onde | `tests/golden/builds/*.xml` (builds), `tests/golden/*.json` (números), `tests/golden/itens.json` (selos), `tests/golden.test.ts` (teste) |
 | Quem usa | A CI em toda PR e em todo push na main (Linux e Windows), e a checagem semanal do PoB novo |
 | Atualizar | Só de propósito, depois de entender por que o número mudou (patch aprovado): `GOLDEN_UPDATE=1 npx vitest run tests/golden.test.ts` e commit dos arquivos. |
@@ -142,8 +142,8 @@ Se a árvore do PoB mudar de versão (pasta nova em `TreeData/`, como `1_1`), tr
 | | |
 |---|---|
 | O que é | (a) Glossário do jogo (tabela `KeywordPopups`: as definições ao passar o mouse em palavras-chave como Infusão, Totem, Vestígio) e buffs (`BuffDefinitions`), em inglês e português; (b) notas de patch oficiais |
-| De onde | (a) servidor de patch da GGG, `patch-poe2.poecdn.com/1.0.0.3.3/Bundles2/`, extraído com `pathofexile-dat` 16.1.1 (npm, MIT); (b) `pathofexile2.com/community/post/683` (notas da 1.0.0) |
-| Onde | Fora do git, na pasta do projeto: `dados-jogo-1.0.0.3.3/` e `planejamento-evolucao/notas-oficiais-1.0.0.txt` |
+| De onde | (a) servidor de patch da GGG, `patch-poe2.poecdn.com/<versão>/Bundles2/`, extraído com `pathofexile-dat` 16.1.1 (npm, MIT). Versão: **1.0.0.5.3** (18/12/2026; antes 1.0.0.3.3 de 13/12). Desde 18/12 também `Stats`, `PassiveSkills`, `ActiveSkills`, `GrantedEffects`, `GrantedEffectsPerLevel`, `GrantedEffectStatSets`, `GrantedEffectStatSetsPerLevel` e `Mods` (números das gemas, passivas e mods direto do jogo, para conferir o PoB); (b) notas oficiais em `pathofexile2.com/community/patch-notes`: 1.0.0 (post 683) e os 19 hotfixes até 1.0.0c Hotfix 5 (post 15409), lidos em 18/12/2026 pelo navegador do seu PC (a nuvem recebe o desafio Cloudflare) |
+| Onde | Fora do git, na pasta do projeto: `dados-jogo-1.0.0.5.3/` (a `dados-jogo-1.0.0.3.3/` fica como histórico), `planejamento-evolucao/notas-oficiais-1.0.0.txt` e `notas-oficiais/` (hotfixes) |
 | Quem usa | Ninguém no app. Serve para confirmar uma interação antes de ela virar regra (ordem de consulta em `planejamento-evolucao/fontes-de-interacoes.md`). O app não lê arquivos do jogo em tempo de execução (regras da GGG) |
 | Atualizar | Achar a versão nova (o índice `Bundles2/_.index.bin` responde 200 no servidor de patch), trocar "patch" no `config.json` da pasta e rodar `npx pathofexile-dat`; ler as notas novas no site oficial |
 
@@ -170,12 +170,23 @@ O app monta o endereço da página de busca do site oficial (`/trade2/search/poe
 | De onde | `POST <site>/api/trade2/search/poe2/<liga>` e `GET <site>/api/trade2/fetch/<ids>?query=<id>&realm=poe2` (site www ou br, pelo idioma do cliente). **Fora da API documentada** (ver docs/REGRAS-GGG.md). Mesmo caminho do Exiled Exchange 2 (MIT) |
 | Quando | Só com a opção ligada na aba Preços: uma consulta por Ctrl+C no jogo, ou pelo botão do item. Limites do site lidos dos cabeçalhos a cada resposta |
 
+## 16. Como saber que saiu versão nova (desde 18/12/2026)
+
+| | |
+|---|---|
+| O que é | Um script só de leitura que diz o que mudou nas fontes oficiais desde a última conferência |
+| Onde | Fora do git, na pasta do projeto: `fontes-atualizacao/verificar-atualizacoes.sh` e `fontes-atualizacao/estado.env` (última versão conferida de cada fonte) |
+| O que confere | (1) dados do jogo: testa `Bundles2/_.index.bin` das versões seguintes no servidor de patch (200 = existe); (2) PoB-PoE2: commit do ramo principal e release mais nova, com a lista de commits novos; (3) notas oficiais: a nuvem não lê (Cloudflare), o script lembra de abrir `pathofexile2.com/community/patch-notes` no navegador do PC e comparar com o último post conferido |
+| Quando | Toda vez que o jogo tiver patch ou hotfix, e antes de cada versão do app. Depois de conferir, atualizar `estado.env` e as tabelas acima |
+| Pesquisa de cobertura | Quem lê o quê: `cobertura-motor/fontes-1.0/fontes-pecas.md` (peça → fonte → o que falta), refeita a cada PoB novo com os scripts da mesma pasta |
+
 ## O que o app NÃO usa (decidido)
 
 POESESSID, poe.ninja, poe.re (AGPL), poe2db, Client.txt, leitura da tela e leitura da memória do jogo.
 
 ## Checklist depois de um patch do jogo
 
+0. Rode `fontes-atualizacao/verificar-atualizacoes.sh` (item 16) e abra as notas oficiais no navegador.
 1. Espere o PoB lançar a release do patch e a checagem semanal (ou rode na mão em Actions › Checagem do PoB novo). O app no seu PC só passa para ela depois de aprovada (item 10).
 2. Baixe de novo os 4 arquivos do trade (itens 2 e 3) e salve por cima dos antigos em `data/trade2/`.
 3. Troque `POB_COMMIT` em `scripts/setup-engine.sh` pelo commit da release e rode `npm run engine:setup`.
