@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { EngineProcess } from '../src/main/engine/EngineProcess'
 import { hasTestEngine, testEnginePaths } from './enginePaths'
+import type { BuildSummary, DanoParte } from '../src/shared/engine'
 
 // 0.1.85 (Leandro 18/12, "faça de uma vez"): dano no alvo = soma as partes da habilidade que acertam o mesmo alvo,
 // pela tabela revisada engine/partes-skills.json (regras globais: soma, condição, repetição). Desligado = o número do PoB.
@@ -13,8 +14,7 @@ describe.skipIf(!hasTestEngine())('dano no alvo: partes da habilidade', () => {
   beforeAll(async () => { await e.start() }, 120000)
   afterAll(() => e.stop())
 
-  type Parte = { indice: number; tipo: string; dps?: number; conta?: boolean; hipotese?: string }
-  const partes = (s: Record<string, unknown>) => (s.danoPartes ?? []) as Parte[]
+  const partes = (s: BuildSummary | undefined): DanoParte[] => (Array.isArray(s?.danoPartes) ? s.danoPartes : [])
 
   it('Bonestorm: projétil + explosão somados; desligar volta ao número do PoB', async () => {
     await e.request('set_dano_alvo', { on: true })
@@ -27,7 +27,7 @@ describe.skipIf(!hasTestEngine())('dano no alvo: partes da habilidade', () => {
     expect(s.stats.CombinedDPS).toBeGreaterThan(ps[0]!.dps! * 1.5)
 
     const off = (await e.request('set_dano_alvo', { on: false })).summary
-    expect(off.stats.CombinedDPS).toBeCloseTo(ps[0]!.dps!, 6)
+    expect(off?.stats.CombinedDPS).toBeCloseTo(ps[0]!.dps!, 6)
     expect(partes(off).length).toBe(0)
     await e.request('set_dano_alvo', { on: true })
   }, 120000)
