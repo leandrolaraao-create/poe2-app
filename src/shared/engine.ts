@@ -214,7 +214,7 @@ export interface EngineCommands {
   /** fase 15c: etapas da build de referência e o perfil de uma etapa */
   ref_sets: { params: Record<string, never>; result: import('./montar').RefSets }
   ref_profile: { params: { spec?: number; itemSet?: number | string; skillSet?: number | string; configSet?: number | string }; result: import('./montar').RefProfile }
-  tree_auto_step: { params: { budget: number; asc?: boolean; maxDist?: number; tracks?: { group: number; active: number }[]; pesos: { dano: number; defesa: number }; metas: import('./montar').TreeMetas }; result: import('./montar').TreeAutoStep }
+  tree_auto_step: { params: { budget: number; asc?: boolean; maxDist?: number; varredura?: boolean; tracks?: { group: number; active: number }[]; pesos: { dano: number; defesa: number }; metas: import('./montar').TreeMetas }; result: import('./montar').TreeAutoStep }
   /** fase 15d: suportes e mods de item automáticos (um passo por vez, aplicado no motor) */
   support_auto_prepare: { params: { tracks?: { group: number; active: number }[]; keep?: boolean; keepIds?: string[] }; result: import('./itemAuto').SupportPrepare }
   support_auto_step: { params: { tracks?: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; pesos: { dano: number; defesa: number }; slots: number; supportLevel?: number; linhagem?: boolean; proibidos?: string[] }; result: import('./itemAuto').SupportStep }
@@ -242,6 +242,8 @@ export interface EngineCommands {
   set_dano_alvo: { params: { on: boolean }; result: { on: boolean; summary?: BuildSummary } }
   /** E5a: detector de pacotes (só leitura) */
   pacotes: { params: { tracks: { group: number; active: number }[]; maxPecas?: number }; result: import('./pacotes').PacotesResult }
+  /** varredura por mecânica (únicos até o nível e nós que tocam as mecânicas da skill X), só leitura */
+  varredura: { params: { tracks: { group: number; active: number }[]; level?: number; maxCusto?: number; maxEval?: number; pesos?: { dano: number; defesa: number } }; result: import('./varredura').VarreduraResult }
   /** E3: regras do app (stats dos dados do jogo que o PoB não lê) e o estado de cada uma */
   regras: { params: Record<string, never>; result: { regras: { id: string; stat: string; fonte: string; texto: string; valor?: number; ativa?: boolean; aposentada?: string }[] | Record<string, never> } }
   /** E2: medida da defesa na nota (golpes, tempo de sobrevivência ou média) */

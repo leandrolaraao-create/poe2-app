@@ -169,7 +169,7 @@ const linhas = computed(() => {
           <template v-if="p.tipo === 'atributo'"><span class="tag">atributo</span> troca a escolha de um nó de atributo já pego: <b>{{ nome(p.id, p.attr) }}</b><template v-if="p.de"> (era {{ attrNome(p.de) ?? 'sem dado' }})</template> · sem gastar ponto · {{ p.modo === 'meta' ? 'pelo requisito de atributo ou meta' : 'pela nota' }}</template>
           <template v-else-if="p.tipo === 'troca'"><span class="perda">tira</span> {{ nome(p.remove!) }}<template v-if="p.removed?.length"> (e {{ p.removed.map((id) => nome(id)).join('; ') }})</template>, devolve {{ p.refund }} · <span class="ganho">pega</span> <b>{{ nome(p.id, p.attr) }}</b> · {{ p.cost }} ponto(s) · nota {{ p.nota !== undefined ? pctTxt(p.nota) : 'sem dado' }}</template>
           <template v-else><span v-if="p.tipo === 'ascensao'" class="tag">ascensão</span>
-          <b>{{ nome(p.id, p.attr) }}</b> · {{ p.cost }} ponto(s) · {{ p.modo === 'meta' ? (p.longe ? 'pela meta (olhou mais longe)' : 'pela meta') : p.semMetaPerto ? 'pela nota (nenhum nó ao alcance ajuda na meta)' : 'pela nota' }}</template>
+          <b>{{ nome(p.id, p.attr) }}</b> · {{ p.cost }} ponto(s) · {{ p.modo === 'meta' ? (p.longe ? 'pela meta (olhou mais longe)' : 'pela meta') : p.semMetaPerto ? 'pela nota (nenhum nó ao alcance ajuda na meta)' : 'pela nota' }}{{ p.varredura ? ' · toca a mecânica da skill (varredura, além do alcance)' : '' }}</template>
           <div v-if="p.path.length" class="muted mini">caminho: {{ p.path.map((id) => nome(id, p.attr)).join('; ') }}</div>
         </li>
       </ol>

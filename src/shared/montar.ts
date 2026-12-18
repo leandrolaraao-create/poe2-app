@@ -85,7 +85,7 @@ export function relatorioMetas(m: TreeMetas, s: Record<string, number | undefine
 export interface TreeAutoStep {
   done: boolean; reason?: string; id?: number; name?: string; attr?: number; cost?: number; path?: number[] | Record<string, never>
   modo?: 'meta' | 'nota'; nota?: number; candidates?: number; metaFalta?: boolean
-  /** a meta pediu olhar além da distância escolhida */ longe?: boolean; /** pela nota porque nenhum nó até 6 pontos ajuda na meta */ semMetaPerto?: boolean
+  /** a meta pediu olhar além da distância escolhida */ longe?: boolean; /** notável achado pela varredura por mecânica, além do alcance */ varredura?: boolean; /** pela nota porque nenhum nó até 6 pontos ajuda na meta */ semMetaPerto?: boolean
   after?: Record<string, number>; dps?: (number | false)[] | Record<string, never>
 }
 /** troca a escolha de um nó de atributo já pego (não gasta ponto) */

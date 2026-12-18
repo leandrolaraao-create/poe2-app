@@ -965,7 +965,7 @@ if (firstInstance) app.whenReady().then(() => {
       const tracks = tracksOf(trk)
       const before = await worker.request('tree_gains', { ids: [], tracks })
       const r = await runTreeAuto((c, p) => worker.request(c as never, p as never) as never, {
-        budget: b, maxDist: typeof maxDist === 'number' ? maxDist : 3, tracks, pesos: pesosDe(st.notaObjetivo, st.notaPesoDano), metas: metasOk,
+        budget: b, maxDist: typeof maxDist === 'number' ? maxDist : 3, varredura: true, tracks, pesos: pesosDe(st.notaObjetivo, st.notaPesoDano), metas: metasOk,
         ascBudget: Math.min(8, Math.max(0, Math.floor(Number(ex.ascBudget) || 0))), maxSwaps: Math.min(20, Math.max(0, Math.floor(Number(ex.maxSwaps) || 0))),
         lock: (Array.isArray(ex.lock) ? ex.lock : []).filter((x): x is number => typeof x === 'number'),
         ascEscolha: Array.isArray(ex.ascIds) && ex.ascIds.length ? { ids: ex.ascIds.filter((x): x is number => typeof x === 'number').slice(0, 6) } : undefined
@@ -1364,6 +1364,15 @@ if (firstInstance) app.whenReady().then(() => {
     const tracks = (Array.isArray(trk) ? trk : []).filter((t) => t && typeof t.group === 'number' && typeof t.active === 'number').map((t) => ({ group: t.group as number, active: t.active as number }))
     if (!tracks.length) return { ok: false, error: 'escolha a skill X' }
     try { return { ok: true, value: await engine.request('pacotes', { tracks }) } } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  // varredura por mecânica (Leandro 18/12): só leitura, no motor da build (como os pacotes)
+  ipcMain.handle('build:varredura', async (_e, trk: unknown, level: unknown) => {
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    const tracks = (Array.isArray(trk) ? trk : []).filter((t) => t && typeof t.group === 'number' && typeof t.active === 'number').map((t) => ({ group: t.group as number, active: t.active as number }))
+    if (!tracks.length) return { ok: false, error: 'escolha a skill X' }
+    const lv = typeof level === 'number' && Number.isFinite(level) ? Math.min(100, Math.max(1, Math.floor(level))) : undefined
+    const st = settings.get()
+    try { return { ok: true, value: await engine.request('varredura', { tracks, ...(lv ? { level: lv } : {}), pesos: pesosDe(st.notaObjetivo, st.notaPesoDano) }) } } catch (err) { return { ok: false, error: (err as Error).message } }
   })
   ipcMain.handle('build:uniqueNames', async () => {
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
