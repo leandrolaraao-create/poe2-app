@@ -14,6 +14,7 @@ import { NOTA_DEFESAS, RESIST_PENALTIES, type NodeGainRow, type AppSettings, typ
 import type { SkillList } from '@shared/engine'
 import { formatSource, formatStat } from './format'
 import { gameNum } from '@shared/numFormat'
+import { danoPartesView } from '@shared/danoAlvo'
 import EvaluationCard from './EvaluationCard.vue'
 import SupportRanking from './SupportRanking.vue'
 import GemRanking from './GemRanking.vue'
@@ -129,6 +130,13 @@ async function setComoNoJogo(on: boolean): Promise<void> {
   settings.value = await window.app.getSettings()
   if (r.ok && build.value) build.value = { ...build.value, summary: r.value }
 }
+// 0.1.85 (Leandro 18/12): dano no alvo, chave global; padrão ligado
+async function setDanoNoAlvo(on: boolean): Promise<void> {
+  const r = await window.app.setDanoNoAlvo(on)
+  settings.value = await window.app.getSettings()
+  if (r.ok && build.value) build.value = { ...build.value, summary: r.value }
+}
+const danoPartesLista = computed(() => danoPartesView(build.value?.summary.danoPartes))
 function openLogs(): void { void window.app.openLogs() }
 async function loadDiag(): Promise<void> { diag.value = await window.app.getDiagnostics() }
 // Leandro 13/12: exportar o estado. Lê cada campo de cada aba (também as escondidas) com o título da seção e o rótulo.
@@ -661,6 +669,13 @@ onMounted(async () => {
         <input type="checkbox" :checked="settings?.comoNoJogo === true" @change="setComoNoJogo(($event.target as HTMLInputElement).checked)" />
         Como no painel do jogo (estágios no máximo)
       </label>
+      <label class="mini comojogo" title="Ligado: o dano da habilidade soma as partes que acertam o mesmo alvo (projétil e explosão, vinhas...), pela tabela revisada de cada habilidade. Desligado: só a primeira parte, o número que o PoB mostra. Vale para o app inteiro.">
+        <input type="checkbox" :checked="settings?.danoNoAlvo !== false" @change="setDanoNoAlvo(($event.target as HTMLInputElement).checked)" />
+        Dano no alvo (somar as partes da habilidade)
+      </label>
+      <div v-if="danoPartesLista.length" class="mini muted">
+        <div v-for="(p, i) in danoPartesLista" :key="'dpl' + i">{{ p.conta ? '✓' : '·' }} {{ p.rotulo }}: {{ p.valor === undefined ? 'sem dado' : gameNum(Math.round(p.valor)) + '/s' }} — {{ p.nota }}</div>
+      </div>
       <div class="lbl" title="cada habilidade marcada ganha a sua linha de dano por segundo em cada item; o ranking usa a principal">Acompanhar nas análises</div>
       <div class="track">
           <label v-for="n in trackNames" :key="n" class="trackchip">

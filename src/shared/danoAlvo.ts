@@ -1,0 +1,49 @@
+// 0.1.85 "dano no alvo" (Leandro 18/12): o motor soma as partes da skill que acertam o mesmo alvo (tabela revisada
+// engine/partes-skills.json). Aqui só o texto em português de cada parte para a tela.
+import type { DanoParte } from './engine'
+import condicoes from './data/condicoes.json'
+
+const ESTADOS = (condicoes as unknown as { estados: Record<string, { en: string; pt?: string }> }).estados
+
+export const TIPO_PARTE_PT: Record<string, string> = {
+  principal: 'parte principal',
+  soma: 'acerta o mesmo alvo em todo uso',
+  condicao: 'só com condição',
+  repeticao: 'golpes repetidos no alvo',
+  outros_alvos: 'acerta outros inimigos, não o alvo',
+  alternativa: 'variante que troca o golpe',
+  sem_dado: 'sem dado'
+}
+
+export function estadoPt(e?: string): string | undefined {
+  if (!e) return undefined
+  const x = ESTADOS[e]
+  return x ? x.pt ?? x.en : e
+}
+
+export interface DanoParteView {
+  rotulo: string
+  valor?: number
+  conta: boolean
+  nota: string
+}
+
+/** Uma linha por parte: o que é, quanto deu e por que entrou ou ficou fora da soma. */
+export function danoPartesView(partes: DanoParte[] | Record<string, never> | undefined): DanoParteView[] {
+  if (!Array.isArray(partes)) return []
+  return partes.map((p) => {
+    const rot = `${p.indice}. ${p.rotulo ?? 'parte'} (en)`
+    let nota = TIPO_PARTE_PT[p.tipo] ?? p.tipo
+    if (p.tipo === 'condicao') {
+      const est = estadoPt(p.estado) ?? 'condição'
+      const modo = p.modo === 'substitui' ? 'troca a parte principal' : 'soma'
+      nota = p.estadoAtivo ? `com ${est}: a build aplica, ${modo}` : `com ${est}: a build não aplica (fora da soma)`
+    } else if (p.tipo === 'repeticao' && p.golpesPorSegundo !== undefined) {
+      nota = `${p.golpesPorSegundo} golpes por segundo no alvo, pelos dados do jogo${p.hipotese ? ' (com hipótese, ver motivo)' : ''}`
+    } else if (p.tipo === 'principal') {
+      nota = p.conta === false ? 'parte principal (trocada pela parte com condição)' : 'parte principal (o número que o PoB mostra)'
+    }
+    if (p.dps === undefined && p.tipo !== 'principal' && (p.tipo === 'soma' || p.tipo === 'condicao' || p.tipo === 'repeticao')) nota += ' · o PoB não calculou esta parte (sem dado)'
+    return { rotulo: rot, valor: p.dps, conta: p.conta === true, nota: p.motivo ? `${nota} · ${p.motivo}` : nota }
+  })
+}

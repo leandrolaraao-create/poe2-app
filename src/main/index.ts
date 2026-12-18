@@ -747,6 +747,7 @@ if (firstInstance) app.whenReady().then(() => {
   if (process.platform === 'win32') execFile('net', ['session'], { windowsHide: true }, (err) => log(`app ${err ? 'sem' : 'com'} permissão de administrador`))
   settings = new Settings(join(app.getPath('userData'), 'config.json'))
   EngineProcess.comoNoJogo = settings.get().comoNoJogo
+  EngineProcess.danoNoAlvo = settings.get().danoNoAlvo
   setGameTermsLang(settings.get().gameTerms)
   applyMarkerMode()
   ipcMain.handle('app:openLogs', () => shell.openPath(join(app.getPath('userData'), 'logs')))
@@ -1436,6 +1437,22 @@ if (firstInstance) app.whenReady().then(() => {
     try {
       const r = await engine.request('set_como_jogo', { on: on === true })
       log(`como no painel do jogo: ${on === true ? 'ligado' : 'desligado'}`)
+      await recalcRanked()
+      const summary = r.summary ?? (await engine.request('summary', {}))
+      mainWindow?.webContents.send('build:summary', summary)
+      return { ok: true, value: summary }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  // 0.1.85 (Leandro 18/12): dano no alvo = soma das partes da skill que acertam o mesmo alvo (padrão ligado)
+  ipcMain.handle('build:setDanoNoAlvo', async (_e, on: unknown): Promise<Result<BuildSummary>> => {
+    settings.set({ ...settings.get(), danoNoAlvo: on === true })
+    EngineProcess.danoNoAlvo = on === true
+    paralelo.reiniciarCmp()
+    paralelo.mudou()
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try {
+      const r = await engine.request('set_dano_alvo', { on: on === true })
+      log(`dano no alvo: ${on === true ? 'ligado' : 'desligado'}`)
       await recalcRanked()
       const summary = r.summary ?? (await engine.request('summary', {}))
       mainWindow?.webContents.send('build:summary', summary)
