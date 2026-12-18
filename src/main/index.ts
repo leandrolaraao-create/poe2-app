@@ -947,7 +947,8 @@ if (firstInstance) app.whenReady().then(() => {
     if (b < 0 || b > 130) return { ok: false, error: 'pontos para gastar de 0 a 130' }
     if (b === 0 && !Number(ex.ascBudget) && !Number(ex.maxSwaps)) return { ok: false, error: 'nada para fazer: sem pontos, sem ascensão e sem trocas' }
     const m = (metas && typeof metas === 'object' ? metas : {}) as Record<string, unknown>
-    const metasOk = metasValidas(m)
+    // requisito de atributo das gemas e itens conta como meta (no jogo a gema cai de nível quando falta)
+    const metasOk = { ...metasValidas(m), req: true }
     const run = (treeRun = { cancel: false })
     const worker = new EngineProcess(enginePaths)
     const send = (p: unknown) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('arvoreAuto:progress', p) }
@@ -1613,13 +1614,15 @@ if (firstInstance) app.whenReady().then(() => {
   }))
   ipcMain.handle('montar:aplicarPassos', (_e, passos: unknown, asc: unknown) => tenta(async () => {
     const list = (Array.isArray(passos) ? passos : []).filter((p) => p && typeof p.id === 'number')
-      .map((p) => ({ id: p.id as number, attr: typeof p.attr === 'number' ? (p.attr as number) : undefined, remove: typeof p.remove === 'number' ? (p.remove as number) : undefined }))
+      .map((p) => ({ id: p.id as number, attr: typeof p.attr === 'number' ? (p.attr as number) : undefined, remove: typeof p.remove === 'number' ? (p.remove as number) : undefined, trocaAttr: p.trocaAttr === true }))
     if (!list.length && typeof asc !== 'number') throw new Error('nenhum passo para aplicar')
     let r: ImportResult | undefined
     // 15g: ascensão escolhida do zero (tira os nós de ascensão de hoje) antes dos passos
     if (typeof asc === 'number') r = await builds!.montar('asc_set', { ascendClassId: asc })
     // troca = tirar (com o que sai junto) e depois pegar, na mesma ordem em que o motor separado fez
     for (const p of list) {
+      // requisito de atributo: troca a escolha de um nó de atributo que já está pego (não gasta ponto)
+      if (p.trocaAttr && p.attr) { r = await builds!.montar('tree_attr', { id: p.id, attr: p.attr }); continue }
       if (p.remove !== undefined) await builds!.montar('tree_dealloc', { id: p.remove })
       r = await builds!.montar('tree_alloc', { id: p.id, ...(p.attr ? { attr: p.attr } : {}) })
     }

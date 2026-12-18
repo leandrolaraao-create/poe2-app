@@ -336,7 +336,7 @@ export interface AppApi {
   refMinha(): Promise<Result<import('./montar').RefProfile>>
   refRoteiro(skillName?: string): Promise<Result<import('./roteiro').RoteiroRef & { skill?: string }>>
   refFaltaConfig(sel: { spec?: number; itemSet?: number | string; skillSet?: number | string; configSet?: number | string }): Promise<Result<import('./conditions').FaltaConfigRow[]>>
-  montarAplicarPassos(passos: { id: number; attr?: number; remove?: number }[], asc?: number): Promise<Result<ImportResult>>
+  montarAplicarPassos(passos: { id: number; attr?: number; remove?: number; /** troca a escolha de um nó de atributo já pego */ trocaAttr?: boolean }[], asc?: number): Promise<Result<ImportResult>>
   /** 15g: ascensões da classe da build do app */
   montarAscensoes(): Promise<Result<{ current?: number; ascendancies: { id: number; name: string }[] }>>
   gemCatalog(): Promise<Result<import('./engine').GemCatalog>>

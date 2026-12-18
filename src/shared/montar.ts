@@ -43,6 +43,8 @@ export interface TreeMetas {
   /** E5b: tempo de sobrevivência mínimo em segundos (EHPSurvivalTime do PoB) */ tempo?: number
   /** E5b: spirit livre mínimo (0 = nunca negativo) */ spirit?: number
   pesos?: Partial<Record<MetaKey, number>>
+  /** requisito de atributo das gemas e itens conta como meta (no jogo a gema cai de nível quando falta) */
+  req?: boolean
 }
 const RES_KEYS: ResKey[] = ['Fire', 'Cold', 'Lightning', 'Chaos']
 export const META_KEYS: MetaKey[] = ['res', 'life', 'mana', 'es', 'dps', 'tempo', 'spirit']
@@ -84,6 +86,12 @@ export interface TreeAutoStep {
   done: boolean; reason?: string; id?: number; name?: string; attr?: number; cost?: number; path?: number[] | Record<string, never>
   modo?: 'meta' | 'nota'; nota?: number; candidates?: number; metaFalta?: boolean
   /** a meta pediu olhar além da distância escolhida */ longe?: boolean; /** pela nota porque nenhum nó até 6 pontos ajuda na meta */ semMetaPerto?: boolean
+  after?: Record<string, number>; dps?: (number | false)[] | Record<string, never>
+}
+/** troca a escolha de um nó de atributo já pego (não gasta ponto) */
+export interface TreeAttrStep {
+  done: boolean; reason?: string; id?: number; name?: string; attr?: number; /** escolha de antes */ de?: number
+  nota?: number; modo?: 'meta' | 'nota'; candidates?: number; metaFalta?: boolean
   after?: Record<string, number>; dps?: (number | false)[] | Record<string, never>
 }
 export interface TreeSwapStep {

@@ -188,9 +188,11 @@ export async function runVariacao(req: Req, p: VariacaoParams, onFase?: (f: stri
   const slotPt = p.nomeSlot ?? ((s: string) => s)
   const noPt = p.nomeNo ?? ((id: number, en?: string) => en ?? String(id))
   const gemaPt = p.nomeGema ?? ((x: string) => x)
-  const base = await req('tree_measure', { tracks: p.tracks, pesos: p.pesos, metas: p.metas })
+  // a falta das metas inclui o requisito de atributo: troca que deixa gema sem requisito não supera (a gema cai de nível)
+  const metasReq = { ...p.metas, req: true }
+  const base = await req('tree_measure', { tracks: p.tracks, pesos: p.pesos, metas: metasReq })
   const ref = { Foco: base.Foco, Defesa: base.Defesa }
-  const medir = () => req('tree_measure', { tracks: p.tracks, pesos: p.pesos, metas: p.metas, ref })
+  const medir = () => req('tree_measure', { tracks: p.tracks, pesos: p.pesos, metas: metasReq, ref })
   let cur = await medir()
   const guia = cur
   const melhorias: Melhoria[] = []
@@ -232,13 +234,14 @@ export async function runVariacao(req: Req, p: VariacaoParams, onFase?: (f: stri
     if (livres > 0 || p.maxTrocas > 0) {
       onFase?.('procurando trocas de nós na árvore')
       const snap = (await req('export_xml', {})).xml
-      const r = await runTreeAuto(req, { budget: livres, maxDist: 3, tracks: p.tracks, pesos: p.pesos, metas: p.metas, ascBudget: 0, maxSwaps: p.maxTrocas, lock: [] }, undefined, cancelado)
+      // requisito de atributo das gemas conta como meta na árvore (no jogo a gema cai de nível quando falta)
+      const r = await runTreeAuto(req, { budget: livres, maxDist: 3, tracks: p.tracks, pesos: p.pesos, metas: metasReq, ascBudget: 0, maxSwaps: p.maxTrocas, lock: [] }, undefined, cancelado)
       const m = await medir()
       const passos = r.passos.filter((x) => x.tipo !== 'ascensao')
       if (passos.length && supera(cur, m)) {
         const dano = pct(m, 'Foco'), defesa = pct(m, 'Defesa')
         const pontos = passos.filter((x) => x.tipo === 'arvore')
-        const trocas = passos.filter((x) => x.tipo === 'troca')
+        const trocas = passos.filter((x) => x.tipo === 'troca' || x.tipo === 'atributo')
         const nome = (x: TreeAutoPasso) => noPt(x.id, x.name)
         const parte = (m.nota ?? 0) - (cur.nota ?? 0)
         // a nota de cada parte: a soma das notas dos passos dela, na mesma proporção do ganho medido no fim
@@ -250,7 +253,7 @@ export async function runVariacao(req: Req, p: VariacaoParams, onFase?: (f: stri
         })
         if (trocas.length) melhorias.push({
           id: 'trocas', tipo: 'arvore', titulo: `Árvore: ${trocas.length} troca(s) de nó com os mesmos pontos`,
-          detalhe: trocas.map((x) => `${x.remove !== undefined ? `tirar ${noPt(x.remove)} → ` : ''}pegar ${nome(x)}`), nota: pontos.length ? fatia(trocas) : parte,
+          detalhe: trocas.map((x) => x.tipo === 'atributo' ? `trocar a escolha do nó de atributo ${nome(x)}` : `${x.remove !== undefined ? `tirar ${noPt(x.remove)} → ` : ''}pegar ${nome(x)}`), nota: pontos.length ? fatia(trocas) : parte,
           dano: pontos.length ? undefined : dano, defesa: pontos.length ? undefined : defesa
         })
         cur = m

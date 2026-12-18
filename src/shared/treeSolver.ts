@@ -4,7 +4,8 @@
 // multiplicam ou passam do limite de resistência não somam), por isso a árvore escolhida é aplicada no motor e medida
 // de verdade, e o laço refaz o modelo em volta dela algumas vezes. Fica a melhor medida, nunca pior que a de partida.
 import { travaCargas, type ExigeCargas } from './cargas'
-import type { MetaKey, TreeMetas } from './montar'
+import type { MetaKey, TreeAttrStep, TreeMetas } from './montar'
+import { trocarAtributos } from './treeAuto'
 
 export type Med = Partial<Record<string, number>> & { nota?: number }
 export interface ModelNode {
@@ -355,6 +356,7 @@ export interface SolverReq {
   (cmd: 'tree_set', p: { nodes: Escolha[]; soltosOk?: number[] }): Promise<unknown>
   (cmd: 'tree_measure', p: { tracks: Track[]; pesos: Pesos; metas: SolverOpts['metas']; ref?: Med }): Promise<Medida>
   (cmd: 'exige_cargas', p: { tracks: Track[] }): Promise<ExigeCargas>
+  (cmd: 'tree_attr_step', p: { tracks: Track[]; pesos: Pesos; metas: SolverOpts['metas']; lock?: number[] }): Promise<TreeAttrStep>
 }
 type Track = { group: number; active: number }
 type Pesos = { dano: number; defesa: number }
@@ -507,6 +509,20 @@ export async function runTreeSolver(req: SolverReq, solve: Solve, p: SolverParam
   best = melhorTodas
   // o motor fica com a melhor árvore
   await ir(best.arvore)
+  // requisito de atributo: o modelo só escolhe o atributo dos nós que entram; os que ficam podem trocar de escolha
+  // (de graça). Troca enquanto diminui a falta (ou, sem falta, sobe a nota), medido pelo PoB.
+  if (p.metas.req && !res.cancelled) {
+    onProgress?.({ fase: 'fechando o requisito de atributo', rodada: total, rodadas: total })
+    const a = await trocarAtributos((c, q) => req(c, q), { ...base, metas: p.metas, ...(p.lock?.length ? { lock: p.lock } : {}) }, cancelled)
+    if (a.passos.length) {
+      const novo = new Map(a.passos.map((x) => [x.id, x.attr]))
+      best = { arvore: best.arvore.map((e) => (novo.has(e.id) ? { ...e, attr: novo.get(e.id) } : e)), med: best.med }
+      motorEm = chave(best.arvore)
+      const m = await medir()
+      if (melhor(m, best.med)) best = { ...best, med: m }
+      else { best = melhorTodas; await ir(best.arvore) }
+    }
+  }
   res.depois = await medir()
   res.arvore = best.arvore
   const ini = new Map(inicio.map((e) => [e.id, e]))
