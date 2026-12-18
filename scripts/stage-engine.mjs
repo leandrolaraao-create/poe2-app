@@ -15,6 +15,7 @@ cpSync(need[0], join(out, 'luajit.exe'))
 cpSync(need[1], join(out, 'lua51.dll'))
 cpSync(need[2], join(out, 'lua-utf8.dll'))
 cpSync(join(root, 'engine', 'bridge.lua'), join(out, 'bridge.lua'))
+cpSync(join(root, 'engine', 'partes-skills.json'), join(out, 'partes-skills.json'))
 // build real usada no autoteste das atualizações do motor
 cpSync(join(root, 'tests', 'fixtures', 'build-a.xml'), join(out, 'selftest.xml'))
 // Sem as imagens da árvore e da interface: o motor sem interface não desenha nada (~350 MB a menos no instalador).

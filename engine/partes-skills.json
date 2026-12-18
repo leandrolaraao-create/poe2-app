@@ -1,0 +1,2175 @@
+{
+ "versao": 1,
+ "fonte": "Partes (statSets) e descrições: dados do PoB 1871953 (copiados dos dados do jogo); revisão manual 18/12/2026. Só gemas que saem de gema lapidável (SkillGems.CraftingLevel > 0, jogo 1.0.0.5.3).",
+ "regras": {
+  "soma": "acerta o mesmo alvo em todo uso: soma",
+  "condicao": "soma (ou substitui a parte 1) só quando a build aplica o estado",
+  "repeticao": "golpes repetidos no alvo com ritmo dos dados do jogo",
+  "outros_alvos": "acerta outros inimigos, não o alvo: fora da soma",
+  "alternativa": "variante que troca o golpe, sem ritmo de uso: fora da soma",
+  "sem_dado": "depende de algo sem dado: fora da soma"
+ },
+ "skills": {
+  "BloodHuntPlayer": {
+   "nome": "Blood Hunt",
+   "descricao": "Lunge at a target and skewer them. Hitting an enemy that has suffered Blood Loss will cause a blood explosion and also Consume Bleeding. This skill cannot be Ancestrally Boosted.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Dash",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Explosion",
+     "tipo": "sem_dado",
+     "motivo": "explode só em inimigo com Blood Loss; o grafo de condições não tem esse estado"
+    }
+   ]
+  },
+  "DetonatingArrowPlayer": {
+   "nome": "Detonating Arrow",
+   "descricao": "Channel to charge up before firing off a burning arrow. At maximum stages, the arrow will create a Detonating explosion at the end of its flight.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Arrow",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Explosion",
+     "tipo": "sem_dado",
+     "motivo": "explosão só nos estágios máximos da canalização"
+    }
+   ]
+  },
+  "DisengagePlayer": {
+   "nome": "Disengage",
+   "descricao": "Jump back as you rupture the earth in front of you with spearpoints, damaging enemies. Consumes the Parried Debuff on Hitting enemies to release a shockwave and grant you a Frenzy Charge. This skill can be used while using other skills, and causes Strikes and Projectiles to miss you while jumping. This skill cannot be Ancestrally Boosted.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Initial Strike",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Shockwave",
+     "tipo": "condicao",
+     "estado": "parried",
+     "modo": "adiciona",
+     "motivo": "\"Consumes the Parried Debuff on Hitting enemies to release a shockwave\""
+    }
+   ]
+  },
+  "ElementalSunderingPlayer": {
+   "nome": "Elemental Sundering",
+   "descricao": "Plunge your Spear into the ground to emit a pulse that Consumes Freeze, Shock and Ignite on a number of nearby enemies, Allies and Corpses. The pulse itself deals no damage, but each Ailment Consumed causes an explosion of the corresponding elemental damage type.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Pulse",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Cold",
+     "tipo": "condicao",
+     "estado": "freeze",
+     "modo": "adiciona",
+     "motivo": "explosão por Freeze consumido"
+    },
+    {
+     "indice": 3,
+     "rotulo": "Fire",
+     "tipo": "condicao",
+     "estado": "ignite",
+     "modo": "adiciona",
+     "motivo": "explosão por Ignite consumido"
+    },
+    {
+     "indice": 4,
+     "rotulo": "Lightning",
+     "tipo": "condicao",
+     "estado": "shock",
+     "modo": "adiciona",
+     "motivo": "explosão por Shock consumido"
+    }
+   ]
+  },
+  "ExplosiveSpearPlayer": {
+   "nome": "Explosive Spear",
+   "descricao": "Hurl a single payload Spear that pierces through enemies and lodges in terrain where it lands. The Spear will explode at the end of its Detonation Time or if Detonated. Consumes a Frenzy Charge if you have one to explode immediately, dealing more damage in a cross-shaped area and creating Ignited Ground.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Spear",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Explosion",
+     "tipo": "soma",
+     "motivo": "\"The Spear will explode at the end of its Detonation Time\": explode em todo uso"
+    },
+    {
+     "indice": 3,
+     "rotulo": "Frenzy-Charged",
+     "tipo": "condicao",
+     "estado": "frenzy_charge",
+     "modo": "substitui",
+     "motivo": "\"Consumes a Frenzy Charge if you have one to explode immediately, dealing more damage\""
+    }
+   ]
+  },
+  "FangsOfFrostPlayer": {
+   "nome": "Fangs of Frost",
+   "descricao": "Perform an icy stab that exploits enemies who are already off balance. Hitting a Parried target Consumes the Debuff to cause an explosion of frost and leave Chilled Ground.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Stab",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Explosion",
+     "tipo": "condicao",
+     "estado": "parried",
+     "modo": "adiciona",
+     "motivo": "\"Hitting a Parried target Consumes the Debuff to cause an explosion\""
+    }
+   ]
+  },
+  "GasArrowPlayer": {
+   "nome": "Gas Arrow",
+   "descricao": "Fire a noxious arrow at the ground, creating a cloud of flammable gas that inflicts Necrotic Poison on enemies within it. The cloud will detonate if hit by a Detonator Skill, creating a fiery blast.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Arrow",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Gas Cloud",
+     "tipo": "sem_dado",
+     "motivo": "nuvem de gás: dano no tempo sem ritmo nos dados"
+    },
+    {
+     "indice": 3,
+     "rotulo": "Explosion",
+     "tipo": "sem_dado",
+     "motivo": "só explode com skill detonadora"
+    }
+   ]
+  },
+  "GlacialLancePlayer": {
+   "nome": "Glacial Lance",
+   "descricao": "Throw a single Piercing lance that leaves icy fragments in its wake. The fragments Chill nearby enemies. Consumes a Frenzy Charge if possible to cause the glacial fragments created by the first Projectile to explode outwards after a short duration, peppering enemies with shrapnel.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Spear",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Explosion",
+     "tipo": "condicao",
+     "estado": "frenzy_charge",
+     "modo": "adiciona",
+     "motivo": "\"Consumes a Frenzy Charge if possible to cause the glacial fragments ... to explode\""
+    }
+   ]
+  },
+  "HeraldOfThunderPlayer": {
+   "nome": "Herald of Thunder",
+   "descricao": "While active, killing Shocked enemies with a non-Herald Attack Hit will cause subsequent Attack Hits to release lightning bolts which deal Attack damage to all surrounding enemies.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Buff",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Bolt",
+     "tipo": "sem_dado",
+     "motivo": "raios só depois de matar inimigo eletrizado"
+    }
+   ]
+  },
+  "IceShotPlayer": {
+   "nome": "Ice Shot",
+   "descricao": "Fire an icy arrow that sprays a cone of ice shards when it hits a target.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Arrow",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Shards",
+     "tipo": "outros_alvos",
+     "motivo": "\"sprays a cone of ice shards when it hits a target\": os estilhaços vão para trás do alvo"
+    }
+   ]
+  },
+  "LightningArrowPlayer": {
+   "nome": "Lightning Arrow",
+   "descricao": "Fire a charged arrow at the target. On hitting an enemy or wall, the arrow will fire Chaining Lightning beams at nearby enemies.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Projectile",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Beam",
+     "tipo": "outros_alvos",
+     "motivo": "\"fire Chaining Lightning beams at nearby enemies\""
+    }
+   ]
+  },
+  "LightningSpearPlayer": {
+   "nome": "Lightning Spear",
+   "descricao": "Throw a single copy of your spear. When it hits an enemy it bursts, firing secondary lightning bolt Projectiles at multiple other enemies within a large area around it. Consumes a Frenzy Charge if possible to cause the main spear to split into multiple copies on impact, each of which then bursts.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Spear",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Lightning Bolts",
+     "tipo": "outros_alvos",
+     "motivo": "\"firing secondary lightning bolt Projectiles at multiple other enemies\""
+    }
+   ]
+  },
+  "MagneticSalvoPlayer": {
+   "nome": "Magnetic Salvo",
+   "descricao": "Aim skyward and fire energy missiles at lingering bolts or arrows created by other Lightning Attacks in front of you. The missiles explode if they land close to a lingering bolt or arrow, dealing more damage in a larger area but destroying that bolt or arrow in the process.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Impact",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Explosion",
+     "tipo": "sem_dado",
+     "motivo": "explode só perto de projétil de raio deixado por outra skill"
+    }
+   ]
+  },
+  "PoisonBurstArrowPlayer": {
+   "nome": "Poisonburst Arrow",
+   "descricao": "Fire a virulent arrow that creates a burst of Poison on hit, affecting all enemies in an area.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Arrow",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Poison Burst",
+     "tipo": "soma",
+     "motivo": "\"creates a burst of Poison on hit, affecting all enemies in an area\": inclui o alvo"
+    }
+   ]
+  },
+  "PrimalStrikesPlayer": {
+   "nome": "Primal Strikes",
+   "descricao": "Perform a Lightning-charged stab that can be chained into a combination of up to three attacks. The first two attacks conjure a charging Wildwood spirit if they Hit a Shocked enemy and refresh Shock duration. The third attack is a large swipe that inflicts Elemental Exposure, and can Consume Shock to conjure a stampede of spirits.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Normal Strikes",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Spirits",
+     "tipo": "sem_dado",
+     "motivo": "sequência de golpes (combo): ritmo sem dado"
+    },
+    {
+     "indice": 3,
+     "rotulo": "Final Strike",
+     "tipo": "sem_dado",
+     "motivo": "golpe final da sequência: ritmo sem dado"
+    }
+   ]
+  },
+  "RapidAssaultPlayer": {
+   "nome": "Rapid Assault",
+   "descricao": "Perform a series of six rapid stabs. The final stab inflicts Bleeding and leaves a spearhead stuck in the target, Maiming them for a duration. Detonator Skills will cause the stuck spearheads to explode, dealing further damage to the target and other nearby enemies.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Normal Strikes",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Final Strike",
+     "tipo": "sem_dado",
+     "motivo": "golpe final da sequência: ritmo sem dado"
+    },
+    {
+     "indice": 3,
+     "rotulo": "Explosion",
+     "tipo": "sem_dado",
+     "motivo": "só explode com skill detonadora"
+    }
+   ]
+  },
+  "ShockchainArrowPlayer": {
+   "nome": "Shockchain Arrow",
+   "descricao": "Fire a Lightning-charged arrow that homes in on enemies afflicted by Lightning Ailments. Hitting such an enemy will cause your arrow to release a damaging shockwave and Chain towards nearby targets, with those Chaining Hits also releasing a shockwave. After the final Chain, the arrow lodges into the ground as a Lightning Rod. Consumes Shock from enemies it Hits, but not Electrocution.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Projectile",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Shockwave",
+     "tipo": "condicao",
+     "estado": "shock",
+     "modo": "adiciona",
+     "motivo": "\"Hitting such an enemy will cause your arrow to release a damaging shockwave\""
+    }
+   ]
+  },
+  "SnipePlayer": {
+   "nome": "Snipe",
+   "descricao": "Channel to charge up your bow before releasing a powerful shot. Releasing with Perfect Timing causes the arrow to explode on impact and Consume Freeze on directly Hitting. Consuming Freeze enhances the explosion.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Arrow",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Explosion",
+     "tipo": "sem_dado",
+     "motivo": "explosão só com tempo perfeito"
+    },
+    {
+     "indice": 3,
+     "rotulo": "Icy Blast",
+     "tipo": "sem_dado",
+     "motivo": "só com tempo perfeito e congelamento"
+    }
+   ]
+  },
+  "SpearOfSolarisPlayer": {
+   "nome": "Spear of Solaris",
+   "descricao": "Build Glory by inflicting Freeze, Shock or Ignite on enemies. When you have maximum Glory you may call forth the Azmeri goddess Solaris, jumping backwards and throwing your Spear in the air. On landing the spear deals heavy damage in an area, then calls a divine skybeam that pulses periodically and creates expanding Ignited Ground. Modifiers to number of Projectiles fired do not apply to this skill.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Impact",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Pulse",
+     "tipo": "sem_dado",
+     "motivo": "raio que pulsa no tempo: ritmo sem dado"
+    },
+    {
+     "indice": 3,
+     "rotulo": "Ignited Ground",
+     "tipo": "sem_dado",
+     "motivo": "chão em chamas: sem ritmo nos dados"
+    }
+   ]
+  },
+  "SpearfieldPlayer": {
+   "nome": "Spearfield",
+   "descricao": "Stab the ground causing multiple spears to burst out of the ground in front of you in a large area. The spears remain for a duration, or explode when enemies touch them, damaging and Maiming them.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Spearfield",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Explosion",
+     "tipo": "sem_dado",
+     "motivo": "lanças explodem quando o inimigo encosta"
+    }
+   ]
+  },
+  "StormLancePlayer": {
+   "nome": "Storm Lance",
+   "descricao": "Throw an electrified Spear that lodges in the ground and periodically zaps nearby enemies with Lightning bolts. If the Spear is Detonated by another Skill, it immediately unleashes a volley of bolts and expires. Consumes a Frenzy Charge if possible to fire bolts more frequently for a shorter duration, automatically Detonate at the end of its duration, and create Shocked Ground on Detonation.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Projectile",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Frenzy-Charged",
+     "tipo": "condicao",
+     "estado": "frenzy_charge",
+     "modo": "substitui",
+     "motivo": "\"Consumes a Frenzy Charge if possible to fire bolts more frequently\""
+    },
+    {
+     "indice": 3,
+     "rotulo": "Lodged Spear",
+     "tipo": "sem_dado",
+     "motivo": "lança fincada solta raios no tempo: ritmo sem dado"
+    },
+    {
+     "indice": 4,
+     "rotulo": "Detonation",
+     "tipo": "sem_dado",
+     "motivo": "só com skill detonadora"
+    }
+   ]
+  },
+  "StormcallerArrowPlayer": {
+   "nome": "Stormcaller Arrow",
+   "descricao": "Fire an arrow that embeds where it lands for a short duration. At the end of the duration, a Lightning Bolt strikes the arrow, disintegrating it and damaging enemies, with a high chance to Shock. Shocking any enemy with the Bolt also applies Shock to all enemies near the impact.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Arrow",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Bolt",
+     "tipo": "sem_dado",
+     "motivo": "raio cai na flecha fincada no chão, não no alvo"
+    }
+   ]
+  },
+  "TornadoShotPlayer": {
+   "nome": "Tornado Shot",
+   "descricao": "Fire a skyward shot that whips up a Tornado where it lands, dealing Physical damage over time and Hindering enemies standing in it. Arrows, thrown Spears and Crossbow bolts fired at the Tornado are sucked into it, causing the Tornado to spit out a ring of copied Projectiles. Copied Projectiles cannot be copied again, even by further Tornados.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Impact",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Tornado",
+     "tipo": "sem_dado",
+     "motivo": "tornado: dano no tempo para quem fica dentro"
+    }
+   ]
+  },
+  "ToxicGrowthPlayer": {
+   "nome": "Toxic Growth",
+   "descricao": "Fire a rain of Toxic Pustules into the air. The Pustules deal damage on impact, then Detonate after a delay. They can also be Poisoned, causing them to Detonate faster and more violently.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Pustules",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Explosion",
+     "tipo": "sem_dado",
+     "motivo": "pústulas caem em chuva; o alvo pode não estar onde explodem"
+    }
+   ]
+  },
+  "VineArrowPlayer": {
+   "nome": "Vine Arrow",
+   "descricao": "Fire an arrow into the air that lands after a short delay, damaging enemies and causing a plant to spring up at the impact location. The plant sprouts vines that latch onto nearby enemies, Slowing their movement speed and dealing Chaos damage over time. The plant can be Poisoned, causing it to deal more damage.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Impact",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Vines",
+     "tipo": "sem_dado",
+     "motivo": "vinhas da planta: dano no tempo sem ritmo nos dados"
+    }
+   ]
+  },
+  "WhirlingSlashPlayer": {
+   "nome": "Whirling Slash",
+   "descricao": "Perform a circular slash that kicks up a Whirlwind around you, Slowing enemies and Blinding them in its area of effect. Leaving the area collapses the storm, dealing damage and causing Knockback.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Melee",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Whirlwind",
+     "tipo": "sem_dado",
+     "motivo": "redemoinho explode ao sair dele"
+    }
+   ]
+  },
+  "WhirlwindLancePlayer": {
+   "nome": "Whirlwind Lance",
+   "descricao": "Throw a Spear with enough force to kick up a Whirlwind where it lands, Slowing enemies and Blinding them in its area of effect. Entering the Whirlwind collapses it, dealing damage and causing Knockback. Consumes a Frenzy Charge if possible to create the Whirlwind with one more than its normal maximum number of stages.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Spear",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Whirlwind",
+     "tipo": "sem_dado",
+     "motivo": "redemoinho explode quando alguém entra"
+    }
+   ]
+  },
+  "WindSerpentsFuryPlayer": {
+   "nome": "Wind Serpent's Fury",
+   "descricao": "Consume all Frenzy Charges to perform a gigantic spear thrust that Knocks Back enemies. For each Frenzy Charge consumed, a Wind Serpent follows in the spear's wake. Each Serpent also damages and Knocks Back enemies.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Thrust",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Serpent",
+     "tipo": "condicao",
+     "estado": "frenzy_charge",
+     "modo": "adiciona",
+     "motivo": "\"For each Frenzy Charge consumed, a Wind Serpent follows\""
+    }
+   ]
+  },
+  "BallLightningPlayer": {
+   "nome": "Ball Lightning",
+   "descricao": "Fire a slow-moving Projectile that moves through enemies. The Projectile itself does not Hit enemies, but repeatedly discharges bolts of Lightning at nearby enemies. Consumes a Fire Infusion if possible to slow down over time, create Ignited Ground as it travels, and explode dealing Fire damage in an Area after it dissipates.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Ball Lightning",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Fire-Infused",
+     "tipo": "condicao",
+     "estado": "fire_infusion",
+     "modo": "adiciona",
+     "motivo": "\"Consumes a Fire Infusion if possible to ... explode dealing Fire damage\""
+    },
+    {
+     "indice": 3,
+     "rotulo": "Ignited Ground",
+     "tipo": "sem_dado",
+     "motivo": "chão em chamas: sem ritmo nos dados"
+    }
+   ]
+  },
+  "BonestormPlayer": {
+   "nome": "Bonestorm",
+   "descricao": "Channel to conjure a swarm of bone spikes in the air, then release to fire them at enemies and explode. Shrapnel Impales enemies Hit, causing subsequent Attack Hits against those targets to deal extra damage. Consumes your Power Charges to cause much larger explosions.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Projectile",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Explosion",
+     "tipo": "soma",
+     "motivo": "\"release to fire them at enemies and explode\": cada espinho explode ao acertar"
+    }
+   ]
+  },
+  "CometPlayer": {
+   "nome": "Comet",
+   "descricao": "Call down a mass of ice from the sky, dealing high damage at the targeted location. Targeting close to you will cause you to jump back as you cast. Consumes a Fire Infusion if possible to cause a devastating blast of ice and fire.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Comet",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Fire-Infused",
+     "tipo": "condicao",
+     "estado": "fire_infusion",
+     "modo": "substitui",
+     "motivo": "\"Consumes a Fire Infusion if possible to cause a devastating blast\""
+    }
+   ]
+  },
+  "EmberFusilladePlayer": {
+   "nome": "Ember Fusillade",
+   "descricao": "Conjure a blazing Ember that hovers above you. After a short duration, the Ember launches at an enemy, dealing Fire damage in an area on impact and prioritising the last enemy targeted. Recasting this spell resets the duration for all active Embers. Multiple Embers fired in the same Fusillade will attempt to target different enemies. Consumes a Lightning Infusion if possible to cause the entire Fusillade to create beams that Chain to enemies.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Projectile",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Explosion",
+     "tipo": "soma",
+     "motivo": "\"dealing Fire damage in an area on impact\""
+    },
+    {
+     "indice": 3,
+     "rotulo": "Beam",
+     "tipo": "condicao",
+     "estado": "lightning_infusion",
+     "modo": "adiciona",
+     "motivo": "\"Consumes a Lightning Infusion if possible to cause the entire Fusillade to create beams\""
+    }
+   ]
+  },
+  "UniqueDuskVigilTriggeredBlazingClusterPlayer": {
+   "nome": "Ember Fusillade",
+   "descricao": "Conjure a blazing Ember that hovers above you. After a short duration, the Ember launches at an enemy, dealing Fire damage in an area on impact and prioritising the last enemy targeted. Recasting this spell resets the duration for all active Embers. Multiple Embers fired in the same Fusillade will attempt to target different enemies. Consumes a Lightning Infusion if possible to cause the entire Fusillade to create beams that Chain to enemies.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Ember Fusillade",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Explosion",
+     "tipo": "soma",
+     "motivo": "\"dealing Fire damage in an area on impact\""
+    },
+    {
+     "indice": 3,
+     "rotulo": "Beam",
+     "tipo": "condicao",
+     "estado": "lightning_infusion",
+     "modo": "adiciona",
+     "motivo": "\"Consumes a Lightning Infusion if possible to cause the entire Fusillade to create beams\""
+    }
+   ]
+  },
+  "EssenceDrainPlayer": {
+   "nome": "Essence Drain",
+   "descricao": "Fire a Projectile that applies a powerful Chaos damage over time debuff to enemies it hits.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Projectile",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Damage over Time",
+     "tipo": "soma",
+     "motivo": "\"applies a powerful Chaos damage over time debuff to enemies it hits\""
+    }
+   ]
+  },
+  "FallingThunderPlayer": {
+   "nome": "Falling Thunder",
+   "descricao": "Suffuse your Quarterstaff with electrical energy, then Slam the ground to deal damage in a large cone in front of you. Consumes your Power Charges to fire Lightning Projectiles forwards from the impact.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Melee",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Projectile",
+     "tipo": "condicao",
+     "estado": "power_charge",
+     "modo": "adiciona",
+     "motivo": "\"Consumes your Power Charges to fire Lightning Projectiles\""
+    }
+   ]
+  },
+  "FireballPlayer": {
+   "nome": "Fireball",
+   "descricao": "Launch a large ball of Fire which explodes on impact. The explosion Consumes a Fire Infusion if possible to launch a ring of smaller firebolts.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Projectile",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Explosion",
+     "tipo": "soma",
+     "motivo": "\"explodes on impact\""
+    },
+    {
+     "indice": 3,
+     "rotulo": "Firebolts",
+     "tipo": "condicao",
+     "estado": "fire_infusion",
+     "modo": "adiciona",
+     "motivo": "\"The explosion Consumes a Fire Infusion if possible to launch a ring of smaller firebolts\""
+    }
+   ]
+  },
+  "FirestormPlayer": {
+   "nome": "Firestorm",
+   "descricao": "Rain a storm of flaming bolts over the targeted area. Can Consume all three types of Elemental Infusion, creating a much larger storm when Fire-Infused, causing lightning bolts when Lightning-Infused, and raining ice bolts when Cold-Infused.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Firestorm",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Ice Bolts",
+     "tipo": "condicao",
+     "estado": "cold_infusion",
+     "modo": "adiciona",
+     "motivo": "\"raining ice bolts when Cold-Infused\""
+    },
+    {
+     "indice": 3,
+     "rotulo": "Lightning Bolts",
+     "tipo": "condicao",
+     "estado": "lightning_infusion",
+     "modo": "adiciona",
+     "motivo": "\"causing lightning bolts when Lightning-Infused\""
+    }
+   ]
+  },
+  "FlameWallPlayer": {
+   "nome": "Flame Wall",
+   "descricao": "Create a wall of Fire in front of you, which Ignites everything within its area. Any Projectiles fired through the wall by you and Allies deal added Fire damage. Consumes a Lightning Infusion if possible to also add Lightning damage to the Projectiles.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Wall",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Projectile Damage",
+     "tipo": "sem_dado",
+     "motivo": "dano somado aos projéteis que passam pela parede, não é golpe próprio"
+    }
+   ]
+  },
+  "FrostDartsPlayer": {
+   "nome": "Frost Darts",
+   "descricao": "Conjures a number of icy Projectiles that launch towards the target. Projectiles that Hit a Chilled or Frozen target create chunks of ice that deal additional damage on impacting the ground. Consumes a Cold Infusion if possible to cause each Projectile to lodge into the enemy then explode.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Projectile",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Explosion",
+     "tipo": "condicao",
+     "estado": "cold_infusion",
+     "modo": "adiciona",
+     "motivo": "\"Consumes a Cold Infusion if possible to cause each Projectile to lodge into the enemy then explode\""
+    },
+    {
+     "indice": 3,
+     "rotulo": "Ice Chunk",
+     "tipo": "condicao",
+     "estado": "chill",
+     "modo": "adiciona",
+     "motivo": "\"Projectiles that Hit a Chilled or Frozen target create chunks of ice\""
+    }
+   ]
+  },
+  "FrostWallPlayer": {
+   "nome": "Frost Wall",
+   "descricao": "Create a wall of Ice Crystals which holds back enemies. The Crystals explode if sufficiently damaged, or if pushed hard enough, damaging nearby enemies. Consumes a Lightning Infusion if possible to add another Lightning explosion if destroyed.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Frost Wall",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Lightning-Infused",
+     "tipo": "sem_dado",
+     "motivo": "explode só se os cristais forem destruídos"
+    }
+   ]
+  },
+  "FrostboltPlayer": {
+   "nome": "Frostbolt",
+   "descricao": "Fire a slow-moving Piercing Projectile that is effective at Chilling enemies and explodes on colliding with terrain.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Projectile",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Explosion",
+     "tipo": "sem_dado",
+     "motivo": "\"explodes on colliding with terrain\": atravessa inimigos, explode na parede"
+    }
+   ]
+  },
+  "FrozenLocusPlayer": {
+   "nome": "Frozen Locus",
+   "descricao": "Leap backward and crack the ground with your staff to call forth an Ice Crystal which can be damaged by you and enemies. If the Crystal is destroyed it causes an icy explosion. This skill can be used while using other skills.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Crystal",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Explosion",
+     "tipo": "sem_dado",
+     "motivo": "explode só se o cristal for destruído"
+    }
+   ]
+  },
+  "GatheringStormPlayer": {
+   "nome": "Gathering Storm",
+   "descricao": "Flip backward and Channel to charge your Quarterstaff with Lightning. Releasing causes you to dash towards the target location, damaging enemies along the way. Releasing with Perfect Timing performs a Lightning-assisted dash that releases shockwaves from enemies you dash through. Perfectly Timed dash also explodes Tempest Bells on hit creating a shockwave that deals more damage and has a larger area, leaving Shocked Ground in its wake. This skill cannot be Ancestrally Boosted.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Normal Dash",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Perfect Dash",
+     "tipo": "alternativa",
+     "motivo": "tempo perfeito"
+    },
+    {
+     "indice": 3,
+     "rotulo": "Shockwave",
+     "tipo": "alternativa",
+     "motivo": "tempo perfeito"
+    },
+    {
+     "indice": 4,
+     "rotulo": "Tempest Shockwave",
+     "tipo": "alternativa",
+     "motivo": "com sino"
+    }
+   ]
+  },
+  "GlacialCascadePlayer": {
+   "nome": "Glacial Cascade",
+   "descricao": "Sweep your Quarterstaff upwards, releasing an icy fissure which deals damage in a series of bursts culminating in a large spike. Frozen enemies hit by the final spike are dealt heavy damage but the Freeze is Consumed. Ice Crystals hit by the final spike explode.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Wave",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Final Burst",
+     "tipo": "soma",
+     "motivo": "\"a series of bursts culminating in a large spike\": a ponta final vem em todo uso"
+    }
+   ]
+  },
+  "HeraldOfIcePlayer": {
+   "nome": "Herald of Ice",
+   "descricao": "While active, Shattering an enemy with a non-Herald Attack Hit will cause an icy explosion that deals Attack damage to surrounding enemies.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Buff",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Explosion",
+     "tipo": "sem_dado",
+     "motivo": "explosão só ao estilhaçar inimigo"
+    }
+   ]
+  },
+  "IceNovaPlayer": {
+   "nome": "Ice Nova",
+   "descricao": "Conjure a wave of ice in all directions, Knocking Back enemies based on how close they are to you. Casting Ice Nova targeting near a Frostbolt Projectile will cause it to originate from the Frostbolt instead of you. Consumes a Cold Infusion if possible to leave a patch of Chilled Ground.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Ice Nova",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Cold-Infused",
+     "tipo": "sem_dado",
+     "motivo": "parte com infusão de frio: a descrição só fala de chão gelado"
+    }
+   ]
+  },
+  "IceStrikePlayer": {
+   "nome": "Ice Strike",
+   "descricao": "Perform a fast icy Strike. Using this Attack three times in quick succession causes a final strike that is slower and more powerful.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Normal Strikes",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Third Strike",
+     "tipo": "sem_dado",
+     "motivo": "terceiro golpe da sequência: ritmo sem dado"
+    }
+   ]
+  },
+  "IncineratePlayer": {
+   "nome": "Incinerate",
+   "descricao": "Gain fuel by spending Mana on any Skill, then use the accumulated fuel to conjure a torrent of Fire from your hand, Igniting enemies in front of you. The flames grow stronger the longer you Channel. Consumes a Fire Infusion if possible to also create Ignited Ground. Cannot gain fuel while using this skill.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Incinerate",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Ignited Ground",
+     "tipo": "sem_dado",
+     "motivo": "chão em chamas: sem ritmo nos dados"
+    }
+   ]
+  },
+  "SiphoningStrikePlayer": {
+   "nome": "Siphoning Strike",
+   "descricao": "Dash to a target and Strike them with your Quarterstaff. If the target is Shocked, Consume their Shock to release a Lightning shockwave around the target and grant you a Power Charge. This skill cannot be Ancestrally Boosted.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Dash",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Shockwave",
+     "tipo": "condicao",
+     "estado": "shock",
+     "modo": "adiciona",
+     "motivo": "\"If the target is Shocked, Consume their Shock to release a Lightning shockwave\""
+    }
+   ]
+  },
+  "SnapPlayer": {
+   "nome": "Snap",
+   "descricao": "Consume the elemental energy from a Frozen, Shocked or Ignited enemy, creating an elemental blast that leaves behind an Infusion Remnant. The blast will spread to other enemies affected by the same Ailment, but those blasts cannot spread further. Can also be cast on a Frostbolt to create a larger cold blast.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Cold",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Lightning",
+     "tipo": "alternativa",
+     "motivo": "tipo de explosão depende da condição consumida"
+    },
+    {
+     "indice": 3,
+     "rotulo": "Fire",
+     "tipo": "alternativa",
+     "motivo": "tipo de explosão depende da condição consumida"
+    }
+   ]
+  },
+  "SparkPlayer": {
+   "nome": "Spark",
+   "descricao": "Launch a spray of sparking Projectiles that travel erratically along the ground until they hit an enemy or expire. Consumes a Cold Infusion if possible to fire many sparks in a circle.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Base",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Cold-Infused",
+     "tipo": "condicao",
+     "estado": "cold_infusion",
+     "modo": "substitui",
+     "motivo": "\"Consumes a Cold Infusion if possible to fire many sparks in a circle\""
+    }
+   ]
+  },
+  "UniqueEarthboundTriggeredSparkPlayer": {
+   "nome": "Spark",
+   "descricao": "Launch a spray of sparking Projectiles that travel erratically along the ground until they hit an enemy or expire. Consumes a Cold Infusion if possible to fire many sparks in a circle.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Spark",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Cold-Infused",
+     "tipo": "condicao",
+     "estado": "cold_infusion",
+     "modo": "substitui",
+     "motivo": "\"Consumes a Cold Infusion if possible to fire many sparks in a circle\""
+    }
+   ]
+  },
+  "TempestBellPlayer": {
+   "nome": "Tempest Bell",
+   "descricao": "Build Combo by successfully Striking Enemies with other skills. After reaching maximum Combo, use this skill to cause the Bell on your staff to grow to massive size as you drop it on the ground. The Bell damages enemies on impact and can be Hit by your skills, creating a damaging shockwave. Elemental Ailments applied to the Bell cause its shockwaves to deal extra damage of the corresponding type, and Hits which would have caused Knockback increase the area of effect of the shockwaves.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Tempest Bell",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Impact",
+     "tipo": "sem_dado",
+     "motivo": "sino: golpes dependem de outras skills"
+    },
+    {
+     "indice": 3,
+     "rotulo": "Shockwave",
+     "tipo": "sem_dado",
+     "motivo": "ondas só quando outras skills acertam o sino"
+    }
+   ]
+  },
+  "TempestFlurryPlayer": {
+   "nome": "Tempest Flurry",
+   "descricao": "Perform a series of aggressive Strikes. When used in quick succession, the third use Strikes three times, and the fourth use performs a Final Strike that calls down a powerful Shocking bolt.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Normal Strikes",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Third Strike",
+     "tipo": "sem_dado",
+     "motivo": "golpes da sequência: ritmo sem dado"
+    },
+    {
+     "indice": 3,
+     "rotulo": "Fourth Strike",
+     "tipo": "sem_dado",
+     "motivo": "golpe final da sequência: ritmo sem dado"
+    }
+   ]
+  },
+  "VaultingImpactPlayer": {
+   "nome": "Vaulting Impact",
+   "descricao": "Leap forward and Slam the ground, sending out a shockwave. The shockwave applies Broken Stance to Dazed enemies, causing any Hits against those enemies to deal extra damage.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Vaulting Impact",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Vs Dazed",
+     "tipo": "condicao",
+     "estado": "daze",
+     "modo": "substitui",
+     "motivo": "\"applies Broken Stance to Dazed enemies\""
+    }
+   ]
+  },
+  "BladeVortexPlayer": {
+   "nome": "Blade Vortex",
+   "descricao": "Channel to periodically Extract Impales from targets in a large radius around you, creating blades that are pulled into orbit around you. These blades disintegrate after Hitting enemies a fixed number of times, but continue orbiting if you stop Channelling. Your weapon also orbits you as a blade while Channelling, but returns to your hand when you stop.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Extraction",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Blades",
+     "tipo": "sem_dado",
+     "motivo": "lâminas em órbita: ritmo sem dado"
+    },
+    {
+     "indice": 3,
+     "rotulo": "Enhanced Blades",
+     "tipo": "sem_dado",
+     "motivo": "lâminas em órbita: ritmo sem dado"
+    }
+   ]
+  },
+  "BladeOfNightPlayer": {
+   "nome": "Blade of Night",
+   "descricao": "Cleave with your dagger, Triggering Grasp of Darkness on enemies Hit. When Ambushing, dash to your target and Hit all enemies within a wide swathe.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Normal Strikes",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Ambushing",
+     "tipo": "alternativa",
+     "motivo": "só emboscando"
+    }
+   ]
+  },
+  "ClusterTrapPlayer": {
+   "nome": "Cluster Trap",
+   "descricao": "",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Trap",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Projectiles",
+     "tipo": "sem_dado",
+     "motivo": "projéteis da armadilha espalham"
+    }
+   ]
+  },
+  "ConcussiveTrapPlayer": {
+   "nome": "Concussive Trap",
+   "descricao": "",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Shockwave",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Icy Blast",
+     "tipo": "sem_dado",
+     "motivo": "variante da armadilha"
+    },
+    {
+     "indice": 3,
+     "rotulo": "Embers",
+     "tipo": "sem_dado",
+     "motivo": "variante da armadilha"
+    }
+   ]
+  },
+  "EtherealKnivesPlayer": {
+   "nome": "Ethereal Knives",
+   "descricao": "Flip backwards and throw a fan of daggers, multiple of which can Hit the same target, damaging and Impaling them. Using this Skill from Stealth does not break Stealth or backflip, and throws spectral knives in a tighter spread. The spectral knives do not Hit targets or deal damage, but inflict powerful Spectral Impales.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Standard",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Stealth",
+     "tipo": "alternativa",
+     "motivo": "uso em furtividade não causa dano"
+    }
+   ]
+  },
+  "FreezingTrapPlayer": {
+   "nome": "Freezing Trap",
+   "descricao": "",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Primary Explosion",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Small Explosions",
+     "tipo": "sem_dado",
+     "motivo": "explosões pequenas espalham"
+    }
+   ]
+  },
+  "PestilentVolleyPlayer": {
+   "nome": "Pestilent Volley",
+   "descricao": "Jump back and throw multiple knives, which stick into their target or terrain and explode after a short delay. Knives lodged in a Poisoned enemy create a Gas Cloud in the same area, Spreading the strongest Poison affecting the enemy the knife lodged in as Necrotic Poison. The cloud will explode if hit by a Detonator Skill, creating a fiery blast.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Projectiles",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Gas Cloud",
+     "tipo": "sem_dado",
+     "motivo": "nuvem de gás: sem ritmo nos dados"
+    },
+    {
+     "indice": 3,
+     "rotulo": "Gas Explosion",
+     "tipo": "sem_dado",
+     "motivo": "só com skill detonadora"
+    }
+   ]
+  },
+  "PoisonTrapPlayer": {
+   "nome": "Poison Trap",
+   "descricao": "",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Gas Cloud",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Explosion",
+     "tipo": "sem_dado",
+     "motivo": "explosão da armadilha: sem dado de quando"
+    }
+   ]
+  },
+  "VipersBitePlayer": {
+   "nome": "Viper's Bite",
+   "descricao": "Lunge forward and stab a target with a venom-coated blade. If the target is Poisoned, all regular Poison on the target is transformed into Necrotic Poison and its duration is refreshed. Targets that are heavily Poisoned are highlighted, and stabbing one of these targets will lure a massive serpent to attack them, inflicting even more Necrotic Poison. The serpent deals damage when it emerges and again when its jaws slam shut.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Strike",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Serpent",
+     "tipo": "sem_dado",
+     "motivo": "serpente só em alvo muito envenenado (limite sem dado)"
+    }
+   ]
+  },
+  "BoneshatterPlayer": {
+   "nome": "Boneshatter",
+   "descricao": "Attack enemies with a melee Strike. The Strike will cause a Heavy Stun on enemies that are Primed for Stun. Heavy Stunning enemies creates a Shockwave, dealing a large amount of damage in an area and granting an Endurance Charge, with higher Rarity monsters granting additional Charges.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Initial Strike",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Shockwave",
+     "tipo": "condicao",
+     "estado": "heavy_stun",
+     "modo": "adiciona",
+     "motivo": "\"Heavy Stunning enemies creates a Shockwave\""
+    }
+   ]
+  },
+  "ClusterGrenadePlayer": {
+   "nome": "Cluster Grenade",
+   "descricao": "Fire a bouncing Grenade that explodes when its fuse expires, throwing out a ring of mini Grenades that explode when they come to a stop.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Primary Grenade",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Mini Grenades",
+     "tipo": "outros_alvos",
+     "motivo": "\"throwing out a ring of mini Grenades\""
+    }
+   ]
+  },
+  "WolfCrossSlashPlayer": {
+   "nome": "Cross Slash",
+   "descricao": "Shapeshift into a Werewolf and leap backwards as you gouge the ground with both claws. Enemies can be Hit separately by both gouges. Hitting a Marked enemy with both gouges will Activate the Mark and cause an additional shockwave. Fragments will be pulled into the location where the gouges cross and explode immediately. This skill can be used while using other skills to interrupt them.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Cross Slash",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Shockwave",
+     "tipo": "condicao",
+     "estado": "mark",
+     "modo": "adiciona",
+     "motivo": "\"Hitting a Marked enemy with both gouges will Activate the Mark and cause an additional shockwave\""
+    }
+   ]
+  },
+  "EarthquakePlayer": {
+   "nome": "Earthquake",
+   "descricao": "Smash the ground, dealing damage in an area and leaving behind Jagged Ground that slows enemies. The Jagged Ground erupts in a powerful Aftershock after its Detonation Time. Cannot create Jagged Ground if you already have the maximum number of active patches.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Impact",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Aftershock",
+     "tipo": "soma",
+     "motivo": "\"The Jagged Ground erupts in a powerful Aftershock after its Detonation Time\""
+    }
+   ]
+  },
+  "EarthshatterPlayer": {
+   "nome": "Earthshatter",
+   "descricao": "Slam the ground, sending out a fissure that deals area damage to enemies it passes under and thrusts an Earthen pillar from the ground when it ends. Warcries performed near the Earthen pillar will cause it to shatter, damaging surrounding enemies.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Slam",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Explosion",
+     "tipo": "sem_dado",
+     "motivo": "só explode com grito de guerra perto"
+    }
+   ]
+  },
+  "ForgeHammerPlayer": {
+   "nome": "Forge Hammer",
+   "descricao": "Hurl a fiery hammer that Slams into the ground and lodges there. While the hammer is lodged in the ground, reusing this Skill recalls the hammer and resets the Skill's cooldown. Alternatively, using a Warcry near the lodged hammer causes it to shatter, releasing a number of Molten Fissures in a spiral.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Impact",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Fissures",
+     "tipo": "sem_dado",
+     "motivo": "fendas só com grito de guerra perto"
+    }
+   ]
+  },
+  "FuriousSlamPlayer": {
+   "nome": "Furious Slam",
+   "descricao": "Shapeshift into a Bear and Slam the ground with great force, causing a pair of shockwaves. Can spend Rage to create larger shockwaves that leave behind Jagged Ground.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Base",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Enraged",
+     "tipo": "condicao",
+     "estado": "rage",
+     "modo": "substitui",
+     "motivo": "\"Can spend Rage to create larger shockwaves\""
+    }
+   ]
+  },
+  "ToxicGrenadePlayer": {
+   "nome": "Gas Grenade",
+   "descricao": "Fire a bouncing Grenade that causes a burst of Poison gas when its fuse expires, damaging enemies and leaving behind a growing gas cloud that inflicts Necrotic Poison on enemies within it. Detonator skills will cause the cloud to explode in a fiery blast.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Primary Grenade",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Gas Cloud",
+     "tipo": "sem_dado",
+     "motivo": "nuvem de gás: sem ritmo nos dados"
+    },
+    {
+     "indice": 3,
+     "rotulo": "Explosion",
+     "tipo": "sem_dado",
+     "motivo": "só com skill detonadora"
+    }
+   ]
+  },
+  "HeraldOfAshPlayer": {
+   "nome": "Herald of Ash",
+   "descricao": "While active, enemies you sufficiently Overkill with non-Herald Attacks will cause an explosion that Ignites nearby enemies based on the Overkill damage dealt.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Buff",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Explosion",
+     "tipo": "sem_dado",
+     "motivo": "explosão só ao matar com sobra de dano"
+    }
+   ]
+  },
+  "HeraldOfBloodPlayer": {
+   "nome": "Herald of Blood",
+   "descricao": "While active, Bleeding deals increased damage and killing an enemy with Blood Loss will cause a bloody explosion that deals Physical Attack damage to surrounding enemies. This damage is not based on your Weapon, but is partially based on their accumulated Blood Loss.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Buff",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Explosion",
+     "tipo": "sem_dado",
+     "motivo": "explosão só ao matar inimigo com Blood Loss"
+    }
+   ]
+  },
+  "ExplosiveShotPlayer": {
+   "nome": "Explosive Shot",
+   "descricao": "Fire a flaming bolt that explodes on impact. The explosion will cause a secondary Fire damage explosion from each Ignited target Hit, and cause any Grenades in its area of effect to also explode.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Projectile",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Explosion",
+     "tipo": "soma",
+     "motivo": "\"Fire a flaming bolt that explodes on impact\""
+    }
+   ]
+  },
+  "FragmentationRoundsPlayer": {
+   "nome": "Fragmentation Rounds",
+   "descricao": "Fire Piercing bolts that fragment in flight. Bolts that hit a Frozen enemy Consume the Freeze and cause an explosion of ice shards. These fragments can Merge.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Projectile",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Vs Frozen",
+     "tipo": "condicao",
+     "estado": "freeze",
+     "modo": "adiciona",
+     "motivo": "\"Bolts that hit a Frozen enemy Consume the Freeze and cause an explosion\""
+    }
+   ]
+  },
+  "GalvanicRoundsPlayer": {
+   "nome": "Galvanic Rounds",
+   "descricao": "Rapidly fire charged bolts which emit Chaining Lightning beams when they Hit enemies. Can fire a limited number of bolts before needing to Reload.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Projectile",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Beam",
+     "tipo": "outros_alvos",
+     "motivo": "\"emit Chaining Lightning beams when they Hit enemies\""
+    }
+   ]
+  },
+  "GlacialBoltPlayer": {
+   "nome": "Glacial Bolt",
+   "descricao": "Fire an icy bolt that creates two walls of Ice Crystals at the end of its flight.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Projectile",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Wall",
+     "tipo": "sem_dado",
+     "motivo": "paredes de cristal no fim do voo"
+    }
+   ]
+  },
+  "HighVelocityRoundsPlayer": {
+   "nome": "High Velocity Rounds",
+   "descricao": "Fire a powerful Piercing bolt that applies Riven Armour to enemies with Fully Broken Armour, causing any Hits against those enemies to deal extra damage.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Projectile",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Vs Armour Broken",
+     "tipo": "condicao",
+     "estado": "armour_break",
+     "modo": "substitui",
+     "motivo": "\"applies Riven Armour to enemies with Fully Broken Armour\""
+    }
+   ]
+  },
+  "IceShardsPlayer": {
+   "nome": "Ice Shards",
+   "descricao": "Rapidly fire icy bolts at the ground, leaving a shard of ice at the impact location that arms after a duration. After arming, the ice shards explode when enemies step on them, dealing more damage the longer they have been armed, up to a maximum. Can fire a limited number of bolts before needing to Reload.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Projectile",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Shard",
+     "tipo": "sem_dado",
+     "motivo": "estilhaço no chão explode quando alguém pisa"
+    }
+   ]
+  },
+  "PlasmaBlastPlayer": {
+   "nome": "Plasma Blast",
+   "descricao": "Channel to charge an unstable bolt. The bolt deals devastating damage and explodes on hitting terrain, but cannot be fired at all unless fully charged. Additional Projectiles are fired in a spread, unlike other Crossbow Skills.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Projectile",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Explosion",
+     "tipo": "sem_dado",
+     "motivo": "\"explodes on hitting terrain\""
+    }
+   ]
+  },
+  "ShockburstShardsPlayer": {
+   "nome": "Shockburst Shards",
+   "descricao": "Rapidly fire charged bolts that fragment in flight, releasing damaging pulses upon Hitting an enemy affected by a Lightning Ailment. Can fire a limited number of bursts before needing to Reload. These fragments can Merge.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Projectile",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Pulse",
+     "tipo": "condicao",
+     "estado": "shock",
+     "modo": "adiciona",
+     "motivo": "\"releasing damaging pulses upon Hitting an enemy affected by a Lightning Ailment\""
+    }
+   ]
+  },
+  "SiegeCascadePlayer": {
+   "nome": "Siege Cascade",
+   "descricao": "Aim skyward and fires an enemy-seeking payload which drops a bolt near every enemy in the target area. These bolts lodge in the ground and explode after a short delay.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Impact",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Explosion",
+     "tipo": "soma",
+     "motivo": "\"These bolts lodge in the ground and explode after a short delay\""
+    }
+   ]
+  },
+  "StormblastBoltsPlayer": {
+   "nome": "Stormblast Bolts",
+   "descricao": "Aims skyward and fires charged bolts that land around the target location, dealing damage and lodging in the ground for a duration. Lightning beams and Detonator Skills will cause these bolts to explode. Can fire a limited number of bolts before needing to Reload.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Impact",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Explosion",
+     "tipo": "sem_dado",
+     "motivo": "só explode com feixe de raio ou skill detonadora"
+    }
+   ]
+  },
+  "MoltenBlastPlayer": {
+   "nome": "Molten Blast",
+   "descricao": "Gouge molten rock from the ground and fling it at the target. The Projectile explodes on collision, damaging enemies and scattering shrapnel in a cone behind it.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Projectile",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Shrapnel",
+     "tipo": "outros_alvos",
+     "motivo": "\"scattering shrapnel in a cone behind it\""
+    }
+   ]
+  },
+  "OilBarragePlayer": {
+   "nome": "Oil Barrage",
+   "descricao": "Shapeshift into a Wyvern and spit Oil at enemies, creating Oil Ground where the Projectiles land. Consumes Power Charges if possible to instead Channel a sustained barrage of electrified Oil that does not create Oil Ground. Projectiles are fired in sequence, allowing multiple Projectiles to Hit the same target.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Base",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Oil Ground",
+     "tipo": "sem_dado",
+     "motivo": "chão de óleo: sem ritmo nos dados"
+    },
+    {
+     "indice": 3,
+     "rotulo": "Empowered",
+     "tipo": "condicao",
+     "estado": "power_charge",
+     "modo": "substitui",
+     "motivo": "\"Consumes Power Charges if possible to instead Channel a sustained barrage\""
+    }
+   ]
+  },
+  "OilGrenadePlayer": {
+   "nome": "Oil Grenade",
+   "descricao": "Fire a bouncing Grenade that bursts in a spray of Oil when the fuse expires or when it impacts an Enemy, dealing minimal damage but covering the ground and nearby enemies in Oil. Oil created this way can be Ignited by Detonator Skills or Ignited Ground.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Primary Grenade",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Oil Ground",
+     "tipo": "sem_dado",
+     "motivo": "chão de óleo: sem ritmo nos dados"
+    }
+   ]
+  },
+  "PerfectStrikePlayer": {
+   "nome": "Perfect Strike",
+   "descricao": "Channel to charge up your weapon with Fire. Releasing with Perfect Timing will create a damaging wave of intense Fire.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Normal Strikes",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Perfect Strike",
+     "tipo": "alternativa",
+     "motivo": "só com tempo perfeito"
+    }
+   ]
+  },
+  "RollingSlamPlayer": {
+   "nome": "Rolling Slam",
+   "descricao": "Slam the ground to Stun enemies and knock them away, then continue forward and perform a devastating second Slam.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Rolling Slam",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "First Slam",
+     "tipo": "sem_dado",
+     "motivo": "divisão entre as duas batidas: sem dado"
+    },
+    {
+     "indice": 3,
+     "rotulo": "Second Slam",
+     "tipo": "sem_dado",
+     "motivo": "divisão entre as duas batidas: sem dado"
+    }
+   ]
+  },
+  "ShieldChargePlayer": {
+   "nome": "Shield Charge",
+   "descricao": "Channel to charge in the target direction. You will crash into enemies on your path, stopping your charge and dealing damage to enemies in an area, and extra damage to the enemies you collided with. While charging, your Shield is raised and you will Block all incoming Blockable hits.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Area of Effect",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Collision",
+     "tipo": "soma",
+     "motivo": "\"extra damage to the enemies you collided with\": o alvo da colisão leva os dois"
+    }
+   ]
+  },
+  "StampedePlayer": {
+   "nome": "Stampede",
+   "descricao": "Charge forward, cracking the earth and leaving a patch of Jagged Ground with every footstep. At the end of your charge, a massive leaping Slam damages enemies and causes all nearby patches of Jagged Ground to explode, damaging enemies standing on them. The speed of this Skill is affected by movement speed instead of Attack speed.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Footsteps",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Slam",
+     "tipo": "sem_dado",
+     "motivo": "número de passos sem dado"
+    },
+    {
+     "indice": 3,
+     "rotulo": "Explosion",
+     "tipo": "sem_dado",
+     "motivo": "só pega quem está no chão rachado"
+    }
+   ]
+  },
+  "SunderPlayer": {
+   "nome": "Sunder",
+   "descricao": "Slam the ground, creating a roiling fissure that damages enemies in a sequence of areas in front of you. A number of enemies hit by the wave will release a shockwave, damaging other enemies. Hitting an enemy with Fully Broken Armour applies Sundered Armour, making it take additional increased Physical damage.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Wave",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Shockwave",
+     "tipo": "outros_alvos",
+     "motivo": "\"release a shockwave, damaging other enemies\""
+    }
+   ]
+  },
+  "SuperchargedSlamPlayer": {
+   "nome": "Supercharged Slam",
+   "descricao": "Channel to charge up a heavy swing, drawing earth from the ground to enlarge your mace. Release to Slam the ground, dealing damage in an area around the impact, followed by Aftershocks dealing damage in a larger area. This Skill has its own Attack time, which is not affected by your weapon's attack speed and cannot be modified.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Impact",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Aftershock",
+     "tipo": "soma",
+     "motivo": "\"followed by Aftershocks dealing damage in a larger area\""
+    }
+   ]
+  },
+  "VolcanoPlayer": {
+   "nome": "Volcano",
+   "descricao": "Uplift a volcano from the earth, damaging enemies standing on it and releasing a spray of molten Projectiles. While the volcano persists, Slamming it will cause another Projectile spray. Channelling this Skill for longer makes the initial eruption more violent, but does not affect subsequent Projectile sprays.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Eruption",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Projectiles",
+     "tipo": "soma",
+     "motivo": "\"releasing a spray of molten Projectiles\": em todo uso. Não diz se todos caem no mesmo alvo (teto)"
+    }
+   ]
+  },
+  "WingBlastPlayer": {
+   "nome": "Wing Blast",
+   "descricao": "Shapeshift into a Wyvern and launch yourself backwards with a powerful wingbeat that Knocks Back enemies. Enemies Primed for Heavy Stun will be stunned, release a shockwave, and have a chance to grant you a Power Charge. This skill can be used while using other skills to interrupt them.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Wing Blast",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Shockwave",
+     "tipo": "condicao",
+     "estado": "heavy_stun",
+     "modo": "adiciona",
+     "motivo": "\"Enemies Primed for Heavy Stun will be stunned, release a shockwave\""
+    }
+   ]
+  },
+  "BladePlungePlayer": {
+   "nome": "Blade Plunge",
+   "descricao": "Plunge your blade into the ground, damaging nearby targets and sending out multiple fissures that Trigger Buried Blade when they end. All Buried Blades explode after you finish Channelling. Channelling for an additional attack time primes the Buried Blades, causing their explosions to deal more damage in a larger area. Using this Skill from Blood Stance or Sand Stance creates Blood Pools or sand disks around the Buried Blades, damaging nearby enemies for as long as you hold the Skill.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Blade Plunge",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Explosion",
+     "tipo": "sem_dado",
+     "motivo": "lâminas enterradas: número sem dado"
+    },
+    {
+     "indice": 3,
+     "rotulo": "Lightning Bolts",
+     "tipo": "sem_dado",
+     "motivo": "só em postura"
+    },
+    {
+     "indice": 4,
+     "rotulo": "Blood Ground",
+     "tipo": "sem_dado",
+     "motivo": "só em postura"
+    },
+    {
+     "indice": 5,
+     "rotulo": "Sand Disks",
+     "tipo": "sem_dado",
+     "motivo": "só em postura"
+    }
+   ]
+  },
+  "ChannelledBloodiedBladePlayer": {
+   "nome": "Bloodied Blade",
+   "descricao": "Whirl forward and perform two slashing Strikes. Hitting a Parried target Consumes the Debuff to cause an explosion of gore that inflicts Bleeding, and expending a Frenzy Charge to use this Skill causes the explosion from every target Hit. Holding down the Skill places you in Ready Stance, or Blood Stance if it Consumed Parried or expended a Frenzy Charge.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Strikes",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Explosion",
+     "tipo": "condicao",
+     "estado": "parried",
+     "modo": "adiciona",
+     "motivo": "\"Hitting a Parried target Consumes the Debuff to cause an explosion of gore\""
+    }
+   ]
+  },
+  "ChargedSlashPlayer": {
+   "nome": "Charged Slash",
+   "descricao": "Slash in front of you, dealing Shocking Hits. If used from Ready Stance, instead perform a spinning slash that creates Chaining Projectiles of electricity. Charges Buried Blades on Hit.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Base",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Readied Spin",
+     "tipo": "alternativa",
+     "motivo": "só de Ready Stance"
+    },
+    {
+     "indice": 3,
+     "rotulo": "Projectiles",
+     "tipo": "alternativa",
+     "motivo": "só de Ready Stance"
+    }
+   ]
+  },
+  "CyclonePlayer": {
+   "nome": "Cyclone",
+   "descricao": "Channel to spin rapidly, damaging targets around you and moving forward. Overlapping an Elemental Ground Surface takes on that Element, applying the Elemental Ground Surface's Debuff to enemies Hit. Using this Skill from Blood or Sand Stances causes blood waves or sand disks to fly out for the first few seconds of Channelling, and spinning over Blood Ground causes it to become Blood-Enhanced.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Cyclone",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Sand-Enhanced",
+     "tipo": "sem_dado",
+     "motivo": "só em postura"
+    },
+    {
+     "indice": 3,
+     "rotulo": "Blood-Enhanced",
+     "tipo": "sem_dado",
+     "motivo": "só em postura"
+    }
+   ]
+  },
+  "EarthrendPlayer": {
+   "nome": "Earthrend",
+   "descricao": "Gouge the ground with your sword, creating a damaging fissure that causes a blade to erupt at its terminus. If used from Ready Stance, instead create a series of blades along the length of the fissure.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Fissures",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Earthrend",
+     "tipo": "sem_dado",
+     "motivo": "lâmina no fim da fenda: posição do alvo sem dado"
+    }
+   ]
+  },
+  "EngagePlayer": {
+   "nome": "Engage",
+   "descricao": "Stab forward with your weapon, causing Knockback and Stun buildup. Hitting an enemy that has been Parried Consumes the Debuff to cause an explosion around them and grant you a Frenzy Charge. This Skill can be used while using other Skills to interrupt them.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Engage",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Explosion",
+     "tipo": "condicao",
+     "estado": "parried",
+     "modo": "adiciona",
+     "motivo": "\"Hitting an enemy that has been Parried Consumes the Debuff to cause an explosion\""
+    }
+   ]
+  },
+  "GladiatorsProwessPlayer": {
+   "nome": "Gladiator's Prowess",
+   "descricao": "Whirl around you, Striking with both of your Swords. Hitting a Parried target Consumes the Debuff to cause an explosion of gore that inflicts Bleeding, and Hitting an enemy that is Primed for Stun will Heavy Stun them. Holding down the Skill places you in a Ready Stance. This Skill can place you in both Blood and Sand Stances. Gain Blood Stance if you caused a blood explosion and Sand Stance if you Heavy Stunned an enemy with this Skill. Consumes a Frenzy Charge if possible to cause Blood explosions on Hit, send out Sand Disks on use, and automatically enter Blood and Sand Stance.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Strike",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Explosion",
+     "tipo": "condicao",
+     "estado": "parried",
+     "modo": "adiciona",
+     "motivo": "\"Hitting a Parried target Consumes the Debuff to cause an explosion of gore\""
+    },
+    {
+     "indice": 3,
+     "rotulo": "Sand Disks",
+     "tipo": "sem_dado",
+     "motivo": "discos de areia: sem ritmo nos dados"
+    }
+   ]
+  },
+  "HaemorrhagePlayer": {
+   "nome": "Haemorrhage",
+   "descricao": "Perform a series of three extended slashes that open wounds in your target. Bleeding targets Hit have their Bleeding Ruptured, causing the Bleeding damage to be dealt more quickly. The Final Strike has a longer range, Ruptures more Bleeding, and is performed immediately if you use this Skill from Ready Stance. Hitting a Bleeding target causes its blood to erupt in an explosion of gore.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Normal Strikes",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Final Strike",
+     "tipo": "sem_dado",
+     "motivo": "golpe final da sequência: ritmo sem dado"
+    },
+    {
+     "indice": 3,
+     "rotulo": "Explosion",
+     "tipo": "condicao",
+     "estado": "bleed",
+     "modo": "adiciona",
+     "motivo": "\"Hitting a Bleeding target causes its blood to erupt in an explosion of gore\""
+    }
+   ]
+  },
+  "MoltenForgeAnvilPlayer": {
+   "nome": "Molten Forge",
+   "descricao": "",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Anvil",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Shockwave",
+     "tipo": "sem_dado",
+     "motivo": "sem descrição nos dados"
+    }
+   ]
+  },
+  "PerforatePlayer": {
+   "nome": "Perforate",
+   "descricao": "Stab forward three times in rapid succession. The Final Strike in the sequence drills forward, causing rapid additional Hits that inflict Bleeding. Using this Skill from Ready Stance immediately performs the Final Strike, and additionally causes the drill's first Hit against each enemy to release a Blood Nova if you are in Blood Stance or Sand Disks if you are in Sand Stance.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Strikes",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Drill",
+     "tipo": "sem_dado",
+     "motivo": "perfuração: número de golpes sem dado"
+    },
+    {
+     "indice": 3,
+     "rotulo": "Blood Waves",
+     "tipo": "sem_dado",
+     "motivo": "só em postura"
+    },
+    {
+     "indice": 4,
+     "rotulo": "Sand Disks",
+     "tipo": "sem_dado",
+     "motivo": "só em postura"
+    }
+   ]
+  },
+  "ChannelledSandScourPlayer": {
+   "nome": "Sand Scour",
+   "descricao": "Step backwards and slash forward while flinging sand, Blinding enemies and Heavy Stunning enemies that are Primed for Stun. Consumes a Frenzy Charge if possible to additionally fire Sand Disks. This Skill can be used while using other Skills to interrupt them, and can be held to enter Ready Stance after use, or Sand Stance instead if an enemy was Heavy Stunned or a Frenzy Charge was Consumed.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Strike",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Sand Disks",
+     "tipo": "condicao",
+     "estado": "frenzy_charge",
+     "modo": "adiciona",
+     "motivo": "\"Consumes a Frenzy Charge if possible to additionally fire Sand Disks\""
+    }
+   ]
+  },
+  "SandblastPlayer": {
+   "nome": "Sandblast",
+   "descricao": "Build Glory by Hitting enemies with Attacks. When you have maximum Glory, whip up a deadly Sand Disk that remains centred on you for a duration, dealing damage to nearby enemies at an interval. Creating additional Sand Disks while the disk is attached to you extends its duration, up to a maximum extension.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Base",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Sand Disk",
+     "tipo": "sem_dado",
+     "motivo": "disco de areia: ritmo sem dado"
+    }
+   ]
+  },
+  "WorldcutterPlayer": {
+   "nome": "Worldcutter",
+   "descricao": "Channel to encase your sword with power and release to cleave the world in twain. Using this Skill from Blood or Sand Stances creates Blood Ground or a damaging wall of wind. Each Stage increases the area and damage of Strike. This Skill has its own Attack time.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Strike",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Blood-Enhanced",
+     "tipo": "sem_dado",
+     "motivo": "só em postura"
+    },
+    {
+     "indice": 3,
+     "rotulo": "Sand-Enhanced",
+     "tipo": "sem_dado",
+     "motivo": "só em postura"
+    }
+   ]
+  },
+  "EntanglePlayer": {
+   "nome": "Entangle",
+   "descricao": "Conjures a rootbound fissure that crawls forward, damaging enemies in its path. While the fissure persists, vines lash out from it and attach to nearby enemies, damaging and Slowing them.",
+   "partes": [
+    {
+     "indice": 1,
+     "rotulo": "Fissures",
+     "tipo": "principal"
+    },
+    {
+     "indice": 2,
+     "rotulo": "Vines",
+     "tipo": "repeticao",
+     "motivo": "\"Attaches a Vine every 0.1 seconds\", \"Can attach up to 3 Vines to each enemy\", \"Vines remain attached for up to 1 second\". Hipótese: cada vinha bate uma vez ao se prender (o jogo não diz).",
+     "ritmo": {
+      "maxPorAlvo": "entangle_vines_maximum_number_of_vines_allowed",
+      "duracaoMs": "entangle_vine_duration_ms",
+      "intervaloMs": "entangle_apply_vines_every_X_ms"
+     },
+     "hipotese": true
+    }
+   ]
+  }
+ }
+}

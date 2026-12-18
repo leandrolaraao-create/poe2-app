@@ -74,6 +74,10 @@ export interface BuildSummary {
   alvo?: AlvoInfo
   /** 0.1.79: habilidades contadas com os estágios no máximo (canalizar e soltar), como o painel do jogo */
   estagios?: { nome: string; estagios: number }[] | Record<string, never>
+  /** 0.1.85: partes da skill principal no dano no alvo (só skills da tabela engine/partes-skills.json) */
+  danoPartes?: DanoParte[] | Record<string, never>
+  /** 0.1.85: chave global "Dano no alvo" ligada no motor */
+  danoNoAlvo?: boolean
   /** E1: versão da árvore da build (ex. "0_5") e a mais nova que o motor tem (ex. "1_0") */
   arvore?: { atual?: string; ultima?: string }
   /** E1: resultado de tree_convert */
@@ -234,6 +238,7 @@ export interface EngineCommands {
   /** fase 15e: peças-chave (teste de remoção de cada peça e de pares candidatos) */
   set_focus: { params: { key: string }; result: { key: string } }
   set_como_jogo: { params: { on: boolean }; result: { on: boolean; summary?: BuildSummary } }
+  set_dano_alvo: { params: { on: boolean }; result: { on: boolean; summary?: BuildSummary } }
   /** E5a: detector de pacotes (só leitura) */
   pacotes: { params: { tracks: { group: number; active: number }[]; maxPecas?: number }; result: import('./pacotes').PacotesResult }
   /** E3: regras do app (stats dos dados do jogo que o PoB não lê) e o estado de cada uma */
@@ -456,6 +461,23 @@ export type ExplainStat = 'CombinedDPS' | 'Life' | 'EnergyShield' | 'Mana' | 'Sp
   | 'Armour' | 'Evasion' | 'MeleeEvadeChance' | 'ProjectileEvadeChance' | 'SpellEvadeChance' | 'EffectiveBlockChance' | 'EffectiveSpellBlockChance' | 'DeflectChance'
   | 'TotalEHP' | 'TotalNumberOfHits' | 'PhysicalMaximumHitTaken' | 'FireMaximumHitTaken' | 'ColdMaximumHitTaken' | 'LightningMaximumHitTaken' | 'ChaosMaximumHitTaken'
   | 'LifeRegenRecovery' | 'EnergyShieldRegenRecovery' | 'EnergyShieldRecharge' | 'StunThreshold' | 'EffectiveMovementSpeedMod'
+/** 0.1.85: uma parte da skill (conjunto de stats do PoB) e o que o app fez com ela no dano no alvo */
+export interface DanoParte {
+  indice: number
+  rotulo?: string
+  /** principal | soma | condicao | repeticao | outros_alvos | alternativa | sem_dado */
+  tipo: string
+  dps?: number
+  /** entrou na soma */
+  conta?: boolean
+  motivo?: string
+  estado?: string
+  estadoAtivo?: boolean
+  modo?: 'adiciona' | 'substitui'
+  hipotese?: boolean
+  golpesPorSegundo?: number
+}
+
 /** Resposta do explain: tudo vem do PoB (breakdown da aba Calcs e a origem que o PoB guarda em cada mod). */
 export interface Explanation {
   stat: ExplainStat
@@ -469,6 +491,9 @@ export interface Explanation {
   fontes: { tipo: 'BASE' | 'INC' | 'MORE'; mod: string; valor: number; origem: string; no?: number; nome?: string; /** E3: linha posta por uma regra do app */ regra?: string }[] | Record<string, never>
   config: { var: string; rotulo: string; valor: string }[] | Record<string, never>
   naoEntendidas: { slot: string; item: string; linha: string }[] | Record<string, never>
+  /** 0.1.85: dano no alvo: as partes da skill (value passa a ser a soma) e o número do PoB só da parte 1 */
+  danoPartes?: DanoParte[] | Record<string, never>
+  valorPoB?: number
 }
 
 export type TipoDano = 'Physical' | 'Fire' | 'Cold' | 'Lightning' | 'Chaos'

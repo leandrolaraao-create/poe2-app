@@ -5,6 +5,7 @@ import { gemPt } from './gemNames'
 import { nodePt } from './nodeNames'
 import { SLOT_PT } from './sealFormat'
 import { DD_EXPLAIN_LABEL } from './danoDefesa'
+import { danoPartesView, type DanoParteView } from './danoAlvo'
 
 export const EXPLAIN_LABEL = {
   ...DD_EXPLAIN_LABEL,
@@ -90,6 +91,9 @@ export interface ExplainView {
   config: { rotulo: string; valor: string }[]
   missoes: { rotulo: string; valor: string }[]
   naoEntendidas: { onde: string; linha: string }[]
+  /** 0.1.85: dano no alvo, parte por parte */
+  danoPartes: DanoParteView[]
+  valorPoB?: number
 }
 
 const PARTE_PT: Record<string, string> = {
@@ -122,6 +126,8 @@ export function explainView(e: Explanation): ExplainView {
     }).filter((g) => g.linhas.length),
     config: config.filter((c) => !/^quest/.test(c.var)).map((c) => ({ rotulo: c.rotulo, valor: c.valor === 'true' ? 'ligada' : c.valor })),
     missoes: config.filter((c) => /^quest/.test(c.var)).map((c) => ({ rotulo: c.rotulo, valor: c.valor.replace(/\n\t?/g, ' · ') })),
-    naoEntendidas: arr(e.naoEntendidas).map((n) => ({ onde: `${SLOT_PT[n.slot] ?? n.slot}: ${n.item}`, linha: n.linha }))
+    naoEntendidas: arr(e.naoEntendidas).map((n) => ({ onde: `${SLOT_PT[n.slot] ?? n.slot}: ${n.item}`, linha: n.linha })),
+    danoPartes: danoPartesView(e.danoPartes),
+    valorPoB: e.valorPoB
   }
 }

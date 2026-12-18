@@ -230,7 +230,16 @@ local function estagiosAvisos(env)
 	return out
 end
 
-local function runCalc(override)
+-- 0.1.85 "dano no alvo" (Leandro 18/12, regra global por mecânica): o PoB calcula cada parte da skill (conjunto de
+-- stats: projétil, explosão, vinhas...) separada e o app lia só a primeira. A tabela engine/partes-skills.json (revisão
+-- de 18/12 com a fonte de cada linha) diz o que fazer com as outras: "soma" (acerta o mesmo alvo em todo uso),
+-- "condicao" (soma ou substitui a parte 1 só quando a build aplica o estado, como as caixas da Configuração),
+-- "repeticao" (golpes repetidos com o ritmo dos dados do jogo); o resto fica fora da conta e aparece como "sem dado".
+-- Liga/desliga: chave "Dano no alvo" (padrão ligado; POE2_DANO_ALVO=0 desliga). Desligado = o número do PoB.
+local danoNoAlvo = os.getenv("POE2_DANO_ALVO") ~= "0"
+local partesNoEnv -- definida depois (usa o grafo de condições)
+
+local function calcUmaVez(override)
 	local calcs = build.calcsTab.calcs
 	local env
 	for _ = 1, 2 do
@@ -239,6 +248,18 @@ local function runCalc(override)
 		env.override = override or {}
 		calcs.perform(env)
 		if estagiosCheios(env) == 0 then break end
+	end
+	return env
+end
+
+local partesRodando = false -- trava de reentrada: o grafo de condições (aplicadoresDe) recalcula cada grupo
+local function runCalc(override)
+	local env = calcUmaVez(override)
+	if danoNoAlvo and partesNoEnv and not partesRodando then
+		partesRodando = true
+		local ok, err = pcall(partesNoEnv, env, override)
+		partesRodando = false
+		if not ok then error(err, 0) end
 	end
 	return env
 end
@@ -415,6 +436,9 @@ function commands.summary()
 		alvo = alvoInfo(env),
 		-- 0.1.79: habilidades contadas com os estágios no máximo (regra global, como o painel do jogo)
 		estagios = estagiosAvisos(env),
+		-- 0.1.85: partes da skill principal que entraram (ou não) no dano no alvo
+		danoPartes = env.player.output.DanoPartes,
+		danoNoAlvo = danoNoAlvo,
 	}
 end
 
@@ -476,6 +500,13 @@ local function pctFoco(b, out)
 	local p = (a - b) / b * 100
 	return FOCOS[foco].menor and -p or p
 end
+-- 0.1.85: chave global "Dano no alvo" (padrão ligado). Desligada, o dano é o da primeira parte, como o PoB mostra.
+function commands.set_dano_alvo(p)
+	danoNoAlvo = p and p.on == true
+	if buildLoaded then return { on = danoNoAlvo, summary = commands.summary() } end
+	return { on = danoNoAlvo }
+end
+
 function commands.set_como_jogo(p)
 	comoNoJogo = p and p.on == true
 	if not comoNoJogo then
@@ -1301,6 +1332,108 @@ local function classificar(d, env, c, origem, aplicadores, skillNames, input)
 	elseif #caixas > 0 then l.status = "pode-ligar"
 	else l.status = "fonte-sem-caixa" end
 	return l
+end
+
+-- 0.1.85: dano no alvo (ver calcUmaVez). Partes da skill principal pela tabela revisada.
+local PARTES = {}
+do
+	local dir = (debug.getinfo(1, "S").source or ""):match("^@(.*[/\\])") or "./"
+	local f = io.open(dir .. "partes-skills.json", "rb")
+	if f then
+		local raw = json.decode(f:read("*a"))
+		f:close()
+		if type(raw) == "table" and type(raw.skills) == "table" then PARTES = raw.skills end
+	end
+end
+local function numOk(v) return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge end
+local function statConst(ge, idx, nome)
+	local ss = ge.statSets and ge.statSets[idx]
+	for _, cs in ipairs(ss and ss.constantStats or {}) do if cs[1] == nome then return cs[2] end end
+	for _, ss2 in ipairs(ge.statSets or {}) do
+		for _, cs in ipairs(ss2.constantStats or {}) do if cs[1] == nome then return cs[2] end end
+	end
+end
+local estadosCache -- estados que a build aplica (grafo de condições), por pedido
+partesNoEnv = function(env, override)
+	local ms = env.player.mainSkill
+	local ae = ms and ms.activeEffect
+	local ge = ae and ae.grantedEffect
+	local tab = ge and PARTES[ge.id]
+	local inst = ae and ae.srcInstance
+	if not (tab and inst) then return end
+	local o = env.player.output
+	local base = o.CombinedDPS
+	if not numOk(base) then return end
+	local sel = inst.statSet
+	local atual = type(sel) == "table" and sel[ge.id] or 1
+	if atual ~= 1 then return end -- a pessoa escolheu outra parte no PoB: fica o número do PoB
+	local function parte(idx)
+		local antes = inst.statSet
+		inst.statSet = {}
+		for k, v in pairs(type(antes) == "table" and antes or {}) do inst.statSet[k] = v end
+		inst.statSet[ge.id] = idx
+		local ok, e2 = pcall(calcUmaVez, override)
+		inst.statSet = antes
+		if not ok then return nil end
+		return e2.player.output, e2.player.mainSkill and e2.player.mainSkill.activeEffect and e2.player.mainSkill.activeEffect.grantedEffect == ge
+	end
+	local function estadoAtivo(estado)
+		if not condData then return nil end
+		if estadosCache == nil then
+			local ok, ap = pcall(function() return aplicadoresDe(condData, (buildSources(env))) end)
+			estadosCache = ok and ap or {}
+		end
+		return estadosCache[estado] ~= nil or SEMPRE_TEM_FONTE[estado] == true
+	end
+	local total, lista = base, { { indice = 1, rotulo = tab.partes[1] and tab.partes[1].rotulo, tipo = "principal", dps = base, conta = true } }
+	local substituiu
+	for _, p in ipairs(tab.partes) do
+		if p.indice ~= 1 then
+			local item = { indice = p.indice, rotulo = p.rotulo, tipo = p.tipo, motivo = p.motivo, estado = p.estado, modo = p.modo, hipotese = p.hipotese }
+			local mede = p.tipo == "soma" or p.tipo == "repeticao" or p.tipo == "condicao"
+			if mede then
+				local o2, mesma = parte(p.indice)
+				if o2 and mesma then
+					if p.tipo == "repeticao" and p.ritmo then
+						local maxA = tonumber(statConst(ge, p.indice, p.ritmo.maxPorAlvo))
+						local dur = tonumber(statConst(ge, p.indice, p.ritmo.duracaoMs))
+						local intv = tonumber(statConst(ge, p.indice, p.ritmo.intervaloMs))
+						if maxA and dur and dur > 0 and numOk(o2.AverageHit) then
+							local porSeg = maxA / (dur / 1000)
+							if intv and intv > 0 then porSeg = math.min(porSeg, 1000 / intv) end
+							item.golpesPorSegundo = porSeg
+							item.dps = o2.AverageHit * porSeg * ((o2.HitChance or 100) / 100)
+						end
+					else
+						item.dps = numOk(o2.CombinedDPS) and o2.CombinedDPS or nil
+					end
+				end
+				if item.dps then
+					if p.tipo == "condicao" then
+						local ativo = estadoAtivo(p.estado)
+						item.estadoAtivo = ativo
+						if ativo then
+							if p.modo == "substitui" then
+								if not substituiu or item.dps > substituiu then substituiu = item.dps end
+							else total = total + item.dps; item.conta = true end
+						end
+					else
+						total = total + item.dps; item.conta = true
+					end
+				end
+			end
+			lista[#lista + 1] = item
+		end
+	end
+	if substituiu and substituiu > base then
+		total = total - base + substituiu
+		lista[1].conta = false
+		for _, it in ipairs(lista) do if it.modo == "substitui" and it.dps == substituiu and it.estadoAtivo then it.conta = true end end
+	end
+	o.CombinedDPSPoB = base
+	o.CombinedDPS = total
+	o.DanoPartes = lista
+	o.DanoNoAlvoSkill = ge.name
 end
 
 local function conditionsReport(p)
@@ -4666,6 +4799,12 @@ function commands.explain(p)
 		local base = o.TotalDPS
 		res.conta = breakdownLines(bd.TotalDPS)
 		local function parte(nome, v, op) if type(v) == "number" and v == v and v ~= 0 then res.partes[#res.partes + 1] = { nome = nome, valor = v, op = op } end end
+		-- 0.1.85: dano no alvo (as outras partes da skill, pela tabela revisada); o valor passa a ser o do app
+		if danoNoAlvo then
+			local okP, envP = pcall(runCalc)
+			local op = okP and envP.player.output
+			if op and op.DanoPartes then res.danoPartes = op.DanoPartes; res.value = op.CombinedDPS; res.valorPoB = op.CombinedDPSPoB end
+		end
 		parte("TotalDPS", base, "=")
 		parte("TotalDotDPS", o.TotalDotDPS, "+")
 		parte("ImpaleDPS", o.ImpaleDPS, "+")
@@ -4783,6 +4922,7 @@ for line in io.stdin:lines() do
 				reply({ id = req.id, ok = false, error = "comando desconhecido: " .. tostring(req.cmd) })
 			else
 				local params = req.params or {}
+				estadosCache = nil
 				if buildLoaded then traduzGrupos(req.cmd, params) end
 				local ok, result = xpcall(function() return fn(params) end, debug.traceback)
 				if RELE_GRUPOS[req.cmd] then ancoras = {} end

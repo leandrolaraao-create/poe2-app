@@ -80,6 +80,7 @@ const api: AppApi = {
   explain: (stat, item) => ipcRenderer.invoke('build:explain', stat, item),
   setConditionsAuto: (on) => ipcRenderer.invoke('build:setConditionsAuto', on),
   setComoNoJogo: (on) => ipcRenderer.invoke('build:setComoNoJogo', on),
+  setDanoNoAlvo: (on) => ipcRenderer.invoke('build:setDanoNoAlvo', on),
   setConditionsHonest: (on) => ipcRenderer.invoke('build:setConditionsHonest', on),
   toggleOverlayEdit: () => ipcRenderer.invoke('overlay:toggleEdit'),
   clearOverlay: () => ipcRenderer.invoke('overlay:clear'),

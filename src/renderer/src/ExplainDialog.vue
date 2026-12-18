@@ -45,10 +45,21 @@ watch(() => props.req, async (r) => {
           <div v-if="req.contexto" class="ctx">{{ req.contexto }}</div>
         </div>
 
+        <template v-if="view.danoPartes.length">
+          <h3>Dano no alvo: as partes da habilidade</h3>
+          <p class="muted">O PoB calcula cada parte da habilidade separada. O app soma as que acertam o mesmo alvo (chave "Dano no alvo"). Número do PoB, só a parte 1: {{ gameNum(view.valorPoB) }}.</p>
+          <div class="conta">
+            <div v-for="(p, i) in view.danoPartes" :key="'dp' + i" :class="{ muted: !p.conta }">
+              {{ p.conta ? (i === 0 ? '' : '+ ') : '· ' }}{{ p.valor === undefined ? 'sem dado' : gameNum(p.valor) }} <span>{{ p.rotulo }}</span> <span class="muted">— {{ p.nota }}</span>
+            </div>
+            <div>= {{ gameNum(view.valor) }}</div>
+          </div>
+        </template>
+
         <h3>1. A conta do PoB</h3>
         <div v-if="view.partes.length" class="conta">
           <div v-for="(p, i) in view.partes" :key="'p' + i">{{ i === 0 ? '' : p.op + ' ' }}{{ gameNum(p.valor) }} <span class="muted">({{ p.nome }})</span></div>
-          <div>= {{ gameNum(view.valor) }}</div>
+          <div>= {{ gameNum(view.valorPoB ?? view.valor) }}</div>
           <p class="muted">Conta dos acertos:</p>
         </div>
         <div class="conta">
