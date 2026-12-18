@@ -19,7 +19,7 @@ describe('nomes de base pt -> inglês (lista de itens do trade)', () => {
     const { stats } = buildBaseMap(d('items-ptbr.json'), d('items-en.json'))
     // medido em 08/12/2026
     expect(stats.anchors).toBe(723) // listas 1.0 de 17/12/2026 (eram 674 na 0.5)
-    expect(stats.pairedBetweenAnchors).toBe(1722)
+    expect(stats.pairedBetweenAnchors).toBe(1723) // listas de 18/12/2026 (+1 item); eram 1722 nas de 17/12
     expect(stats.unresolved).toBe(1072) // eram 937 na 0.5; a lista 1.0 tem 4.363 nomes pt e 4.380 en
   })
   it('acha a base dentro do nome de item mágico', () => {
