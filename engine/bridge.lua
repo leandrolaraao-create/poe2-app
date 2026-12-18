@@ -2550,6 +2550,9 @@ local function notaOf(dano, defesa, pesos)
 	return nil
 end
 
+-- varredura por mecânica: as funções ficam mais abaixo (perto dos pacotes); a árvore automática usa varredura.nosAlvo
+local varredura = {}
+
 function commands.tree_auto_step(p)
 	requireBuild()
 	local spec = build.spec
@@ -2620,6 +2623,22 @@ function commands.tree_auto_step(p)
 	end
 	end
 	scan(1, maxDist)
+	-- varredura por mecânica (Leandro 18/12): notáveis e chaves que tocam as mecânicas da skill X entram também quando
+	-- estão mais longe que o alcance pedido (até 10 pontos), medidos pelo caminho inteiro e divididos pelo custo como
+	-- os outros; sem isso um notável de veneno a 6 pontos nunca era olhado
+	local viaVarredura = {}
+	if p.varredura and not asc and X then
+		for _, id in ipairs(varredura.nosAlvo(tracks, math.min(budget, 10))) do
+			local node = spec.nodes[id]
+			if node.pathDist > maxDist and not granted[id] then
+				local temAttr = false
+				for _, n in ipairs(node.path) do if n.isAttribute then temAttr = true end end
+				local c = eval(id, node, temAttr and cur or false)
+				viaVarredura[id] = true
+				if temAttr then comAttr[#comAttr + 1] = c end
+			end
+		end
+	end
 	-- meta faltando e nenhum nó perto ajuda: olha mais longe (até 6 pontos) antes de gastar pela nota
 	local longe = false
 	if bFalta > 0 and not bestMeta and maxDist < 6 then
@@ -2629,7 +2648,7 @@ function commands.tree_auto_step(p)
 			-- os de longe não ajudam: não entram na escolha pela nota (fica só o que estava no alcance pedido)
 			best = nil
 			for _, c in pairs(cache) do
-				if c.cost <= maxDist and c.nota and (not best or c.nota / c.cost > best.nota / best.cost or (c.nota / c.cost == best.nota / best.cost and c.id < best.id)) then best = c end
+				if (c.cost <= maxDist or viaVarredura[c.id]) and c.nota and (not best or c.nota / c.cost > best.nota / best.cost or (c.nota / c.cost == best.nota / best.cost and c.id < best.id)) then best = c end
 			end
 		end
 	end
@@ -2663,6 +2682,7 @@ function commands.tree_auto_step(p)
 	local after = runCalc()
 	local pn = build.spec.nodes[pick.id]
 	return { done = false, id = pick.id, name = pn and pn.dn or nil, attr = pick.attr, cost = pick.cost, path = path, modo = modo, nota = pick.nota, longe = longe or nil,
+		varredura = viaVarredura[pick.id] or nil,
 		semMetaPerto = (modo == "nota" and bFalta > 0) or nil,
 		candidates = nCand, metaFalta = faltaArvore(calc().player.output, metas) > 0, after = pickStats(after.player.output), dps = dpsPorSkill(tracks) }
 end
@@ -4020,6 +4040,337 @@ function commands.pacotes(p)
 	table.sort(pacotes, function(a, b) return (a.junto.dps or -1e9) > (b.junto.dps or -1e9) end)
 	local function so(l) local out = {} for _, x in ipairs(l) do out[#out + 1] = { peca = x.peca, recurso = x.recurso, de = x.de, para = x.para, mod = x.mod, sozinho = x.sozinho } end return out end
 	return { skill = base.player.mainSkill and base.player.mainSkill.activeEffect.grantedEffect.name, escalonadores = so(esc), conversores = so(conv), pacotes = pacotes }
+end
+
+-- =============================================================================================
+-- Varredura por mecânica (Leandro 18/12/2026, regra "fale comigo antes de pensar"): a partir das TAGs e mecânicas da
+-- skill X, todos os únicos com nível exigido até o da etapa e os nós da árvore que tocam qualquer uma delas, em 4 tipos:
+--   1 = mais dano da mecânica (dano, efeito/magnitude, penetração, contra inimigo com o estado);
+--   2 = mais vezes ou mais forte (chance, acúmulos, duração, mais projéteis/área);
+--   3 = espalhar (passar o efeito para outros inimigos);
+--   4 = ligar a mecânica onde ela não existia (ex. Plaguefinger: a skill passa a envenenar; dano que vira outro tipo).
+-- Regra global (por mecânica, nunca skill por skill). A mecânica de cada linha vem das etiquetas que o próprio PoB pôs
+-- no efeito (nome do efeito, ModFlag, KeywordFlag e condição "inimigo envenenado" etc.). Linha que o PoB não entende é
+-- classificada pelo texto e fica "sem dado" (não entra na medida). Cada peça achada é medida no PoB contra a build
+-- de agora (dano da skill X e golpes aguentados); só leitura, nada muda na build.
+do
+local MECS = {
+	{ id = "Poison", kw = KeywordFlag.Poison, cond = "Poisoned", ailment = true, txt = { "poison" } },
+	{ id = "Bleed", kw = KeywordFlag.Bleed, cond = "Bleeding", ailment = true, txt = { "bleed" } },
+	{ id = "Ignite", kw = KeywordFlag.Ignite, cond = "Ignited", ailment = true, txt = { "ignite" } },
+	{ id = "Shock", cond = "Shocked", ailment = true, txt = { "shock" } },
+	{ id = "Chill", cond = "Chilled", ailment = true, txt = { "chill" } },
+	{ id = "Freeze", cond = "Frozen", ailment = true, txt = { "freez", "frozen" } },
+	{ id = "Electrocute", cond = "Electrocuted", ailment = true, txt = { "electrocut" } },
+	{ id = "Physical", kw = KeywordFlag.Physical, dano = true, txt = { "physical" } },
+	{ id = "Fire", kw = KeywordFlag.Fire, dano = true, txt = { "fire" } },
+	{ id = "Cold", kw = KeywordFlag.Cold, dano = true, txt = { "cold" } },
+	{ id = "Lightning", kw = KeywordFlag.Lightning, dano = true, txt = { "lightning" } },
+	{ id = "Chaos", kw = KeywordFlag.Chaos, dano = true, txt = { "chaos" } },
+	{ id = "Projectile", flag = ModFlag.Projectile, txt = { "projectile" } },
+	{ id = "Area", flag = ModFlag.Area, nome = "AreaOfEffect", txt = { "area of effect", "area damage" } },
+	{ id = "Melee", flag = ModFlag.Melee, txt = { "melee" } },
+	{ id = "Minion", kw = KeywordFlag.Minion, txt = { "minion" } },
+	{ id = "Totem", kw = KeywordFlag.Totem, txt = { "totem" } },
+	{ id = "Dot", flag = ModFlag.Dot, nome = "DamageOverTime", txt = { "damage over time" } },
+}
+local MEC_POR_ID = {}
+for _, m in ipairs(MECS) do MEC_POR_ID[m.id] = m end
+-- nomes de efeito que são defesa do próprio personagem (resistir, evitar, imunidade, dano recebido): não tocam a skill
+local NOME_DEFESA = { "Resist", "Self", "Avoid", "Immune", "Taken", "Cannot", "Leech", "Reduction", "Recoup", "Recovery" }
+-- partes que a checagem de "vale para a skill" ignora: são as próprias mecânicas (a skill não tem etiqueta Poison no
+-- golpe; o veneno é calculado à parte), então elas entram pela mecânica e não pelo filtro
+local KW_MEC = OR64(KeywordFlag.Poison, KeywordFlag.Bleed, KeywordFlag.Ignite, KeywordFlag.Physical, KeywordFlag.Fire, KeywordFlag.Cold,
+	KeywordFlag.Lightning, KeywordFlag.Chaos, KeywordFlag.Ailment, KeywordFlag.Hit, KeywordFlag.PhysicalDot, KeywordFlag.LightningDot,
+	KeywordFlag.ColdDot, KeywordFlag.FireDot, KeywordFlag.ChaosDot, KeywordFlag.MatchAll)
+local FLAG_MEC = OR64(ModFlag.Ailment, ModFlag.Dot, ModFlag.Hit)
+local function valeParaSkillVarredura(mod, cfg)
+	if not cfg then return true end
+	local f = AND64(mod.flags or 0, NOT64(FLAG_MEC))
+	if AND64(cfg.flags or 0, f) ~= f then return false end
+	local kw = AND64(mod.keywordFlags or 0, NOT64(KW_MEC))
+	if kw ~= 0 then
+		if AND64(mod.keywordFlags or 0, KeywordFlag.MatchAll) ~= 0 then return AND64(cfg.keywordFlags or 0, kw) == kw end
+		return AND64(cfg.keywordFlags or 0, kw) ~= 0
+	end
+	return true
+end
+-- as mecânicas que a skill X tem hoje, pelo que o PoB calculou
+-- Um efeito pequeno de outra fonte (um pouco de frio de um item, 1% de chance de choque) não faz a mecânica ser da
+-- skill: tipo de dano conta com 5% ou mais do dano por golpe (ou com a etiqueta da própria skill); estado conta com
+-- 5% ou mais de chance, dano por segundo próprio ou acúmulo médio de 5% ou mais por golpe.
+local PISO_MEC = 5
+local function maior(out, k)
+	local best = 0
+	for _, o in ipairs({ out, out.MainHand or {}, out.OffHand or {} }) do
+		local v = o[k]
+		if type(v) == "number" and v == v and v ~= math.huge and v > best then best = v end
+	end
+	return best
+end
+local function mecanicasDaSkill(env)
+	local ms = env.player.mainSkill
+	local cfg = ms and ms.skillCfg or {}
+	local out = env.player.output
+	local somaGolpe = 0
+	for _, m in ipairs(MECS) do if m.dano then somaGolpe = somaGolpe + maior(out, m.id .. "HitAverage") end end
+	local t = {}
+	for _, m in ipairs(MECS) do
+		local tem = false
+		if m.ailment then
+			tem = maior(out, m.id .. "Chance") >= PISO_MEC or maior(out, m.id .. "DPS") > 0 or maior(out, m.id .. "BuildupAvg") >= PISO_MEC
+		elseif m.dano then
+			tem = (somaGolpe > 0 and maior(out, m.id .. "HitAverage") / somaGolpe * 100 >= PISO_MEC) or (m.kw and AND64(cfg.keywordFlags or 0, m.kw) ~= 0)
+		elseif m.flag then
+			tem = AND64(cfg.flags or 0, m.flag) ~= 0
+		elseif m.kw then
+			tem = AND64(cfg.keywordFlags or 0, m.kw) ~= 0
+		end
+		if m.id == "Minion" and ms and ms.minion then tem = true end
+		if m.id == "Totem" and ms and ms.skillFlags and ms.skillFlags.totem then tem = true end
+		if m.id == "Dot" and maior(out, "TotalDotDPS") > 0 then tem = true end
+		if tem then t[m.id] = true end
+	end
+	return t
+end
+local function contemAlgum(s, lista)
+	for _, k in ipairs(lista) do if s:find(k, 1, true) then return true end end
+	return false
+end
+-- tipo do efeito para a mecânica m, pelo nome do efeito do PoB
+local function tipoPeloNome(nome, m, tem)
+	local liga = nome:find("Can" .. m.id, 1, true) or nome:find(m.id .. "Chance", 1, true) or nome:find("ConvertTo" .. m.id, 1, true)
+		or nome:find("GainAs" .. m.id, 1, true) or nome:find("As" .. m.id, 1, true)
+	if liga then return tem[m.id] and (nome:find("Chance", 1, true) and 2 or 1) or 4 end
+	if contemAlgum(nome, { "Duration", "Stack", "Faster", "Buildup", "Count", "Chance" }) then return 2 end
+	if contemAlgum(nome, { "Damage", "Magnitude", "Effect", "Penetration", "Exposure", "Multiplier", "Crit" }) or nome:match("Min$") or nome:match("Max$") then return 1 end
+	return 2
+end
+-- as mecânicas que um efeito do PoB toca, com o tipo; vazio = não toca nenhuma
+local function achadosDoMod(mod, cfg, tem)
+	local nome = mod.name or ""
+	if contemAlgum(nome, NOME_DEFESA) then return {} end
+	local cond
+	for _, tag in ipairs(mod) do
+		if tag.type == "ActorCondition" and tag.actor == "enemy" and tag.var then cond = tag.var end
+	end
+	local res = {}
+	for _, m in ipairs(MECS) do
+		local toca = nome:find(m.nome or m.id, 1, true) ~= nil
+			or (m.kw and AND64(mod.keywordFlags or 0, m.kw) ~= 0)
+			or (m.flag and AND64(mod.flags or 0, m.flag) ~= 0)
+			or (m.cond and cond == m.cond)
+		if m.dano and not toca and nome:find("Elemental", 1, true) and not nome:find("Ailment", 1, true) and (m.id == "Fire" or m.id == "Cold" or m.id == "Lightning") then toca = true end
+		if toca then
+			local tipo = (m.cond and cond == m.cond) and 1 or tipoPeloNome(nome, m, tem)
+			-- só o que a skill tem, ou o que liga uma mecânica nova; e o efeito tem de poder valer para a skill
+			if (tem[m.id] or tipo == 4) and valeParaSkillVarredura(mod, cfg) then res[#res + 1] = { mec = m.id, tipo = tipo } end
+		end
+	end
+	return res
+end
+local function txtEspalha(l)
+	return l:find("spread", 1, true) or l:find("contagio", 1, true) or l:find("nearby enem", 1, true) and (l:find("inflict", 1, true) or l:find("appl", 1, true))
+end
+-- linha de texto (entendida ou não pelo PoB): espalhar só se lê no texto; linha não entendida é classificada pelo texto
+-- linha sobre o próprio personagem (remover, evitar, imunidade, dano recebido): não toca a skill
+local TXT_DEFESA = { "%f[%a]you are%f[%A]", "%f[%a]on you%f[%A]", "%f[%a]remove", "immun", "%f[%a]avoid", "%f[%a]taken%f[%A]", "against you" }
+local function temPalavra(l, lista)
+	for _, k in ipairs(lista) do if l:find("%f[%a]" .. k) then return true end end
+	return false
+end
+local function achadosDoTexto(linha, tem, lida)
+	local l = linha:lower()
+	local res = {}
+	for _, k in ipairs(TXT_DEFESA) do if l:find(k) then return res end end
+	for _, m in ipairs(MECS) do
+		if temPalavra(l, m.txt) then
+			local tipo
+			if txtEspalha(l) then tipo = 3
+			elseif not lida then
+				if l:find("chance to", 1, true) or l:find(" can ", 1, true) or l:find("as extra", 1, true) or l:find("converted to", 1, true) then tipo = tem[m.id] and 2 or 4
+				elseif contemAlgum(l, { "damage", "magnitude", "effect" }) then tipo = 1
+				else tipo = 2 end
+			end
+			if tipo and (tem[m.id] or tipo == 4) then res[#res + 1] = { mec = m.id, tipo = tipo } end
+		end
+	end
+	return res
+end
+-- junta os achados de uma linha: { linha, lida, achados = { {mec, tipo} } }
+local function linhaVarredura(texto, mods, lida, cfg, tem)
+	local vistos, ach = {}, {}
+	local function por(a)
+		local k = a.mec .. "|" .. a.tipo
+		if not vistos[k] then vistos[k] = true; ach[#ach + 1] = a end
+	end
+	if lida then for _, mod in ipairs(mods or {}) do for _, a in ipairs(achadosDoMod(mod, cfg, tem)) do por(a) end end end
+	for _, a in ipairs(achadosDoTexto(texto, tem, lida)) do por(a) end
+	if not ach[1] then return nil end
+	return { linha = texto, lida = lida, achados = ach }
+end
+local function linhasDoUnicoVarredura(item, cfg, tem)
+	local out = {}
+	for _, group in ipairs({ item.implicitModLines or {}, item.explicitModLines or {} }) do
+		for _, ml in ipairs(group) do
+			if not ml.variantList or not item.variant or ml.variantList[item.variant] then
+				local texto = itemLib.applyRange(ml.line, ml.range or 0.5)
+				local lv = linhaVarredura(texto, ml.modList, not ml.extra, cfg, tem)
+				if lv then out[#out + 1] = lv end
+			end
+		end
+	end
+	return out
+end
+local function linhasDoNoVarredura(node, cfg, tem)
+	local out = {}
+	for i, l in ipairs(node.sd or {}) do
+		local m = node.mods and node.mods[i] or {}
+		if not m.combined then
+			local lv = linhaVarredura(l, m.list, m.list ~= nil and not m.extra, cfg, tem)
+			if lv then out[#out + 1] = lv end
+		end
+	end
+	if node.type == "Keystone" then
+		local ks = build.spec.tree.keystoneMap and build.spec.tree.keystoneMap[node.dn or node.name]
+		if ks and ks.modList and not out[1] then
+			local lv = linhaVarredura(node.dn or node.name, ks.modList, true, cfg, tem)
+			if lv then out[#out + 1] = lv end
+		end
+	end
+	return out
+end
+-- tipos que a peça tem (os 4 da varredura), em ordem
+local function tiposDe(linhas)
+	local t, l = {}, {}
+	for _, lv in ipairs(linhas) do for _, a in ipairs(lv.achados) do t[a.tipo] = true end end
+	for i = 1, 4 do if t[i] then l[#l + 1] = i end end
+	return l
+end
+local function mecsDe(linhas)
+	local t, l = {}, {}
+	for _, lv in ipairs(linhas) do for _, a in ipairs(lv.achados) do if not t[a.mec] then t[a.mec] = true; l[#l + 1] = a.mec end end end
+	return l
+end
+local function semDadoDe(linhas)
+	for _, lv in ipairs(linhas) do if not lv.lida then return true end end
+	return false
+end
+
+-- o que a varredura acha, sem medir: base para a tela (com medida) e para as funções automáticas (prioridade)
+local function varrerSemMedir(tracks, nivel, maxCusto)
+	local base = calcComX(tracks)
+	local cfg = base.player.mainSkill and base.player.mainSkill.skillCfg
+	local tem = mecanicasDaSkill(base)
+	local spec = build.spec
+	local asc = spec.curAscendClassName
+	local unicos = {}
+	for _, t in ipairs(uniquesComFaixa(0.5)) do
+		local req = t.requirements and t.requirements.level or 0
+		if req <= nivel then
+			local linhas = linhasDoUnicoVarredura(t, cfg, tem)
+			if linhas[1] then unicos[#unicos + 1] = { item = t, nome = t.name, tipoItem = t.type, nivel = req, linhas = linhas } end
+		end
+	end
+	-- nós: um por texto (o mais perto), para os pequenos iguais não repetirem
+	local porTexto = {}
+	for id, node in pairs(spec.nodes) do
+		if treeNodeOk(node, asc) and not node.alloc and not node.isAttribute and node.type ~= "Socket" and node.path and node.pathDist
+			and node.pathDist <= maxCusto then
+			local linhas = linhasDoNoVarredura(node, cfg, tem)
+			if linhas[1] then
+				local k = table.concat(node.sd or {}, "|") .. "|" .. tostring(node.ascendancyName)
+				local cur = porTexto[k]
+				if not cur or node.pathDist < cur.custo or (node.pathDist == cur.custo and id < cur.id) then
+					porTexto[k] = { id = id, nome = node.dn or node.name, custo = node.pathDist, tipoNo = node.type == "Keystone" and "chave" or (node.isNotable or node.type == "Notable") and "notavel" or (node.ascendancyName and "ascensao" or "pequeno"),
+						ascensao = node.ascendancyName and true or nil, linhas = linhas }
+				end
+			end
+		end
+	end
+	local nos = {}
+	for _, n in pairs(porTexto) do nos[#nos + 1] = n end
+	table.sort(nos, function(a, b) return a.custo < b.custo or (a.custo == b.custo and a.id < b.id) end)
+	table.sort(unicos, function(a, b) return a.nome < b.nome end)
+	return base, tem, unicos, nos
+end
+
+varredura.semMedir = varrerSemMedir
+-- para a árvore automática: notáveis e chaves que a varredura acha (com alguma linha que o PoB lê, senão a medida
+-- não diz nada), até maxCusto pontos. Só os ids; quem chama mede pelo caminho, como os outros candidatos.
+function varredura.nosAlvo(tracks, maxCusto)
+	local base = calcComX(tracks)
+	local cfg = base.player.mainSkill and base.player.mainSkill.skillCfg
+	local tem = mecanicasDaSkill(base)
+	local ids = {}
+	for id, node in pairs(build.spec.nodes) do
+		if not node.alloc and not node.ascendancyName and (node.type == "Keystone" or node.type == "Notable" or node.isNotable)
+			and node.path and node.pathDist and node.pathDist <= maxCusto then
+			for _, lv in ipairs(linhasDoNoVarredura(node, cfg, tem)) do
+				if lv.lida then ids[#ids + 1] = id; break end
+			end
+		end
+	end
+	table.sort(ids)
+	return ids
+end
+
+function commands.varredura(p)
+	requireBuild()
+	local tracks = validTracks(p)
+	assert(tracks[1], "escolha a skill X")
+	local nivel = math.floor(tonumber(p.level) or build.characterLevel or 1)
+	local maxCusto = math.floor(tonumber(p.maxCusto) or 12)
+	local maxEval = math.floor(tonumber(p.maxEval) or 400)
+	local pesos = p.pesos or {}
+	local base, tem, unicos, nos = varredura.semMedir(tracks, nivel, maxCusto)
+	local bOut = base.player.output
+	local bF, bHits = focoDe(bOut), defesaDe(bOut)
+	local skill = base.player.mainSkill and base.player.mainSkill.activeEffect and base.player.mainSkill.activeEffect.grantedEffect.name
+	local calculos = 0
+	local function medir(ov)
+		if calculos >= maxEval then return { semMedida = "limite de cálculos" } end
+		calculos = calculos + 1
+		local ok, env = pcall(calcComX, tracks, ov)
+		if not ok then return { semMedida = "erro no cálculo" } end
+		local o = env.player.output
+		local dano, defesa = pctFoco(bF, o), pctOf(bHits, defesaDe(o))
+		return { dano = dano, defesa = defesa, nota = notaOf(dano, defesa, pesos) }
+	end
+	-- partes onde um único pode entrar (as do PoB, sem frascos e amuletos; joias só nos encaixes pegos)
+	local partes = slotsUnicos({ slots = { "Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt" }, jewels = true })
+	local outU = {}
+	for _, u in ipairs(unicos) do
+		local r = { nome = u.nome, tipoItem = u.tipoItem, nivel = u.nivel, tipos = tiposDe(u.linhas), mecanicas = mecsDe(u.linhas), semDado = semDadoDe(u.linhas), linhas = u.linhas }
+		local parte
+		for _, s in ipairs(partes) do if uniqueCabe(u.item, s, nivel) then parte = s; break end end
+		if copiasEquipadas(u.nome, nil) > 0 then
+			r.semMedida = "já está na build"
+		elseif parte then
+			r.parte = parte
+			local m = medir({ repSlotName = parte, repItem = u.item })
+			r.dano, r.defesa, r.nota, r.semMedida = m.dano, m.defesa, m.nota, m.semMedida
+		else
+			r.semMedida = "não cabe nas partes de agora"
+		end
+		outU[#outU + 1] = r
+	end
+	local spec = build.spec
+	local outN = {}
+	for _, n in ipairs(nos) do
+		local r = { id = n.id, nome = n.nome, custo = n.custo, tipoNo = n.tipoNo, tipos = tiposDe(n.linhas), mecanicas = mecsDe(n.linhas), semDado = semDadoDe(n.linhas), linhas = n.linhas }
+		local add = {}
+		for _, pn in ipairs(spec.nodes[n.id].path or {}) do
+			add[(pn.isAttribute and pn.options) and attrCopy(pn, spec.attributeIndex or 1) or pn] = true
+		end
+		local m = medir({ addNodes = add })
+		r.dano, r.defesa, r.nota, r.semMedida = m.dano, m.defesa, m.nota, m.semMedida
+		outN[#outN + 1] = r
+	end
+	local mecs = {}
+	for _, m in ipairs(MECS) do if tem[m.id] then mecs[#mecs + 1] = m.id end end
+	return { skill = skill, nivel = nivel, maxCusto = maxCusto, mecanicas = mecs, unicos = outU, nos = outN, calculos = calculos, limite = calculos >= maxEval or nil }
+end
 end
 
 -- =============================================================================================

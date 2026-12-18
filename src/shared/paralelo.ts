@@ -235,7 +235,7 @@ export async function runVariacao(req: Req, p: VariacaoParams, onFase?: (f: stri
       onFase?.('procurando trocas de nós na árvore')
       const snap = (await req('export_xml', {})).xml
       // requisito de atributo das gemas conta como meta na árvore (no jogo a gema cai de nível quando falta)
-      const r = await runTreeAuto(req, { budget: livres, maxDist: 3, tracks: p.tracks, pesos: p.pesos, metas: metasReq, ascBudget: 0, maxSwaps: p.maxTrocas, lock: [] }, undefined, cancelado)
+      const r = await runTreeAuto(req, { budget: livres, maxDist: 3, varredura: true, tracks: p.tracks, pesos: p.pesos, metas: metasReq, ascBudget: 0, maxSwaps: p.maxTrocas, lock: [] }, undefined, cancelado)
       const m = await medir()
       const passos = r.passos.filter((x) => x.tipo !== 'ascensao')
       if (passos.length && supera(cur, m)) {

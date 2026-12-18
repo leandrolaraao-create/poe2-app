@@ -33,6 +33,7 @@ import ExplainDialog, { type ExplainRequest } from './ExplainDialog.vue'
 import type { ExplainStat } from '@shared/engine'
 import { provide } from 'vue'
 import Pacotes from './Pacotes.vue'
+import Varredura from './Varredura.vue'
 import Guiado from './Guiado.vue'
 import Precos from './Precos.vue'
 import { motivoPt } from '@shared/motivoPt'
@@ -459,6 +460,7 @@ onMounted(async () => {
         <SemPersonagem v-if="!build" @ir="(t) => (tab = t as Tab)" />
         <Otimizador v-if="build" v-model="otimSkills" :options="skillOptions" :objetivo="objetivoTxt" :pesos="pesosAgora" :alvo="alvoNome(build.summary.alvo?.tipo)" @tab="(t) => (tab = t as Tab)" />
         <Pacotes v-if="build" :skills="otimSkills" />
+        <Varredura v-if="build" :skills="otimSkills" :level="build.summary.level" />
       </div>
       <div v-show="tab === 'montar'" class="pane" data-aba="montar">
         <Montar :skills="otimSkills" :pesos="pesosAgora" :foco="settings?.notaFoco" :has-build="!!build" :level="build?.summary.level" :source="build ? formatSource(build.source) : undefined" :tem-personagem="!!build && build.source.kind !== 'arquivo-build'" @build="(r) => applyImport({ ok: true, value: r })" />

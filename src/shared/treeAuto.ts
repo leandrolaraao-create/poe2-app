@@ -17,6 +17,8 @@ export interface TreeAutoParams {
   /** 15e: nós travados (peças-chave) que as trocas não tiram */
   lock?: number[]
   maxDist?: number
+  /** varredura por mecânica (Leandro 18/12): notáveis e chaves que tocam as mecânicas da skill X entram até 10 pontos */
+  varredura?: boolean
   tracks: { group: number; active: number }[]
   pesos: { dano: number; defesa: number }
   metas: TreeMetas
@@ -25,6 +27,8 @@ export interface TreeAutoPasso {
   /** atributo: troca a escolha de um nó de atributo já pego (custo 0; `de` = escolha de antes) */
   tipo: 'ascensao' | 'arvore' | 'troca' | 'atributo'
   id: number; name?: string; attr?: number; de?: number; cost: number; path: number[]; modo: 'meta' | 'nota'; nota?: number; longe?: boolean; semMetaPerto?: boolean
+  /** notável ou chave que toca as mecânicas da skill X (varredura por mecânica), pego além do alcance */
+  varredura?: boolean
   /** troca: o nó tirado e o que saiu junto, com os pontos devolvidos */
   remove?: number; removed?: number[]; refund?: number
   after: Record<string, number>; dps: (number | false)[]
@@ -91,7 +95,7 @@ export async function trocarAtributos(req: (cmd: 'tree_attr_step', p: AttrParams
 export async function runTreeAuto(req: Req, p: TreeAutoParams, onProgress?: (r: { gastos: number; budget: number; passos: number; fase: string }) => void, cancelled?: () => boolean): Promise<TreeAutoResult> {
   const ascBudget = Math.max(0, Math.floor(p.ascBudget ?? 0))
   const res: TreeAutoResult = { passos: [], gastos: 0, budget: p.budget, ascGastos: 0, ascBudget, motivo: 'sem pontos', metaFalta: false }
-  const base = { maxDist: p.maxDist, tracks: p.tracks, pesos: p.pesos, metas: p.metas }
+  const base = { maxDist: p.maxDist, tracks: p.tracks, pesos: p.pesos, metas: p.metas, ...(p.varredura ? { varredura: true } : {}) }
   const parar = () => { if (cancelled?.()) { res.cancelled = true; return true } return false }
   // E1: trocas não tiram o nó que libera a exigência de cargas da skill (Ancestral Bond), e a tela avisa quando falta
   if (p.tracks.length) {
@@ -221,5 +225,5 @@ export async function runTreeAuto(req: Req, p: TreeAutoParams, onProgress?: (r: 
 
 function passo(tipo: 'ascensao' | 'arvore', s: TreeAutoStep): TreeAutoPasso {
   return { tipo, id: s.id!, ...(s.name ? { name: s.name } : {}), attr: s.attr ?? undefined, cost: s.cost ?? 0, path: arr(s.path), modo: s.modo ?? 'nota', nota: s.nota,
-    longe: s.longe || undefined, semMetaPerto: s.semMetaPerto || undefined, after: s.after ?? {}, dps: arr(s.dps) }
+    longe: s.longe || undefined, semMetaPerto: s.semMetaPerto || undefined, varredura: s.varredura || undefined, after: s.after ?? {}, dps: arr(s.dps) }
 }
