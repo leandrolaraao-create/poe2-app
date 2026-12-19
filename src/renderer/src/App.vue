@@ -422,6 +422,11 @@ onMounted(async () => {
       </p>
       <p v-if="perdidosConversao" class="muted">Árvore convertida. {{ perdidosConversao.length ? `Saíram ${perdidosConversao.length} nó(s): ${perdidosConversao.slice(0, 30).join(', ')}${perdidosConversao.length > 30 ? '…' : ''}.` : 'Nenhum nó saiu.' }}</p>
       <p v-if="build.summary.mainSkill?.disableReason" class="erro">A habilidade principal está desligada no PoB: {{ motivoPt(build.summary.mainSkill.disableReason) }}</p>
+      <p v-if="build.summary.semArma && (build.summary.equippedItems ?? 0) > 0" class="erro">
+        Este código veio sem arma na mão principal. Se no jogo você usa arma, ela ficou de fora e os números saem baixos.
+        Um Path of Building antigo larga a arma que ele não conhece (a v0.25.0 não tem o Druidic Staff, por exemplo):
+        atualize o PoB, importe o personagem de novo e cole o código novo.
+      </p>
       <p v-if="build.summary.equippedItems === 0 && build.summary.skillGroups === 0" class="erro">
         Este código veio vazio (sem itens e sem habilidades): parece que foi gerado antes de trazer o personagem para o PoB.
         No PoB, escolha o personagem, clique em "Passive Tree and Jewels" e em "Items and Skills", depois em "Generate"
@@ -666,10 +671,11 @@ onMounted(async () => {
           O jogo não conta o inimigo nem o dano contínuo (sangramento, veneno, queimadura); o app conta os dois{{ mainAtiva.TotalDotDPS ? ` (${gameNum(Math.round(mainAtiva.TotalDotDPS))}/s contínuo)` : '' }}.</template>
         <template v-else>Só dano contínuo: o painel do jogo não mostra golpe para ela.</template>
         <template v-for="e in estagiosLista" :key="e.nome"><br />{{ gemPt(e.nome) ?? e.nome }}: contada com {{ e.estagios }} estágios (canalização cheia), como o painel do jogo.</template>
+        <template v-if="build.summary.manaCheia"><br />Contada com a mana cheia, como o painel do jogo (conta o que pede mana acima de 90%, como o Zênite).</template>
       </div>
-      <label class="mini comojogo" title="Desligado: o mínimo do PoB (1 estágio, sem tempo de canalização). Ligado: habilidades com estágios no máximo, como o painel do jogo, para comparar os números com o jogo. Vale para o app inteiro.">
+      <label class="mini comojogo" title="Desligado: o mínimo do PoB (1 estágio, sem tempo de canalização, mana cheia só se marcada no PoB). Ligado: habilidades com estágios no máximo e mana cheia, como o painel do jogo, para comparar os números com o jogo. Caixa de mana cheia marcada ou desmarcada no PoB é respeitada. Vale para o app inteiro.">
         <input type="checkbox" :checked="settings?.comoNoJogo === true" @change="setComoNoJogo(($event.target as HTMLInputElement).checked)" />
-        Como no painel do jogo (estágios no máximo)
+        Como no painel do jogo (estágios no máximo, mana cheia)
       </label>
       <label class="mini comojogo" title="Ligado: o dano da habilidade soma as partes que acertam o mesmo alvo (projétil e explosão, vinhas...), pela tabela revisada de cada habilidade. Desligado: só a primeira parte, o número que o PoB mostra. Vale para o app inteiro.">
         <input type="checkbox" :checked="settings?.danoNoAlvo !== false" @change="setDanoNoAlvo(($event.target as HTMLInputElement).checked)" />
@@ -677,6 +683,7 @@ onMounted(async () => {
       </label>
       <div v-if="danoPartesLista.length" class="mini muted">
         <div v-for="(p, i) in danoPartesLista" :key="'dpl' + i">{{ p.conta ? '✓' : '·' }} {{ p.rotulo }}: {{ p.valor === undefined ? 'sem dado' : gameNum(Math.round(p.valor)) + '/s' }} — {{ p.nota }}</div>
+        <div v-if="danoPartesLista.filter((p) => p.conta).length > 1">O painel do jogo mostra só a parte 1 (conferido no Emaranhar: 138 = só as fissuras). As outras partes com ✓ o app soma a mais, por isso o número de cima passa o do jogo.</div>
       </div>
       <div class="lbl" title="cada habilidade marcada ganha a sua linha de dano por segundo em cada item; o ranking usa a principal">Acompanhar nas análises</div>
       <div class="track">
