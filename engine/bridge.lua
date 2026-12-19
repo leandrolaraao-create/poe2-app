@@ -93,7 +93,16 @@ local function readPobVersion()
 			local s = f:read("*a")
 			f:close()
 			local v = s:match('<Version number="([^"]+)"')
-			if v then return v end
+			if v then
+				-- Motor com PRs ainda abertos no PoB (scripts/setup-engine.sh grava este arquivo): o app mostra isso junto da versão.
+				local m = io.open("POE2APP-MOTOR.txt", "rb")
+				if m then
+					local extra = (m:read("*a") or ""):gsub("%s+$", "")
+					m:close()
+					if extra ~= "" then v = v .. " (" .. extra .. ")" end
+				end
+				return v
+			end
 		end
 	end
 	return nil

@@ -74,7 +74,8 @@ describe.skipIf(!hasTestEngine())('fase 12b (motor)', () => {
 
     let st = await engine.request('tree_state', {})
     expect(st.points.used).toBe(0)
-    expect(st.attributes.map((a) => a.name)).toEqual(['Strength', 'Dexterity', 'Intelligence'])
+    // árvore do PoB dev de 18/12 (#2833): o nó de atributo traz também as 3 opções liberadas pelo Pathfinder (unlockedBy)
+    expect(st.attributes.map((a) => a.name).slice(0, 3)).toEqual(['Strength', 'Dexterity', 'Intelligence'])
     // notável mais perto da árvore normal
     const notable = st.nodes.filter((n) => n.type === 'Notable' && !n.ascendancy && n.dist).sort((a, b) => a.dist! - b.dist! || a.id - b.id)[0]!
     let g = await engine.request('tree_gains', { ids: [notable.id], tracks })
