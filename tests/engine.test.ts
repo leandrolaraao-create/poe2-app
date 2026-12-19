@@ -19,7 +19,7 @@ describe.skipIf(!hasEngine)('motor do PoB (real)', () => {
 
   it('responde hello com a versão do PoB', async () => {
     const h = await engine.request('hello')
-    expect(h.pobVersion).toMatch(/^\d+\.\d+\.\d+$/)
+    expect(h.pobVersion).toMatch(/^\d+\.\d+\.\d+( \(.+\))?$/) // "(PoB + PRs abertos ...)" quando o motor leva PR ainda não juntado
   })
 
   it('pede build antes de calcular', async () => {
