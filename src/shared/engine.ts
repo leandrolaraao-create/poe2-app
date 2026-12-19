@@ -78,6 +78,10 @@ export interface BuildSummary {
   danoPartes?: DanoParte[] | Record<string, never>
   /** 0.1.85: chave global "Dano no alvo" ligada no motor */
   danoNoAlvo?: boolean
+  /** 0.1.88: o app ligou a mana cheia (chave "Como no painel do jogo"; caixa do PoB não marcada nem desmarcada) */
+  manaCheia?: boolean
+  /** 0.1.88: nada equipado na mão principal (Weapon 1) */
+  semArma?: boolean
   /** E1: versão da árvore da build (ex. "0_5") e a mais nova que o motor tem (ex. "1_0") */
   arvore?: { atual?: string; ultima?: string }
   /** E1: resultado de tree_convert */

@@ -216,6 +216,21 @@ local function estagiosCheios(env)
 	return mudou
 end
 
+-- 0.1.88 (Leandro 19/12, Entangle do Druida 19): o painel de habilidade do jogo mostra o dano com a mana cheia.
+-- Prova: Entangle nível 8 com Zenith I ("30% more while above 90% of maximum Mana"): PoB 105,95/s sem a condição,
+-- 137,64/s com "Are you always on Full Mana?"; o jogo mostra 138. Regra global: com a chave "Como no painel do
+-- jogo", o app liga a mana cheia (Condition:FullMana, a mesma caixa do PoB) para todas as habilidades. Caixa
+-- marcada ou desmarcada no PoB (o código traz o valor) é respeitada.
+local manaCheiaAplicada = false
+local function manaCheia(env)
+	manaCheiaAplicada = false
+	if not comoNoJogo then return end
+	local input = build.configTab and build.configTab.input
+	if input and input.conditionFullMana ~= nil then return end
+	env.modDB:NewMod("Condition:FullMana", "FLAG", true, "App: como no painel do jogo (mana cheia)")
+	manaCheiaAplicada = true
+end
+
 -- habilidades que o app pôs com os estágios no máximo (para o aviso na tela)
 local function estagiosAvisos(env)
 	local out, visto = {}, {}
@@ -245,6 +260,7 @@ local function calcUmaVez(override)
 	for _ = 1, 2 do
 		env = calcs.initEnv(build, "CALCULATOR", override or {})
 		regrasNoEnv(env)
+		manaCheia(env)
 		env.override = override or {}
 		calcs.perform(env)
 		if estagiosCheios(env) == 0 then break end
@@ -436,6 +452,13 @@ function commands.summary()
 		alvo = alvoInfo(env),
 		-- 0.1.79: habilidades contadas com os estágios no máximo (regra global, como o painel do jogo)
 		estagios = estagiosAvisos(env),
+		-- 0.1.88: mana cheia ligada pelo app (chave "Como no painel do jogo")
+		manaCheia = manaCheiaAplicada,
+		-- 0.1.88: sem arma na mão principal (o código do PoB pode vir sem a arma: PoB antigo não conhece a base)
+		semArma = (function()
+			local sl = build.itemsTab.slots and build.itemsTab.slots["Weapon 1"]
+			return not (sl and build.itemsTab.items[sl.selItemId])
+		end)(),
 		-- 0.1.85: partes da skill principal que entraram (ou não) no dano no alvo
 		danoPartes = env.player.output.DanoPartes,
 		danoNoAlvo = danoNoAlvo,
@@ -5181,6 +5204,7 @@ local function explainEnv(p)
 	for _ = 1, 2 do
 		env = calcs.initEnv(build, "CALCS", override or {})
 		regrasNoEnv(env)
+		manaCheia(env)
 		env.override = override or {}
 		calcs.perform(env)
 		if estagiosCheios(env) == 0 then break end
