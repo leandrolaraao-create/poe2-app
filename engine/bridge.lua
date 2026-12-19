@@ -254,11 +254,18 @@ end
 local danoNoAlvo = os.getenv("POE2_DANO_ALVO") ~= "0"
 local partesNoEnv -- definida depois (usa o grafo de condições)
 
+-- 0.1.88: o painel de habilidade do jogo não mostra o dano extra de elemento aleatório ("Gain X% of Damage as Extra
+-- Damage of a random Element", ex.: nó Guardian of the Wilds). Prova (Leandro 19/12, Bonestorm nível 7): o jogo
+-- mostra "Dano total 67 - 103" = só físico; o PoB põe 1/3 do ganho em cada elemento (+1,5 por golpe de cada).
+-- Para o número do painel o app refaz a conta com a opção de elemento aleatório do PoB (physMode) num valor que
+-- não soma nenhum elemento. Só vale para o painel; o dano no alvo continua com o ganho.
+local painelModo = false
 local function calcUmaVez(override)
 	local calcs = build.calcsTab.calcs
 	local env
 	for _ = 1, 2 do
 		env = calcs.initEnv(build, "CALCULATOR", override or {})
+		if painelModo then env.configInput = setmetatable({ physMode = "PAINEL" }, { __index = env.configInput }) end
 		regrasNoEnv(env)
 		manaCheia(env)
 		env.override = override or {}
@@ -647,16 +654,20 @@ local function numOuNil(v) if type(v) == "number" and v == v and v ~= math.huge 
 local TIPOS_DANO = { "Physical", "Lightning", "Cold", "Fire", "Chaos" }
 local function painelJogo(o)
 	if type(o.AverageHit) ~= "number" or o.AverageHit <= 0 then return nil end
-	local hit, crit = 0, 0
+	local hit = 0
 	for _, t in ipairs(TIPOS_DANO) do
 		local m = o[t .. "EffMult"]
 		if type(m) ~= "number" or m <= 0 then m = 1 end
 		-- média da faixa mínimo-máximo, como o painel ("Total damage 53 - 82" → 67,5)
 		hit = hit + ((numOuNil(o[t .. "Min"]) or 0) + (numOuNil(o[t .. "Max"]) or 0)) / 2 / m
-		crit = crit + ((numOuNil(o[t .. "CritMin"]) or 0) + (numOuNil(o[t .. "CritMax"]) or 0)) / 2 / m
 	end
+	-- 0.1.88: o crítico sai do golpe sem o inimigo × multiplicador de crítico. Antes o app dividia o golpe crítico
+	-- do PoB pelo mesmo EffMult do golpe normal, mas a armadura corta menos o golpe maior: o crítico ficava inflado
+	-- (Entangle do Leandro 19/12: app 146/s, jogo 138; com a conta nova 138,4/s. Bonestorm sem crítico: 85,5 por
+	-- golpe, jogo 85, faixa 68-103 x jogo 67-103).
 	local cc = (numOuNil(o.CritChance) or 0) / 100
-	local media = hit * (1 - cc) + crit * cc
+	local cm = numOuNil(o.CritMultiplier) or 1
+	local media = hit * (1 + cc * (cm - 1))
 	if media <= 0 then return nil end
 	local dps = numOuNil(o.TotalDPS)
 	return { golpe = media, dps = dps and dps > 0 and dps * media / o.AverageHit or nil }
@@ -677,10 +688,19 @@ function commands.skills()
 				local env = runCalc({ mainSocketGroup = gi })
 				local ms = mainSkillInfo(env) or {}
 				local o = env.player.output
+				-- 0.1.88: painel sem o elemento aleatório (só quando a skill tem esse ganho)
+				local op = o
+				local msk = env.player.mainSkill
+				if msk and msk.skillModList and msk.skillModList:Sum("BASE", msk.skillCfg, "DamageGainAsRandom", "PhysicalDamageGainAsRandom") > 0 then
+					painelModo = true
+					local ok, envP = pcall(calcUmaVez, { mainSocketGroup = gi })
+					painelModo = false
+					if ok and envP then op = envP.player.output end
+				end
 				entry.actives[#entry.actives + 1] = { index = k, name = ms.name, disableReason = ms.disableReason, CombinedDPS = type(o.CombinedDPS) == "number" and o.CombinedDPS or nil,
 					-- 0.1.79: o que o painel de habilidade do jogo mostra (dano de golpe por segundo e por golpe; o jogo
 					-- não soma sangramento, vinhas nem dano contínuo no "Damage per second")
-					TotalDPS = numOuNil(o.TotalDPS), AverageHit = numOuNil(o.AverageHit), TotalDotDPS = numOuNil(o.TotalDotDPS), Speed = numOuNil(o.Speed), painel = painelJogo(o) }
+					TotalDPS = numOuNil(o.TotalDPS), AverageHit = numOuNil(o.AverageHit), TotalDotDPS = numOuNil(o.TotalDotDPS), Speed = numOuNil(o.Speed), painel = painelJogo(op) }
 			end
 			g.mainActiveSkill = old
 		end

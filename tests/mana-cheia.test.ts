@@ -54,3 +54,28 @@ describe.skipIf(!hasTestEngine())('mana cheia na chave "Como no painel do jogo"'
     expect((await e.request('summary', {})).semArma).toBe(true)
   }, 120000)
 })
+
+// 0.1.88 (Leandro 19/12, Bonestorm nível 7): o painel do jogo não mostra o elemento aleatório ("Dano total 67 - 103"
+// = só físico) e o crítico sai do golpe sem o inimigo × multiplicador (Entangle: 138 no jogo)
+describe.skipIf(!hasTestEngine())('número do painel do jogo', () => {
+  const e = new EngineProcess(testEnginePaths(), 120000)
+  beforeAll(async () => { await e.start() }, 120000)
+  afterAll(() => e.stop())
+
+  const xml = readFileSync(join(__dirname, 'fixtures', 'build-b.xml'), 'utf8')
+  async function spark(): Promise<{ CombinedDPS?: number; painel?: { golpe: number } }> {
+    const sk = await e.request('skills', {})
+    return sk.groups.flatMap((g) => g.actives).find((x) => x.name === 'Spark') ?? {}
+  }
+
+  it('ganho de elemento aleatório entra no dano, mas não no painel', async () => {
+    await e.request('load_xml', { xml })
+    const a0 = await spark()
+    const comGanho = xml.replace('</ConfigSet>', '\t<CustomModifierBlock enabled="true" title="Default">Gain 20% of Damage as Extra Damage of a random Element</CustomModifierBlock>\n\t\t</ConfigSet>')
+    expect(comGanho).not.toBe(xml)
+    await e.request('load_xml', { xml: comGanho })
+    const a1 = await spark()
+    expect(a1.CombinedDPS ?? 0).toBeGreaterThan((a0.CombinedDPS ?? 0) * 1.01)
+    expect(a1.painel?.golpe).toBeCloseTo(a0.painel?.golpe ?? 0, 6)
+  }, 120000)
+})
