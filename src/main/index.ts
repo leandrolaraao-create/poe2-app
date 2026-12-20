@@ -862,7 +862,7 @@ if (firstInstance) app.whenReady().then(() => {
     const x = (o && typeof o === 'object' ? o : {}) as Record<string, unknown>
     if (typeof x.slot !== 'string' || !x.slot) return { ok: false, error: 'escolha o lugar da peça' }
     try {
-      return { ok: true, value: await compra.buscar({ slot: x.slot, nivelDoPersonagem: x.nivelDoPersonagem !== false, max: typeof x.max === 'number' ? x.max : 100 }) }
+      return { ok: true, value: await compra.buscar({ slot: x.slot, nivelDoPersonagem: x.nivelDoPersonagem !== false, atributosDoPersonagem: x.atributosDoPersonagem === true, max: typeof x.max === 'number' ? x.max : 100 }) }
     } catch (err) {
       log(`compra pela referência: ${(err as Error).message}`)
       return { ok: false, error: ((err as Error).message.split('\n')[0] ?? '').replace(/^.*?\.lua:\d+: /, '') }

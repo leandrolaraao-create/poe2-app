@@ -83,6 +83,11 @@ describe('fase 11: a conta', () => {
     expect(st.filters.map((f) => f.id)).toEqual(muitos.mods.slice(0, 12).map((m) => m.id))
     expect(q.contagem.sort).toEqual({ 'stat.e.0': 'desc' })
   })
+  it('opção: atributo exigido até o do personagem (str/dex/int no filtro de requisito)', () => {
+    const q = consultaPorPeso(pd, { liga: 'L', fracaoMinima: 0.5, nivelMax: 40, atributosMax: { str: 120.6, dex: 55, int: undefined } })
+    expect((q.corpo.query as { filters: { req_filters: unknown } }).filters.req_filters).toEqual({ disabled: false, filters: { lvl: { max: 40 }, str: { max: 120 }, dex: { max: 55 } } })
+    expect((consultaPorPeso(pd, { liga: 'L', fracaoMinima: 0.5 }).corpo.query as { filters: Record<string, unknown> }).filters.req_filters).toBeUndefined()
+  })
   it('peça de hoje que não soma nada: busca sem mínimo', () => {
     expect(consultaPorPeso({ ...pd, somaAtual: 0 }, { liga: 'L', fracaoMinima: 0.5 }).minimo).toBeUndefined()
   })

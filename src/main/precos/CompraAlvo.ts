@@ -32,6 +32,8 @@ export interface OpcoesCompra {
   slot: string
   /** filtra o nível exigido pelo nível do personagem */
   nivelDoPersonagem: boolean
+  /** filtra Força/Destreza/Inteligência exigidas pelos atributos do personagem (opção, desligada por padrão) */
+  atributosDoPersonagem?: boolean
   /** máximo de anúncios (1 a 100) */
   max: number
 }
@@ -83,7 +85,11 @@ export class CompraAlvo {
       this.d.progresso({ etapa: 'lendo a sua build' })
       const minhaXml = (await principal.request('export_xml', {})).xml
       const equipado = (await principal.request('equipped', {})).find((x) => x.slot === o.slot)
-      const nivel = (await principal.request('summary', {})).level
+      const resumo = await principal.request('summary', {})
+      const nivel = resumo.level
+      const stt = (resumo.stats ?? {}) as Record<string, number | undefined>
+      const atributosMax = o.atributosDoPersonagem ? { str: stt.Str, dex: stt.Dex, int: stt.Int } : undefined
+      if (o.atributosDoPersonagem) avisos.push(`Atributo exigido até o que você tem hoje (Força ${stt.Str ?? 'sem dado'}, Destreza ${stt.Dex ?? 'sem dado'}, Inteligência ${stt.Int ?? 'sem dado'}), contando a peça que você usa nesse lugar: se ela dá atributo, trocá-la pode deixar faltar.`)
       const ref = this.d.referencia()
       const semReferencia = !ref
       if (semReferencia) avisos.push('Sem build de referência carregada: os pesos e o "no alvo" saem da sua build (carregue o guia ou o código do criador na aba Referência).')
@@ -93,7 +99,7 @@ export class CompraAlvo {
       const pd = pesosDosMods(pm, pesos)
       if (!pd.mods.length) throw new Error('nenhum mod rende nesse lugar na build de referência: sem busca')
       if (pd.somaAtual === undefined || pd.somaAtual <= 0) avisos.push('A peça de hoje não soma nada pelos pesos: a busca vai sem soma mínima.')
-      const q = consultaPorPeso(pd, { liga, fracaoMinima: 0.5, nivelMax: o.nivelDoPersonagem ? nivel : undefined })
+      const q = consultaPorPeso(pd, { liga, fracaoMinima: 0.5, nivelMax: o.nivelDoPersonagem ? nivel : undefined, atributosMax })
       this.d.progresso({ etapa: 'buscando no trade' })
       const r = await this.d.trade().buscarPorPeso(liga, [q.corpo, q.contagem], Math.max(1, Math.min(100, Math.floor(o.max) || 100)), (feito, total) => this.d.progresso({ etapa: 'baixando os anúncios', feito, total }))
       if (!r.ok) throw new Error(r.erro ?? 'o trade não respondeu')

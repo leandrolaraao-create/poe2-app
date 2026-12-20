@@ -96,6 +96,8 @@ export interface OpcoesBusca {
   fracaoMinima: number
   /** nível exigido máximo (o do personagem); ausente = sem filtro */
   nivelMax?: number
+  /** atributos exigidos máximos (os do personagem); ausente = sem filtro (opção, Leandro 20/12) */
+  atributosMax?: { str?: number; dex?: number; int?: number }
 }
 
 const arred = (v: number): number => Number(v.toPrecision(4))
@@ -107,7 +109,13 @@ export function consultaPorPeso(p: PesosDaPeca, o: OpcoesBusca): { corpo: Record
   const filters: Record<string, unknown> = {
     type_filters: { filters: { category: { option: p.categoria }, rarity: { option: 'nonunique' } } }
   }
-  if (o.nivelMax && o.nivelMax > 0) filters.req_filters = { disabled: false, filters: { lvl: { max: Math.floor(o.nivelMax) } } }
+  const req: Record<string, { max: number }> = {}
+  if (o.nivelMax && o.nivelMax > 0) req.lvl = { max: Math.floor(o.nivelMax) }
+  for (const k of ['str', 'dex', 'int'] as const) {
+    const v = o.atributosMax?.[k]
+    if (typeof v === 'number' && Number.isFinite(v) && v >= 0) req[k] = { max: Math.floor(v) }
+  }
+  if (Object.keys(req).length) filters.req_filters = { disabled: false, filters: req }
   const query = {
     status: { option: 'online' },
     filters,

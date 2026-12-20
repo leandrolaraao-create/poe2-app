@@ -395,7 +395,7 @@ export interface AppApi {
   /** fase 6c: consulta o trade para um item avaliado (um clique = uma consulta) */
   consultarTrade(at: string): Promise<import('./tradeLink').TradeResultado>
   /** fase 11: busca no trade pelos pesos da build de referência e calcula cada anúncio no alvo e na sua build */
-  compraBuscar(o: { slot: string; nivelDoPersonagem: boolean; max: number }): Promise<Result<import('./compraAlvo').CompraResultado>>
+  compraBuscar(o: { slot: string; nivelDoPersonagem: boolean; atributosDoPersonagem: boolean; max: number }): Promise<Result<import('./compraAlvo').CompraResultado>>
   /** fase 11: de onde saem os pesos agora (guia em paralelo ou referência); ausente = sem referência */
   compraReferencia(): Promise<{ nome: string; guia: boolean } | undefined>
   onCompraProgresso(cb: (p: import('./compraAlvo').CompraProgresso) => void): void

@@ -11,6 +11,8 @@ import { ordenarCompra, type CompraProgresso, type CompraResultado, type OrdemCo
 const SLOTS = ['Helmet', 'Body Armour', 'Gloves', 'Boots', 'Amulet', 'Ring 1', 'Ring 2', 'Belt', 'Weapon 1', 'Weapon 2']
 const slot = ref('Helmet')
 const nivelDoPersonagem = ref(true)
+// Leandro 20/12: opção do usuário, desligada por padrão
+const atributosDoPersonagem = ref(false)
 const max = ref(100)
 const ordem = ref<OrdemCompra>('alvo')
 const res = ref<CompraResultado>()
@@ -29,7 +31,7 @@ async function buscar(): Promise<void> {
   rodando.value = true; erro.value = ''; prog.value = undefined
   refAtual.value = await window.app.compraReferencia()
   try {
-    const r = await window.app.compraBuscar({ slot: slot.value, nivelDoPersonagem: nivelDoPersonagem.value, max: max.value })
+    const r = await window.app.compraBuscar({ slot: slot.value, nivelDoPersonagem: nivelDoPersonagem.value, atributosDoPersonagem: atributosDoPersonagem.value, max: max.value })
     if (r.ok) res.value = r.value
     else erro.value = r.error
   } finally { rodando.value = false }
@@ -52,6 +54,7 @@ const abrir = (u?: string): void => { if (u) void window.app.abrirTrade(u) }
     <div class="cfg">
       <label>Peça: <select v-model="slot"><option v-for="s in SLOTS" :key="s" :value="s">{{ SLOT_PT[s] ?? s }}</option></select></label>
       <label><input v-model="nivelDoPersonagem" type="checkbox" /> Só itens que o seu nível já usa</label>
+      <label><input v-model="atributosDoPersonagem" type="checkbox" /> Só itens com Força, Destreza e Inteligência exigidas que você já tem</label>
       <label>Até <input v-model.number="max" type="number" min="10" max="100" step="10" style="width: 4em" /> anúncios</label>
       <button :disabled="rodando" @click="buscar">{{ rodando ? 'buscando…' : 'Buscar no trade' }}</button>
     </div>
