@@ -59,6 +59,11 @@ export class Paralelo {
 
   get ativo(): boolean { return !!this.fonte }
 
+  /** fase 11: a etapa do guia que está sendo seguida (a do nível da pessoa), para os pesos e o "no alvo" */
+  guiaAtual(): { xml: string; nome: string } | undefined {
+    return this.fonte && this.guiaXml ? { xml: this.guiaXml, nome: this.estado.guia?.etapa ?? this.fonte.nome } : undefined
+  }
+
   /** começa a seguir um guia (troca o anterior) */
   seguir(fonte: FonteGuia): void {
     this.fonte = fonte

@@ -106,6 +106,12 @@ const api: AppApi = {
   abrirTrade: (url) => ipcRenderer.invoke('trade:abrir', String(url)),
   consultarTrade: (at) => ipcRenderer.invoke('trade:consultar', String(at)),
   paraleloSkill: (nome) => ipcRenderer.invoke('paralelo:skill', nome ?? ''),
+  compraBuscar: (o) => ipcRenderer.invoke('compra:buscar', JSON.parse(JSON.stringify(o ?? {}))),
+  compraReferencia: () => ipcRenderer.invoke('compra:referencia'),
+  onCompraProgresso: (cb) => {
+    ipcRenderer.removeAllListeners('compra:progresso')
+    ipcRenderer.on('compra:progresso', (_e, p) => cb(p))
+  },
   onParalelo: (cb) => {
     ipcRenderer.on('paralelo', (_e, r) => cb(r))
   }

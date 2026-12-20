@@ -5,6 +5,7 @@ import { computed, onMounted, ref } from 'vue'
 import type { AppSettings, CambioTela } from '@shared/ipc'
 import { numCurto, textoHora, type PrecoCambio, type RefMoeda } from '@shared/cambio'
 import { gameTermsLang } from '@shared/gameTerms'
+import CompraAlvo from './CompraAlvo.vue'
 
 const props = defineProps<{ settings?: AppSettings }>()
 const emit = defineEmits<{ salvar: [] }>()
@@ -57,6 +58,9 @@ async function salvarLiga(): Promise<void> { emit('salvar'); setTimeout(() => vo
         Você aceitou esse risco em 17/12. O app faz uma consulta por tecla, nunca em segundo plano, e para quando o site pede para esperar.</p>
     </div>
 
+    <CompraAlvo />
+
+    <h3>Câmbio oficial</h3>
     <p v-if="tela?.erro" class="erro">{{ tela.erro }}</p>
     <p v-if="tela?.tabela" class="muted">
       {{ tela.tabela.liga }} · hora {{ textoHora(tela.tabela.horaIni) }} (hora do seu PC) · {{ tela.tabela.itens.length }} itens com negócio

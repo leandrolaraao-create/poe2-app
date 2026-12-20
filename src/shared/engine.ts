@@ -265,6 +265,10 @@ export interface EngineCommands {
   /** fase 10: nós da ascensão atual (pegar, tirar, trocar), com o dano de cada skill pedida */
   ascend_gains: { params: { tracks?: { group: number; active: number }[] }; result: import('./ascRank').AscGains }
   compare: { params: { raw: string; slots?: Record<string, true>; track?: { group: number; active: number }[] }; result: CompareResult }
+  /** fase 11: pesos por mod (busca por peso do PoB2) num lugar; raw = a peça da pessoa (base de reserva e soma atual) */
+  peso_mods: { params: { slot: string; raw?: string; corrompidos?: boolean }; result: import('./compraAlvo').PesoModsResult }
+  /** fase 11: vários itens no mesmo lugar, números do PoB antes e com cada um */
+  compare_lista: { params: { slot: string; raws: string[] }; result: { slot: string; before: Stats; itens: ({ name?: string; baseName?: string; after?: Stats; unsupported?: string[] | Record<string, never>; error?: string } | null)[] | Record<string, never> } }
   /** caixas liga/desliga do grafo de condições só ficam liberadas depois de um `conditions` */
   set_config: { params: { name: 'resistancePenalty'; value: number | null } | { name: 'enemyIsBoss'; value: EnemyType | null } | { name: string; value: boolean | null }; result: BuildSummary }
   /** dataPath = caminho do condicoes.json, ou data = o texto dele; depois de carregado, pode vir vazio */
