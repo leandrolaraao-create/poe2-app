@@ -1408,6 +1408,21 @@ if (firstInstance) app.whenReady().then(() => {
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     try { return { ok: true, value: await engine.request('golpes', {}) } } catch (err) { return { ok: false, error: (err as Error).message } }
   })
+  // simplificação 24/12: dano, área e propagação (só leitura, no motor da build, como os pacotes)
+  ipcMain.handle('build:propagacao', async (_e, trk: unknown, opt: unknown) => {
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    const tracks = (Array.isArray(trk) ? trk : []).filter((t) => t && typeof t.group === 'number' && typeof t.active === 'number').map((t) => ({ group: t.group as number, active: t.active as number }))
+    if (!tracks.length) return { ok: false, error: 'escolha a habilidade' }
+    const o = (opt && typeof opt === 'object' ? opt : {}) as Record<string, unknown>
+    const pesoDano = typeof o.pesoDano === 'number' && Number.isFinite(o.pesoDano) ? Math.min(1, Math.max(0, o.pesoDano)) : 0.6
+    const slots = typeof o.slots === 'number' && o.slots >= 0 && o.slots <= 5 ? Math.floor(o.slots) : undefined
+    try {
+      const t0 = Date.now()
+      const r = await engine.request('propagacao', { tracks, pesoDano, ...(slots !== undefined ? { slots } : {}), travados: o.travados === true, seconds: 25 })
+      log(`dano/área/propagação em ${Date.now() - t0} ms (${r.cands.length} suportes)${r.parcial ? ' (parcial)' : ''}`)
+      return { ok: true, value: r }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
   ipcMain.handle('build:pacotes', async (_e, trk: unknown) => {
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     const tracks = (Array.isArray(trk) ? trk : []).filter((t) => t && typeof t.group === 'number' && typeof t.active === 'number').map((t) => ({ group: t.group as number, active: t.active as number }))

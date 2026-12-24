@@ -73,6 +73,7 @@ const api: AppApi = {
   setResistPenalty: (value) => ipcRenderer.invoke('build:setResistPenalty', value),
   setEnemyType: (value) => ipcRenderer.invoke('build:setEnemyType', value),
   golpes: () => ipcRenderer.invoke('build:golpes'),
+  propagacao: (tracks, opt) => ipcRenderer.invoke('build:propagacao', JSON.parse(JSON.stringify(tracks)), JSON.parse(JSON.stringify(opt ?? {}))),
   pacotes: (tracks) => ipcRenderer.invoke('build:pacotes', JSON.parse(JSON.stringify(tracks))),
   varredura: (tracks, level) => ipcRenderer.invoke('build:varredura', JSON.parse(JSON.stringify(tracks)), level),
   uniqueNames: () => ipcRenderer.invoke('build:uniqueNames'),

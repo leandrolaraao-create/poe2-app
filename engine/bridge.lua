@@ -5465,6 +5465,150 @@ function commands.compare_lista(p)
 	return res
 end
 
+-- Simplificação para leigos (24/12): tela "Dano, área e propagação". Só leitura: os números da habilidade X que o PoB
+-- já calcula (dano por segundo, raio da área, projéteis, encadear, perfurar, bifurcar) e cada suporte que cabe nela
+-- medido nessas mesmas saídas: no encaixe livre ou, sem encaixe livre, no lugar de cada suporte atual (fica a troca de
+-- maior nota no peso pedido). Regra nº 1: o efeito de suporte que o PoB não calcula volta como "semMapa" (sem dado).
+local function dapDe(env)
+	local o = env.player.output
+	local ms = env.player.mainSkill
+	-- no PoE2 as marcas da habilidade (área, projétil) ficam no conjunto de stats ativo, como o CalcOffence lê
+	local st = ms and ms.activeEffect and (ms.activeEffect.statSet or ms.activeEffect.statSetCalcs)
+	local f = (st and st.skillFlags) or (ms and ms.skillFlags) or {}
+	local function n(v) return (type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge) and v or nil end
+	return {
+		dps = dpsOf(env), area = f.area and n(o.AreaOfEffectRadiusMetres) or nil,
+		projeteis = f.projectile and n(o.ProjectileCount) or nil,
+		encadeia = n(o.ChainMax), perfura = n(o.PierceCount), bifurca = n(o.ForkCountMax), divide = n(o.SplitCount),
+		custo = n(o.ManaCost), temArea = f.area and true or false, temProjetil = f.projectile and true or false,
+	}
+end
+-- mesma conta da tela (src/shared/propagacao.ts): só para escolher a melhor troca de cada candidato
+local function dapNota(a, b, w)
+	local function pc(x, y) if type(x) ~= "number" or type(y) ~= "number" or x <= 0 then return nil end return (y - x) / x * 100 end
+	local function teto(d)
+		local enc = math.max(0, d.encadeia or 0)
+		if d.temProjetil and d.projeteis then return d.projeteis * (1 + enc) end
+		if enc > 0 then return 1 + enc end
+	end
+	local function m2(d) return d.temArea and d.area and d.area > 0 and math.pi * d.area * d.area or nil end
+	local partes, soma = 0, 0
+	for _, v in ipairs({ pc(m2(a), m2(b)) or false, pc(teto(a), teto(b)) or false }) do if v then partes = partes + 1; soma = soma + v end end
+	local l = partes > 0 and soma / partes or nil
+	local d = pc(a.dps, b.dps)
+	if d and l then return w * d + (1 - w) * l end
+	return d or l
+end
+function commands.propagacao(p)
+	requireBuild()
+	local tracks = validTracks(p)
+	local X = tracks[1]
+	assert(X, "escolha a habilidade")
+	local g = build.skillsTab.socketGroupList[X.group]
+	local env0 = calcComX(tracks)
+	local ms = env0.player.mainSkill
+	if not ms then return { erro = "o PoB não achou a habilidade", group = X.group, deItem = false, slots = 0, base = { temArea = false, temProjetil = false }, atuais = {}, cands = {} } end
+	local base = dapDe(env0)
+	local w = tonumber(p.pesoDano) or 0.6
+	local limite = os.clock() + (tonumber(p.seconds) or 25)
+	local charLevel = build.characterLevel or 1
+	local supLevel = tonumber(p.supportLevel) or math.min(5, maxSkillGemLevel(charLevel))
+	local bOut = env0.player.output
+	local attrs = { Str = bOut.Str, Dex = bOut.Dex, Int = bOut.Int }
+	local res = { skill = (mainSkillInfo(env0) or {}).name, group = X.group, deItem = g.source and true or false, base = base, atuais = {}, cands = {} }
+	local function desc(gd) return gd and gd.grantedEffect and gd.grantedEffect.description or nil end
+	local function medir(nova)
+		local salvo = g.gemList
+		g.gemList = nova
+		local ok, env = pcall(function() build.skillsTab:ProcessSocketGroup(g); return calcComX(tracks) end)
+		g.gemList = salvo
+		build.skillsTab:ProcessSocketGroup(g)
+		if not ok then return nil, "o PoB não conseguiu calcular" end
+		local info = mainSkillInfo(env) or {}
+		if info.disableReason then return nil, info.disableReason end
+		return dapDe(env)
+	end
+	local sups, usados, fams = {}, {}, {}
+	for i, gem in ipairs(g.gemList or {}) do
+		if isSupport(gem) then
+			sups[#sups + 1] = i
+			usados[gem.gemId or ""] = true
+			fams[i] = gemFamilies(gem.gemData)
+		end
+	end
+	res.slots = math.max(#sups, math.floor(tonumber(p.slots) or #sups))
+	-- o que cada suporte atual vale: a habilidade sem ele
+	for _, i in ipairs(sups) do
+		local gem = g.gemList[i]
+		local nova = {}
+		for j, gm in ipairs(g.gemList) do if j ~= i then nova[#nova + 1] = gm end end
+		local sem, q = medir(nova)
+		res.atuais[#res.atuais + 1] = { id = gem.gemId, nome = gemName(gem), nivel = gem.level, semMapa = #statsSemMapa(gem), semMapaStats = statsSemMapa(gem), descricao = desc(gem.gemData), sem = sem, quebra = q }
+	end
+	if g.source then return res end
+	local livre = #sups < res.slots
+	local cands = {}
+	for id, gd in pairs(data.gems) do
+		local ge = gd.grantedEffect
+		if ge and ge.support and not ge.hidden and gd.name and gd.tags and gd.tags.support and (gd.Tier or 0) >= 1 and not usados[id]
+			and calcLib.canGrantedEffectSupportActiveSkill(ge, ms) then
+			local info = gemInfo(id, gd, charLevel, attrs, supLevel)
+			local trava = nil
+			if not info.usable then trava = { needLevel = info.needLevel, needSupportGem = info.needSupportGem, missing = info.missing } end
+			if not trava or p.travados then
+				cands[#cands + 1] = { id = id, gd = gd, level = info.level or gemUseLevel(gd, 100) or gemMinLevel(gd), trava = trava }
+			end
+		end
+	end
+	table.sort(cands, function(x, y) return x.id < y.id end)
+	local function gemOf(c)
+		return { nameSpec = c.gd.name, gemId = c.id, skillId = c.gd.grantedEffectId, level = c.level, quality = 0, enabled = true, enableGlobal1 = true, enableGlobal2 = true, count = 1 }
+	end
+	for _, c in ipairs(cands) do
+		if os.clock() > limite then res.parcial = true; break end
+		local fc = {}
+		for _, f in ipairs(gemFamilies(c.gd)) do fc[f] = true end
+		local function repete(exceto)
+			for _, i in ipairs(sups) do
+				if i ~= exceto then for _, f in ipairs(fams[i]) do if fc[f] then return true end end end
+			end
+			return false
+		end
+		local sm = statsSemMapa({ grantedEffect = c.gd.grantedEffect })
+		local item = { id = c.id, nome = c.gd.name, nivel = c.level, descricao = desc(c.gd), semMapa = #sm, semMapaStats = sm,
+			familias = gemFamilies(c.gd), trava = c.trava }
+		if livre and not repete(nil) then
+			local nova = {}
+			for j, gm in ipairs(g.gemList) do nova[j] = gm end
+			nova[#nova + 1] = gemOf(c)
+			item.modo = "por"
+			item.depois, item.quebra = medir(nova)
+			res.cands[#res.cands + 1] = item
+		elseif not livre then
+			local melhor, melhorNota, melhorQ
+			for _, i in ipairs(sups) do
+				if not repete(i) then
+					local nova = {}
+					for j, gm in ipairs(g.gemList) do nova[j] = (j == i) and gemOf(c) or gm end
+					local d, q = medir(nova)
+					local nt = d and dapNota(base, d, w)
+					if d and (not melhor or (nt or -1e9) > (melhorNota or -1e9)) then melhor, melhorNota = { i = i, d = d }, nt
+					elseif not d and not melhor then melhorQ = { i = i, q = q } end
+				end
+			end
+			if melhor or melhorQ then
+				local i = (melhor or melhorQ).i
+				item.modo = "troca"
+				item.sai = { id = g.gemList[i].gemId, nome = gemName(g.gemList[i]) }
+				item.depois = melhor and melhor.d or nil
+				item.quebra = (not melhor) and melhorQ.q or nil
+				res.cands[#res.cands + 1] = item
+			end
+		end
+	end
+	return res
+end
+
 local function encode(t)
 	return json.encode(t, { exception = function() return "null" end })
 end

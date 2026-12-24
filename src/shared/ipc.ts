@@ -358,6 +358,8 @@ export interface AppApi {
   setEnemyType(value: EnemyType | null): Promise<Result<BuildSummary>>
   /** fase 4a: golpes do alvo aguentados, por tipo de dano */
   golpes(): Promise<Result<Golpes>>
+  /** simplificação 24/12: dano, área e propagação da habilidade e os suportes medidos nessas saídas */
+  propagacao(tracks: { group: number; active: number }[], opt?: { pesoDano?: number; slots?: number; travados?: boolean }): Promise<Result<import('./propagacao').DapResult>>
   /** E5a: pacotes (escalonador + conversor) para as skills escolhidas */
   pacotes(tracks: { group: number; active: number }[]): Promise<Result<import('./pacotes').PacotesResult>>
   /** varredura por mecânica: únicos até o nível e nós da árvore que tocam as mecânicas da skill X, medidos no PoB */

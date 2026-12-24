@@ -244,6 +244,8 @@ export interface EngineCommands {
   set_focus: { params: { key: string }; result: { key: string } }
   set_como_jogo: { params: { on: boolean }; result: { on: boolean; summary?: BuildSummary } }
   set_dano_alvo: { params: { on: boolean }; result: { on: boolean; summary?: BuildSummary } }
+  /** simplificação 24/12: dano, área e propagação da skill X e os suportes que cabem nela, medidos nessas saídas (só leitura) */
+  propagacao: { params: { tracks: { group: number; active: number }[]; pesoDano?: number; slots?: number; travados?: boolean; supportLevel?: number; seconds?: number }; result: import('./propagacao').DapResult }
   /** E5a: detector de pacotes (só leitura) */
   pacotes: { params: { tracks: { group: number; active: number }[]; maxPecas?: number }; result: import('./pacotes').PacotesResult }
   /** varredura por mecânica (únicos até o nível e nós que tocam as mecânicas da skill X), só leitura */
