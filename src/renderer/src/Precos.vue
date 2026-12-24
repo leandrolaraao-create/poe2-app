@@ -4,6 +4,7 @@
 import { computed, onMounted, ref } from 'vue'
 import type { AppSettings, CambioTela } from '@shared/ipc'
 import { numCurto, textoHora, type PrecoCambio, type RefMoeda } from '@shared/cambio'
+import { hotKeyLabel } from '@shared/hotkeys'
 import { gameTermsLang } from '@shared/gameTerms'
 import CompraAlvo from './CompraAlvo.vue'
 
@@ -59,6 +60,12 @@ async function salvarLiga(): Promise<void> { emit('salvar'); setTimeout(() => vo
     </div>
 
     <CompraAlvo />
+
+    <h3>Preços em cima do baú</h3>
+    <p class="muted">Abra uma aba especial do baú no jogo (Moeda, Essência, Aprimoramento, Ritual, Delírio, Fenda, Abismo, Expedição ou Fragmento)
+      e aperte <strong>{{ props.settings ? hotKeyLabel(props.settings.bauKey) : 'a tecla do baú' }}</strong>: o preço de 1 unidade aparece em cima de cada casa.
+      O app não lê a tela, então você escolhe na barra qual aba está aberta. Na primeira vez ele pede para apontar o mouse para duas casas, para saber onde o baú fica na sua tela.
+      Se mudar a resolução, ele pede de novo. Quantidade e total da aba não aparecem.</p>
 
     <h3>Câmbio oficial</h3>
     <p v-if="tela?.erro" class="erro">{{ tela.erro }}</p>
