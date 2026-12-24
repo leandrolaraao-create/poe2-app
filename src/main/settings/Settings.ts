@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { RESIST_PENALTIES, type AppSettings, type PanelRect } from '@shared/ipc'
 import { ENEMY_TYPES } from '@shared/engine'
+import { REF } from '@shared/cambio'
 import { OBJETIVOS } from '@shared/nota'
 import { hotKeyProblem, isHotKey, type HotKey } from '@shared/hotkeys'
 import { DEFAULT_RANK_ORDER, sanitizeOrder, sanitizeSlotOrders } from '@shared/rankCriteria'
@@ -42,6 +43,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   tradeMinPct: 80,
   tradeAoCopiar: false,
   tradeNoOverlay: false,
+  vendaMinValor: 1,
+  vendaMinMoeda: 'exalted',
   panelRect: { x: 76, y: 12, w: 22, h: 76 }
 }
 
@@ -126,6 +129,8 @@ export function sanitize(s: AppSettings): AppSettings {
     cambioLigado: s.cambioLigado !== false,
     tradeAoCopiar: s.tradeAoCopiar === true,
     tradeNoOverlay: s.tradeNoOverlay === true,
+    vendaMinValor: Number(s.vendaMinValor) > 0 && Number.isFinite(Number(s.vendaMinValor)) ? Math.min(100000, Number(s.vendaMinValor)) : DEFAULT_SETTINGS.vendaMinValor,
+    vendaMinMoeda: s.vendaMinMoeda in REF ? s.vendaMinMoeda : DEFAULT_SETTINGS.vendaMinMoeda,
     tradeMinPct: Number.isFinite(Number(s.tradeMinPct)) ? Math.min(100, Math.max(0, Math.round(Number(s.tradeMinPct)))) : 80,
     notaObjetivo: OBJETIVOS.some((o) => o.id === s.notaObjetivo) ? s.notaObjetivo : 'equilibrio',
     notaPesoDano: Number.isFinite(Number(s.notaPesoDano)) ? Math.min(100, Math.max(0, Math.round(Number(s.notaPesoDano)))) : 50,

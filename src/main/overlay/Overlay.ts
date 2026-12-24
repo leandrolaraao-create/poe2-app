@@ -3,6 +3,8 @@ import { join } from 'node:path'
 import type { OverlaySkill, PanelError, PanelPayload, PanelRect, RankMarker, SealPayload } from '@shared/ipc'
 import type { SlotEvaluation } from '@shared/evaluate'
 import { rankBySlot, type RankInput } from '@shared/ranking'
+import { DESTINO_ICONE } from '@shared/bolsa'
+import type { BolsaSessao } from '../item/BolsaSessao'
 import { CRITERIA, DEFAULT_RANK_ORDER, type CriterionId } from '@shared/rankCriteria'
 
 /**
@@ -135,6 +137,14 @@ export class Overlay {
     else { this.ranked = this.ranked.filter((r) => r.key !== key); this.markers.delete(key) }
   }
 
+  /** fase 7: destino de cada item da sessão (o index liga) */
+  bolsa?: BolsaSessao
+  /** o item não entrou no ranking (o PoB não comparou), mas tem destino: o ícone fica em cima dele */
+  marcar(key: string, at: { x: number; y: number }): void {
+    this.markers.set(key, { ...at, t: Date.now() })
+    this.sendPanel()
+  }
+
   /** depois de recalcular tudo, manda de uma vez */
   refresh(): void {
     this.sendPanel()
@@ -166,7 +176,7 @@ export class Overlay {
 
   private ranked: RankInput[] = []
   private errors: PanelError[] = []
-  static readonly MAX_ITEMS = 30
+  static readonly MAX_ITEMS = 60 // uma bolsa inteira (12 × 5 casas)
   static readonly MAX_ERRORS = 3
 
   /** onde o mouse estava quando cada item foi avaliado (posição na tela) */
@@ -209,6 +219,7 @@ export class Overlay {
     if (!keys.length) return
     const drop = new Set(keys)
     this.ranked = this.ranked.filter((r) => !drop.has(r.key))
+    this.bolsa?.tirar(keys)
     for (const k of keys) this.markers.delete(k)
     this.sendPanel()
   }
@@ -236,6 +247,7 @@ export class Overlay {
   /** Botão limpar: apaga os itens analisados, os erros e os números (a build e a skill continuam). */
   clearSession(): void {
     this.ranked = []
+    this.bolsa?.limpar()
     this.errors = []
     this.markers.clear()
     this.onCleared?.()
@@ -248,6 +260,7 @@ export class Overlay {
   /** Build nova: o ranking antigo não vale mais. */
   clearPanel(): void {
     this.skills = []
+    this.bolsa?.limpar()
     this.ranked = []
     this.errors = []
     this.markers.clear()
@@ -266,7 +279,7 @@ export class Overlay {
     const groups = rankBySlot(this.ranked, this.order, this.bySlot).map((g) => ({ ...g, slotLabels: g.slotCriteria?.map(short) }))
     const payload: PanelPayload = {
       visible: this.panelVisible || this.editing, editing: this.editing, groups, errors: this.errors, markers: this.rankMarkers(groups), rect: this.rect,
-      skills: this.skills, busy: this.busy, order: this.order.map(short), alvo: this.alvo
+      skills: this.skills, busy: this.busy, order: this.order.map(short), alvo: this.alvo, bolsa: this.bolsa?.grupos() ?? []
     }
     win.webContents.send('panel:update', payload)
     if ((payload.visible || payload.markers.length > 0) && !win.isVisible()) win.showInactive()
@@ -276,8 +289,12 @@ export class Overlay {
     const out: RankMarker[] = []
     for (const [key, p] of this.markers) {
       const hits = groups.flatMap((g) => g.items.filter((i) => i.key === key))
-      if (hits.length === 0) continue
-      out.push({ x: p.x - this.gameBounds.x, y: p.y - this.gameBounds.y, label: hits.map((h) => (h.sub === 'futuro' ? '🔒' : '') + h.rank).join('/'), verdict: hits[0]!.verdict })
+      const destino = this.bolsa?.item(key)?.destino
+      if (hits.length === 0 && !destino) continue
+      // fase 7: upgrade continua com a posição no ranking; os outros destinos mostram o ícone do que fazer
+      const rank = hits.map((h) => (h.sub === 'futuro' ? '🔒' : '') + h.rank).join('/')
+      const label = !destino || destino === 'upgrade' ? rank || DESTINO_ICONE.upgrade : DESTINO_ICONE[destino]
+      out.push({ x: p.x - this.gameBounds.x, y: p.y - this.gameBounds.y, label, verdict: hits[0]?.verdict ?? 'sem-dado', destino })
     }
     return out
   }

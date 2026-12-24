@@ -106,6 +106,9 @@ export interface AppSettings {
   tradeAoCopiar: boolean
   /** fase 6c (Leandro 17/12, aceitou o risco 7i): consultar o trade a cada Ctrl+C e mostrar os preços no overlay */
   tradeNoOverlay: boolean
+  /** fase 7: a partir de quanto vale a pena vender um item da bolsa */
+  vendaMinValor: number
+  vendaMinMoeda: import('./cambio').RefMoeda
   /** posição e tamanho da janela de análise, em % da janela do jogo */
   panelRect: PanelRect
 }
@@ -142,6 +145,8 @@ export interface RankMarker {
   /** "1" ou, para item que cabe em mais de um slot, "1/3" na ordem dos slots */
   label: string
   verdict: SealPayload['verdict']
+  /** fase 7: destino do item (a cor e o ícone do número) */
+  destino?: import('./bolsa').Destino
 }
 
 export interface PanelPayload {
@@ -160,6 +165,8 @@ export interface PanelPayload {
   order?: string[]
   /** fase 3: alvo das contas (nome em português), sempre à vista */
   alvo?: string
+  /** fase 7: os itens da sessão por destino (upgrade, base, vender, sem dado, jogar fora) */
+  bolsa?: import('./bolsa').GrupoBolsa[]
 }
 
 export interface OverlaySkill {
@@ -190,7 +197,9 @@ export interface EvaluationRecord {
   /** 0.1.80: guia em paralelo: nota contra o guia e contra a variação */
   paralelo?: import('./paralelo').ParaleloItem
   /** fase 11: a nota do item na build de referência (o alvo), mesma conta da nota na sua build */
-  alvo?: { nome: string; slot?: string; nota?: number; dano?: number; defesa?: number }
+  alvo?: { nome: string; slot?: string; nota?: number; dano?: number; defesa?: number; quebra?: string }
+  /** fase 7: o que fazer com o item da bolsa */
+  destino?: import('./bolsa').ItemBolsa
   /** fase 6b: busca do item no site oficial do trade (o app não consulta o site; o navegador abre) */
   trade?: { url: string; liga: string; filtros: import('./tradeLink').FiltroTrade[]; fora: string[]; busca: import('./tradeLink').BuscaTrade }
   /** fase 6c: resultado da consulta do trade (uma por tecla ou clique) */
@@ -420,6 +429,8 @@ export interface SealPayload {
   /** U5: veredito em palavras (só no selo de um item avaliado) e o tom da cor */
   palavra?: string
   tom?: 'agora' | 'futuro' | 'neutro' | 'pior'
+  /** fase 7: o que fazer com o item da bolsa, e por quê */
+  destino?: { tipo: import('./bolsa').Destino; texto: string }
   /** some sozinho depois disso (ms) */
   ttlMs: number
 }
