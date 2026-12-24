@@ -33,10 +33,10 @@ describe.skipIf(!hasTestEngine())('C2: formas de linha que o PoB não lê', () =
     if (o.AftershockEffect !== undefined) {
       // o PoB já conta: o app não soma de novo e dá o mesmo que o PoB sozinho
       expect(o.AftershockChance).toBeGreaterThan(100)
-      expect(o.AftershockEffect).toBeCloseTo(1 + o.AftershockChance / 100, 9)
+      expect(o.AftershockEffect).toBeCloseTo(1 + o.AftershockChance! / 100, 9)
       expect(s.aftershock).toBeUndefined()
       // golpe médio do Sunder vira dano/s pela regra do app (P7); o dano/s do acerto tem de ser o do PoB, sem Aftershock a mais
-      expect(same(s.stats.TotalDPS, o.TotalDPS)).toBe(true)
+      expect(same(s.stats.TotalDPS, o.TotalDPS!)).toBe(true)
       expect(s.stats.CombinedDPS).toBeLessThan(s.stats.TotalDPS * 1.5)
     } else {
       expect(s.aftershock.chance).toBeGreaterThan(100)

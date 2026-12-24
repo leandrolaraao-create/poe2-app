@@ -82,9 +82,13 @@ it('banco de provas', async () => {
     await req('set_level', { level: sum.level })
     await req('load_xml', { xml: (await req('export_xml', {})).xml.replace(/<Config[\s\S]*?<\/Config>/, cfg) })
     // skill principal: as mesmas gemas ativas do grupo principal da referência; suportes o app escolhe
-    await req('gem_group_set', { gems: ativas.map((m: any) => ({ id: m.id, level: m.level, quality: Math.min(20, m.quality ?? 0) })) })
+    // skill principal que vem de um nó (ex.: Summon Infernal Hound do nó Loyal Hellhound do Infernalist): a gema não
+    // tem id para recriar; o app pega o mesmo nó (fica travado) e usa o grupo que ele dá
+    const doNo = /^Tree:(\d+)$/.exec(principal.source ?? '')
+    if (doNo) await req('tree_alloc', { id: Number(doNo[1]) })
+    else await req('gem_group_set', { gems: ativas.map((m: any) => ({ id: m.id, level: m.level, quality: Math.min(20, m.quality ?? 0) })) })
     const gg = await req('gem_groups', {})
-    const grupo = gg.groups.filter((g: any) => !g.source).at(-1).index
+    const grupo = doNo ? gg.groups.find((g: any) => g.source === principal.source).index : gg.groups.filter((g: any) => !g.source).at(-1).index
     const sk = await req('skills', {})
     const g0 = (Array.isArray(sk.groups) ? sk.groups : []).find((g: any) => g.index === grupo)
     const nomePrincipal = sum.mainSkill?.name
@@ -92,23 +96,34 @@ it('banco de provas', async () => {
     if (g0) { const i = (g0.actives ?? []).findIndex((a: any) => a.name === nomePrincipal); if (i >= 0) active = i + 1 }
     await req('set_main_skill', { group: grupo, active })
     const tracks = [{ group: grupo, active }]
+    // grupo que vem de nó muda de número quando a árvore muda (o PoB refaz os grupos de nó): acha de novo pela origem
+    const acharGrupo = async () => {
+      if (!doNo) return
+      const g = (await req('gem_groups', {})).groups.find((x: any) => x.source === principal.source)
+      if (!g) throw new Error(`a skill principal (${principal.source}) sumiu da build`)
+      // o principal do PoB também é um número de grupo: põe de novo sempre
+      tracks[0].group = g.index
+      await req('set_main_skill', { group: g.index, active })
+    }
     const pesos = { dano: PD, defesa: 1 - PD }
     // BANCO_METAS=ref: as metas padrão do desenho E4 sobre a referência (≥ 80% do dano e ≥ 90% do tempo de sobrevivência)
     const metasRef = METAS_REF && ref.CombinedDPS && ref.EHPSurvivalTime ? { dps: 0.8 * ref.CombinedDPS, tempo: 0.9 * ref.EHPSurvivalTime } : {}
     const metas = { res: ['Fire', 'Cold', 'Lightning'] as any, req: true, ...metasRef }
     for (const id of d.travas) await req('tree_alloc', { id })
     const ascIds = asc ? { ascEscolha: { ids: [asc.id] } } : {}
-    const travas = [...d.travas]
+    const travas = [...d.travas, ...(doNo ? [Number(doNo[1])] : [])]
     const gemasTravadas: string[] = []
     // E5: spirit nunca negativo (regra do desenho E4, passo 5), não é meta de dano nem de defesa
     const metasE5 = E5 ? { ...metas, spirit: 0 } : metas
     const supE5 = E5 ? { linhagem: true, subirTier: true } : { linhagem: false, subirTier: false }
-    await runTreeAuto(req, { budget: 0, ascBudget: 8, maxSwaps: 0, maxDist: 3, tracks, pesos, metas, ...ascIds })
+    await runTreeAuto(req, { budget: 0, ascBudget: 8, maxSwaps: 0, maxDist: 3, tracks, pesos, metas, ...ascIds, ...(travas.length ? { lock: travas } : {}) })
+    await acharGrupo()
     await runAuto(req, { tracks, pesos, metas, supports: { slots: 5, ...supE5 }, buffs: { on: true } })
     let pacote = ''
     if (E5) {
       // o melhor pacote que rende mais junto (sinergia, mesma régua da tela) entra inteiro e fica travado; sem pacote
       // com sinergia, nada entra (as peças sozinhas o solver e as gemas já testam)
+      await acharGrupo()
       const pr = await req('pacotes', { tracks })
       const lista = (Array.isArray(pr.pacotes) ? pr.pacotes : []).filter((x: any) => typeof x.junto?.dps === 'number' && x.junto.dps > 0 && ehSinergia(x))
       lista.sort((x: any, y: any) => y.junto.dps - x.junto.dps)
@@ -127,10 +142,14 @@ it('banco de provas', async () => {
     const lock = travas.length ? { lock: travas } : {}
     for (let volta = 0; volta < 2; volta++) {
       const st = await req('tree_state', {})
+      await acharGrupo()
       await runTreeSolver(req, solve, { modo: 'zero', livres: st.points.levelMax - st.points.used, tracks, pesos, metas: metasE5, ...lock })
+      await acharGrupo()
       await runTreeAuto(req, { budget: 0, ascBudget: 8, maxSwaps: 0, maxDist: 3, tracks, pesos, metas: metasE5, ...ascIds, ...lock })
+      await acharGrupo()
       await runAuto(req, { tracks, pesos, metas: metasE5, supports: { slots: 5, ...supE5 }, ...(volta === 1 && E5 ? { buffs: { on: true, keepIds: gemasTravadas } } : {}) })
     }
+    await acharGrupo()
     const app = await numeros()
     const appJogo = await comCondicoes(d.condicoesJogo)
     const min = Math.round((Date.now() - t0) / 6000) / 10
