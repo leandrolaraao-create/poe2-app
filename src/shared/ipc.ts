@@ -102,6 +102,8 @@ export interface AppSettings {
   buildInteira: boolean
   /** 0.1.91 (P7): inimigo andando (sangramento +100% no PoB); padrão desligado */
   inimigoAndando: boolean
+  /** 0.1.91 (P4): lançamentos por rajada em skills de segurar e soltar (0 = máximo da gema) */
+  rajada: number
   /** fase 6: liga dos preços e da busca no trade ('' = a de mais mercados no câmbio oficial, sem HC) */
   liga: string
   /** fase 6a: buscar o câmbio oficial da GGG (um pedido por hora, no máximo) */
@@ -388,6 +390,7 @@ export interface AppApi {
   setPotencial(on: boolean): Promise<Result<BuildSummary>>
   setBuildInteira(on: boolean): Promise<Result<BuildSummary>>
   setInimigoAndando(on: boolean): Promise<Result<BuildSummary>>
+  setRajada(n: number): Promise<Result<BuildSummary>>
   /** 0.1.91 (P1): cadeia de interações da build (quem produz e quem consome cada estado) + tudo ligado x piso */
   potencialInfo(): Promise<Result<import('./engine').PotencialInfo>>
   setConditionsHonest(on: boolean): Promise<Result<{ view: import('./conditions').ConditionView; summary: BuildSummary }>>

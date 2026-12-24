@@ -146,6 +146,11 @@ async function setPotencial(on: boolean): Promise<void> {
   if (r.ok && build.value) build.value = { ...build.value, summary: r.value }
   potInfo.value = null
 }
+async function setRajada(n: number): Promise<void> {
+  const r = await window.app.setRajada(n)
+  settings.value = await window.app.getSettings()
+  if (r.ok && build.value) build.value = { ...build.value, summary: r.value }
+}
 async function setInimigoAndando(on: boolean): Promise<void> {
   const r = await window.app.setInimigoAndando(on)
   settings.value = await window.app.getSettings()
@@ -722,6 +727,10 @@ onMounted(async () => {
         <input type="checkbox" :checked="settings?.inimigoAndando === true" @change="setInimigoAndando(($event.target as HTMLInputElement).checked)" />
         Inimigo andando (sangramento dobra)
       </label>
+      <div v-if="build?.summary?.rajada" class="mini" title="Skill de segurar e soltar: cada projétil solto em sequência dá mais dano que o anterior (dado da gema; o PoB não aplica). Quantos você solta por rajada é escolha sua; 0 = o máximo da gema.">
+        Lançamentos por rajada: <input type="number" min="0" :max="build.summary.rajada.maximo" :value="settings?.rajada || 0" style="width: 4em" @change="setRajada(Number(($event.target as HTMLInputElement).value))" />
+        (máximo {{ build.summary.rajada.maximo }}; +{{ build.summary.rajada.bonusPorAnterior }}% por projétil anterior; média ×{{ build.summary.rajada.fator.toFixed(3) }})
+      </div>
       <div v-if="build?.summary?.lacaio" class="mini">Dano dos lacaios: <b>{{ gameNum(Math.round(build.summary.lacaio.total)) }}/s</b> = {{ gameNum(Math.round(build.summary.lacaio.porLacaio)) }} por lacaio × {{ build.summary.lacaio.lacaios }} ativos (o teto: todos no alvo)</div>
       <div v-if="build?.summary?.buildInteira" class="mini">Dano da build inteira: <b>{{ gameNum(Math.round(build.summary.buildInteira.total)) }}/s</b>
         = <span v-for="(p, i) in build.summary.buildInteira.partes" :key="i"><template v-if="i > 0"> · </template><span :class="{ muted: !p.principal && !p.soma }" :title="p.motivo || ''">{{ p.nome }} {{ gameNum(Math.round(p.dps)) }}{{ !p.principal && !p.soma ? ' (fora da soma)' : '' }}</span></span>

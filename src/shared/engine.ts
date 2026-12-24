@@ -87,6 +87,8 @@ export interface BuildSummary {
   /** 0.1.91 (P7): dano da skill de lacaio = por lacaio × lacaios ativos */
   lacaio?: { porLacaio: number; lacaios: number; total: number; nome?: string }
   inimigoAndando?: boolean
+  /** 0.1.91 (P4 regra 3): segurar e soltar */
+  rajada?: { porRajada: number; maximo: number; bonusPorAnterior: number; fator: number; dps: number; escolhido?: boolean }
   /** 0.1.91 (P8): segundos de mana lançando sem parar */
   mana?: { segundos?: number; custoPorSeg: number; sustenta?: boolean }
   buildInteira?: { total: number; principal: number; soMarcados?: boolean; partes: { grupo: number; nome: string; dps: number; principal?: boolean; soma?: boolean; motivo?: string }[] }
@@ -269,6 +271,7 @@ export interface EngineCommands {
   set_focus: { params: { key: string }; result: { key: string } }
   set_como_jogo: { params: { on: boolean }; result: { on: boolean; summary?: BuildSummary } }
   set_dano_alvo: { params: { on: boolean }; result: { on: boolean; summary?: BuildSummary } }
+  set_rajada: { params: { n: number | null }; result: { n?: number; summary?: BuildSummary } }
   set_inimigo_andando: { params: { on: boolean }; result: { on: boolean; summary?: BuildSummary } }
   set_build_inteira: { params: { on: boolean }; result: { on: boolean; summary?: BuildSummary } }
   set_potencial: { params: { on: boolean }; result: { on: boolean; summary?: BuildSummary } }

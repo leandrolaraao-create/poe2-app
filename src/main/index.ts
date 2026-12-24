@@ -781,6 +781,7 @@ if (firstInstance) app.whenReady().then(() => {
   EngineProcess.potencial = settings.get().potencial
   EngineProcess.buildInteira = settings.get().buildInteira
   EngineProcess.inimigoAndando = settings.get().inimigoAndando
+  EngineProcess.rajada = settings.get().rajada
   setGameTermsLang(settings.get().gameTerms)
   applyMarkerMode()
   ipcMain.handle('app:openLogs', () => shell.openPath(join(app.getPath('userData'), 'logs')))
@@ -1575,6 +1576,24 @@ if (firstInstance) app.whenReady().then(() => {
     try {
       const r = await engine.request('set_inimigo_andando', { on: on === true })
       log(`inimigo andando: ${on === true ? 'ligado' : 'desligado'}`)
+      await recalcRanked()
+      const summary = r.summary ?? (await engine.request('summary', {}))
+      mainWindow?.webContents.send('build:summary', summary)
+      return { ok: true, value: summary }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  // 0.1.91 (P4 regra 3): lançamentos por rajada (0 = máximo da gema)
+  ipcMain.handle('build:setRajada', async (_e, nv: unknown): Promise<Result<BuildSummary>> => {
+    const n = typeof nv === 'number' && nv >= 1 ? Math.floor(nv) : 0
+    settings.set({ ...settings.get(), rajada: n })
+    EngineProcess.rajada = n
+    paralelo.reiniciarCmp()
+    compra.fechar()
+    paralelo.mudou()
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try {
+      const r = await engine.request('set_rajada', { n: n || null })
+      log(`rajada: ${n || 'máximo'}`)
       await recalcRanked()
       const summary = r.summary ?? (await engine.request('summary', {}))
       mainWindow?.webContents.send('build:summary', summary)
