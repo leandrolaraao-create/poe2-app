@@ -2187,11 +2187,24 @@ function commands.from_planner(p)
 	local porStr = {}
 	for id, node in pairs(spec.nodes) do if node.stringId then porStr[node.stringId] = id end end
 	local hashes, sets, visto = {}, {}, {}
+	-- 0.1.91 (P5): a árvore do arquivo termina no 1º nó repetido. O que vem depois é outra lista que o arquivo não
+	-- diz o que é (no guia Endgame do Raxx: 44 nós, 22 novos, e o arquivo também traz arma do conjunto II). Ela não
+	-- entra na árvore: volta em segundaLista, com aviso. Nó com weapon_set (campo do formato) entra no conjunto dele.
+	local segunda, fimDaArvore = {}, false
 	for _, ps in ipairs(p.passives or {}) do
 		local id = porStr[ps.id]
 		if id then
-			if not visto[id] then visto[id] = true; hashes[#hashes + 1] = id end
-			if ps.weapon_set then sets[id] = ps.weapon_set end
+			if visto[id] and not ps.weapon_set then fimDaArvore = true end
+			if fimDaArvore then
+				if not visto[id] then
+					local n = spec.nodes[id]
+					segunda[#segunda + 1] = { id = id, nome = n and (n.dn or n.name) or tostring(id) }
+					visto[id] = true
+				end
+			else
+				if not visto[id] then visto[id] = true; hashes[#hashes + 1] = id end
+				if ps.weapon_set then sets[id] = ps.weapon_set end
+			end
 		else faltam[#faltam + 1] = "nó da árvore " .. tostring(ps.id) end
 	end
 	local asc = p.ascendancy
@@ -2223,6 +2236,7 @@ function commands.from_planner(p)
 		if not k then faltam[#faltam + 1] = "gema " .. tostring(id); return nil end
 		return { id = k, level = gemUseLevel(data.gems[k], nivel) or 1, quality = 0 }
 	end
+	local ordemGuia = {} -- gema ativa de cada skill do arquivo, na ordem do autor (o índice do grupo muda com itens)
 	for _, sk in ipairs(p.skills or {}) do
 		if vale(sk.level_interval) then
 			local gems = {}
@@ -2233,7 +2247,8 @@ function commands.from_planner(p)
 			end
 			if #gems > 0 then
 				local ok, err = pcall(commands.gem_group_set, { gems = gems })
-				if not ok then faltam[#faltam + 1] = "grupo de " .. tostring(sk.id) .. ": " .. tostring(err) end
+				if not ok then faltam[#faltam + 1] = "grupo de " .. tostring(sk.id) .. ": " .. tostring(err)
+				elseif g then ordemGuia[#ordemGuia + 1] = g.id end
 			end
 		end
 	end
@@ -2323,11 +2338,29 @@ function commands.from_planner(p)
 	end
 	table.sort(cands, function(x, y) return x.dps > y.dps end)
 	local antes = { group = build.mainSocketGroup, active = build.skillsTab.socketGroupList[build.mainSocketGroup] and build.skillsTab.socketGroupList[build.mainSocketGroup].mainActiveSkill }
-	local escolhida
-	for _, c in ipairs(cands) do
-		local sm = commands.set_main_skill({ group = c.group, active = c.active })
-		local v = sm.stats and sm.stats.CombinedDPS
-		if type(v) == "number" and v > 0 then escolhida = c; break end
+	-- 0.1.91 (P5): a principal é a 1ª skill do arquivo que dá dano (ordem do autor; no Raxx, o Entangle). O maior DPS
+	-- do PoB escolhia errado (Bone Shrapnel: golpe único contado como DPS). Sem skill do arquivo com dano: maior DPS.
+	local escolhida, motivo
+	local porGrupo = {}
+	for _, c in ipairs(cands) do if not porGrupo[c.group] then porGrupo[c.group] = c end end
+	local grupoDaGema = {}
+	for gi, g in ipairs(build.skillsTab.socketGroupList) do
+		if not g.source and g.gemList and g.gemList[1] and g.gemList[1].gemId and not grupoDaGema[g.gemList[1].gemId] then grupoDaGema[g.gemList[1].gemId] = gi end
+	end
+	for _, gid in ipairs(ordemGuia) do
+		local c = grupoDaGema[gid] and porGrupo[grupoDaGema[gid]]
+		if c then
+			local sm = commands.set_main_skill({ group = c.group, active = c.active })
+			local v = sm.stats and sm.stats.CombinedDPS
+			if type(v) == "number" and v > 0 then escolhida = c; motivo = "a primeira skill do guia que dá dano"; break end
+		end
+	end
+	if not escolhida then
+		for _, c in ipairs(cands) do
+			local sm = commands.set_main_skill({ group = c.group, active = c.active })
+			local v = sm.stats and sm.stats.CombinedDPS
+			if type(v) == "number" and v > 0 then escolhida = c; motivo = "a de maior DPS no PoB entre as do guia"; break end
+		end
 	end
 	-- papéis (0.1.77): dano de cada habilidade pelo PoB; "área" pela etiqueta Area da habilidade (dados do jogo no PoB)
 	local papeis = {}
@@ -2339,13 +2372,32 @@ function commands.from_planner(p)
 		papeis[#papeis + 1] = { nome = c.name, dps = c.dps, area = area, principal = escolhida and c.group == escolhida.group and c.active == escolhida.active or false }
 	end
 	if escolhida then
-		avisos[#avisos + 1] = "Habilidade principal: " .. tostring(escolhida.name) .. " (a de maior DPS no PoB entre as do guia)."
+		avisos[#avisos + 1] = "Habilidade principal: " .. tostring(escolhida.name) .. " (" .. motivo .. "). Troque na aba Habilidades se o guia usar outra."
 	elseif antes.group and build.skillsTab.socketGroupList[antes.group] then
 		commands.set_main_skill(antes)
 	end
+	-- 0.1.91 (P5): o que o formato .build não traz, para a pessoa completar (único/joia só por Ctrl+C ou trade)
+	if #segunda > 0 then
+		local temSwap = false
+		for _, it in ipairs(p.inventory_slots or {}) do if it.inventory_id == "Weapon2" or it.inventory_id == "Offhand2" then temSwap = true end end
+		avisos[#avisos + 1] = string.format("O arquivo traz uma 2ª lista de nós depois da árvore (%d nós novos) sem dizer o que é%s. Ela ficou fora da árvore.",
+			#segunda, temSwap and "; o guia também tem arma no conjunto II, então pode ser a árvore desse conjunto" or "")
+	end
+	local encaixesVazios = 0
+	for id, n in pairs(spec.allocNodes) do
+		if n.type == "Socket" and not (spec.jewels and spec.jewels[id] and spec.jewels[id] ~= 0) then encaixesVazios = encaixesVazios + 1 end
+	end
+	if encaixesVazios > 0 then
+		avisos[#avisos + 1] = string.format("%d encaixe(s) de joia da árvore sem joia: o arquivo .build não traz joias. Coloque pelo Ctrl+C da joia.", encaixesVazios)
+	end
+	avisos[#avisos + 1] = "O arquivo .build não traz unção do amuleto, joias nem nível de gema acima do que o personagem usa (+nível de itens e joias). Se o guia usa, coloque pelo Ctrl+C do item."
+	local pf = treePoints()
+	if pf.ascUsed > 0 and pf.ascUsed < pf.ascMax then
+		avisos[#avisos + 1] = string.format("Ascensão com %d de %d pontos: o guia não marca o resto.", pf.ascUsed, pf.ascMax)
+	end
 	local xml = commands.export_xml().xml
 	return { xml = xml, faltam = faltam, avisos = avisos, nivelMinimo = nivelMinimo, nivel = nivel, nivelAuto = nivelAuto ~= nil,
-		planejados = planejados, papeis = papeis, pontos = treePoints() }
+		planejados = planejados, segundaLista = segunda, papeis = papeis, pontos = pf }
 end
 
 -- Todos os nós que dá para pegar ou tirar (árvore normal e a ascensão atual), com o estado de agora.

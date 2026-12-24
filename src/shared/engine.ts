@@ -524,6 +524,8 @@ export interface PlannerConv {
   nivel: number
   nivelAuto?: boolean
   planejados?: { id: number; nome: string }[] | Record<string, never>
+  /** 0.1.91: nós depois do 1º repetido do arquivo (lista que o .build não diz o que é); fora da árvore */
+  segundaLista?: { id: number; nome: string }[] | Record<string, never>
   papeis?: { nome: string; dps: number; area: boolean; principal: boolean }[] | Record<string, never>
   pontos: { used: number; levelMax: number }
 }
