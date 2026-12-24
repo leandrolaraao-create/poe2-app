@@ -25,6 +25,8 @@ export interface TreeNode {
   ascendancy?: boolean; weaponSet?: number
   /** preenchidos pelo app: nome oficial em pt (só notáveis) e efeitos em pt */
   namePt?: string; statsPt?: string[]
+  /** simplificação 24/12: posição no desenho da árvore e ligações (ids maiores, sem repetir) */
+  x?: number; y?: number; links?: number[]
 }
 export interface TreeState { points: TreePoints; nodes: TreeNode[]; attributes: { name: string; stats: string[] }[] }
 export interface TreeGain {

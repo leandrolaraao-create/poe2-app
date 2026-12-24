@@ -2364,6 +2364,12 @@ function commands.tree_state()
 				alloc = node.alloc and true or false, dist = (not node.alloc and node.path) and node.pathDist or nil,
 				attribute = node.isAttribute and true or nil, attr = attr, ascendancy = node.ascendancyName and true or nil,
 				weaponSet = (node.alloc and node.allocMode and node.allocMode > 0) and node.allocMode or nil }
+			-- simplificação 24/12: posição no desenho da árvore e ligações, para a tela mostrar o caminho
+			local nn = nodes[#nodes]
+			if type(node.x) == "number" and type(node.y) == "number" then nn.x = math.floor(node.x + 0.5); nn.y = math.floor(node.y + 0.5) end
+			local links = {}
+			for _, l in ipairs(node.linked or {}) do if l.id and l.id > id then links[#links + 1] = l.id end end
+			if #links > 0 then nn.links = links end
 		end
 	end
 	table.sort(nodes, function(a, b) return a.id < b.id end)

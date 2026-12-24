@@ -10,6 +10,7 @@ import { gameNum } from '@shared/numFormat'
 import { conferir, requisitos, type LinhaConferir } from '@shared/criarPassos'
 import Guiado from './Guiado.vue'
 import Propagacao from './Propagacao.vue'
+import TreeMapa from './TreeMapa.vue'
 
 const props = defineProps<{ summary?: BuildSummary; level?: number; source?: string; skills: SkillRef[] }>()
 const emit = defineEmits<{ (e: 'build', r: ImportResult): void; (e: 'ir', tab: string): void }>()
@@ -56,14 +57,14 @@ const comparar = (l: LinhaConferir): { txt: string; cls: string } => {
     </section>
 
     <section v-show="passo === 2">
-      <h3>Árvore e ascensão</h3>
-      <p>O passo 1 já gastou os pontos livres com a árvore automática. Para ver cada próximo ponto com o ganho medido no PoB:</p>
+      <p v-if="!temBuild" class="muted">Primeiro o passo 1: escolha a classe e a habilidade.</p>
+      <TreeMapa v-else :skills="skills" @build="(r) => emit('build', r)" />
+      <h3>Ascensão</h3>
       <p class="botoes">
-        <button @click="emit('ir', 'arvore')">Abrir a árvore (ganho por ponto)</button>
         <button @click="emit('ir', 'otimizador')">Ascensão em ordem (otimizador)</button>
+        <button @click="emit('ir', 'arvore')">Árvore completa, nó a nó</button>
       </p>
-      <p class="muted mini">O desenho do caminho a partir de onde você está, com os nós de nome repetido marcados no lugar, ainda não está nesta versão.
-        O PoB não diz em que nível cada provação libera os pontos de ascensão: isso fica com você.</p>
+      <p class="muted mini">O PoB não diz em que nível cada provação libera os pontos de ascensão: isso fica com você.</p>
     </section>
 
     <section v-show="passo === 3">
