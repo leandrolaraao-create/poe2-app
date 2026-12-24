@@ -39,6 +39,7 @@ import PrimeiraVez from './PrimeiraVez.vue'
 import Varredura from './Varredura.vue'
 import Precos from './Precos.vue'
 import Historico from './Historico.vue'
+import Patch from './Patch.vue'
 import { motivoPt } from '@shared/motivoPt'
 
 const status = ref<EngineStatus>({ state: 'parado' })
@@ -50,9 +51,10 @@ const skills = ref<SkillList>()
 const evaluations = ref<EvaluationRecord[]>([])
 const settings = ref<AppSettings>()
 const savedMsg = ref('')
+const avisoPatch = ref('')
 const itemText = ref('')
 const diag = ref<Diagnostics>()
-type Tab = 'inicio' | 'guiado' | 'personagem' | 'danodefesa' | 'itens' | 'gemas' | 'atributos' | 'otimizador' | 'montar' | 'arvore' | 'condicoes' | 'criterios' | 'config' | 'diag' | 'precos' | 'historico'
+type Tab = 'inicio' | 'guiado' | 'personagem' | 'danodefesa' | 'itens' | 'gemas' | 'atributos' | 'otimizador' | 'montar' | 'arvore' | 'condicoes' | 'criterios' | 'config' | 'diag' | 'precos' | 'historico' | 'patch'
 // Usabilidade (Leandro 17/12, "que leigos usem o app"): três caminhos na frente (avaliar itens, criar build, seguir um guia)
 // e as ferramentas finas num grupo "Avançado" que só abre quando a pessoa pede. Nenhuma aba saiu; só mudaram de lugar.
 type Grupo = 'principal' | 'avancado' | 'sistema'
@@ -62,7 +64,7 @@ const TABS: { id: Tab; label: string; icon: string; grupo: Grupo }[] = [
   { id: 'precos', label: 'Preços', icon: '💰', grupo: 'principal' }, { id: 'historico', label: 'Evolução', icon: '📈', grupo: 'principal' },
   { id: 'danodefesa', label: 'Dano e defesa', icon: '⚔', grupo: 'avancado' }, { id: 'gemas', label: 'Gemas', icon: '💎', grupo: 'avancado' }, { id: 'atributos', label: 'Atributos', icon: '📊', grupo: 'avancado' },
   { id: 'otimizador', label: 'Otimizador', icon: '🧭', grupo: 'avancado' }, { id: 'montar', label: 'Montar build', icon: '🛠', grupo: 'avancado' }, { id: 'arvore', label: 'Árvore', icon: '✦', grupo: 'avancado' },
-  { id: 'condicoes', label: 'Condições', icon: '🔗', grupo: 'avancado' }, { id: 'criterios', label: 'Critérios', icon: '⚖', grupo: 'avancado' },
+  { id: 'condicoes', label: 'Condições', icon: '🔗', grupo: 'avancado' }, { id: 'patch', label: 'Patch do jogo', icon: '🩹', grupo: 'avancado' }, { id: 'criterios', label: 'Critérios', icon: '⚖', grupo: 'avancado' },
   { id: 'config', label: 'Configurações', icon: '⚙', grupo: 'sistema' }, { id: 'diag', label: 'Diagnóstico', icon: '🩺', grupo: 'sistema' }
 ]
 const tab = ref<Tab>('inicio')
@@ -603,6 +605,10 @@ onMounted(async () => {
       <div v-show="tab === 'historico'" class="pane" data-aba="historico">
         <Historico :aberta="tab === 'historico'" :tem-build="!!build" @ir="(t) => (tab = t as Tab)" @guia="irParaGuia" />
       </div>
+      <div v-show="tab === 'patch'" class="pane" data-aba="patch">
+        <SemPersonagem v-if="!build" @ir="(t) => (tab = t as Tab)" />
+        <Patch v-show="build" :build="build" :aberta="tab === 'patch'" @aviso="(a) => (avisoPatch = a)" />
+      </div>
       <div v-show="tab === 'config'" class="pane" data-aba="config">
     <section v-if="settings">
       <h2>Configurações</h2>
@@ -690,6 +696,7 @@ onMounted(async () => {
           <div class="kv" title="quantos golpes do alvo escolhido você aguenta, todos os tipos juntos (conta do PoB); por tipo na aba Dano e defesa"><span class="k">Golpes</span><span class="v why" title="por que esse número?" @click="ask('TotalNumberOfHits')">{{ formatStat(build.summary.stats, 'TotalNumberOfHits') }}</span><span class="muted mini">do alvo ({{ alvoNome(build.summary.alvo?.tipo).toLowerCase() }})</span></div>
         </div>
         <div class="muted mini">Confira com o painel de personagem do jogo. Clique num número para ver a conta.</div>
+        <p v-if="avisoPatch" class="aviso-patch">🩹 {{ avisoPatch }} <a href="#" @click.prevent="tab = 'patch'">Ver o que mudou</a></p>
       <div class="lbl">Habilidade principal</div>
       <label class="sel">
         <select :value="mainSel" @change="chooseSkill">
@@ -841,4 +848,5 @@ strong, b { color: var(--ouro-claro); }
 .erro { color: var(--perda); }
 .stats th { text-align: left; padding-right: 1rem; }
 .comojogo { display: block; margin: 4px 0 8px; }
+.aviso-patch { border-left: 3px solid var(--ouro); padding: 4px 8px; margin: 8px 0; font-size: 13px; }
 </style>

@@ -22,6 +22,9 @@ const api: AppApi = {
   onHistoricoProgresso: (cb) => {
     ipcRenderer.on('historico:progresso', (_e, p) => cb(p))
   },
+  patchVer: () => ipcRenderer.invoke('patch:ver'),
+  patchVisto: () => ipcRenderer.invoke('patch:visto'),
+  patchMotor: () => ipcRenderer.invoke('patch:motor'),
   supportRanking: () => ipcRenderer.invoke('build:supportRanking'),
   rankGems: (mode, slots, supportLevel, pairs) => ipcRenderer.invoke('gems:run', mode, slots, supportLevel, pairs),
   cancelGems: () => ipcRenderer.invoke('gems:cancel'),

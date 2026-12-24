@@ -58,6 +58,8 @@ import { TradeApi } from './precos/TradeApi'
 import { CompraAlvo } from './precos/CompraAlvo'
 import { TradeLogin } from './precos/TradeLogin'
 import { HistoricoApp } from './historico/HistoricoApp'
+import { PatchApp } from './patch/PatchApp'
+import type { Nomes } from '@shared/historico'
 import { idade, textoAnuncios, type TradeResultado } from '@shared/tradeLink'
 import type { BuscaDoItem } from './precos/buscaItem'
 import { acharPorNome, nomeEPilha, textoHora, textoTaxas, type CambioNomes } from '@shared/cambio'
@@ -204,6 +206,11 @@ const compra = new CompraAlvo({
   progresso: (p) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('compra:progresso', p) },
   log: (m) => log(m)
 })
+const nomesTela: Nomes = {
+  gema: (en) => gemPt(en) ?? en,
+  no: (n) => nodePt(n.id, n.nome) ?? `${n.nome} (en)`,
+  linha: (en) => (gameTermsEn() ? en : evaluator?.dict.toPt(en) ?? `${en} (en)`)
+}
 // Fase 8: histórico de builds (uma foto por importação, num arquivo local)
 const historico = new HistoricoApp({
   arquivo: () => join(app.getPath('userData'), 'historico.sqlite'),
@@ -215,14 +222,15 @@ const historico = new HistoricoApp({
   settings: () => settings.get(),
   pob: () => engineStatus.pobVersion,
   condicoes: (w, st) => condWorker(w, st),
-  nomes: {
-    gema: (en) => gemPt(en) ?? en,
-    no: (n) => nodePt(n.id, n.nome) ?? `${n.nome} (en)`,
-    linha: (en) => (gameTermsEn() ? en : evaluator?.dict.toPt(en) ?? `${en} (en)`)
-  },
+  nomes: nomesTela,
   mudou: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('historico:mudou') },
   progresso: (p) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('historico:progresso', p) },
   log: (m) => log(m)
+})
+// Fase 14: o que os patches mudaram na build carregada
+const patch = new PatchApp({
+  arquivo: () => join(app.getPath('userData'), 'patch-visto.json'),
+  principal: () => (buildLoaded ? engine : undefined), pob: () => engineStatus.pobVersion, nomes: nomesTela, log: (m) => log(m)
 })
 const tradeRegistros: EvaluationRecord[] = []
 function linhasTrade(r: TradeResultado): string[] {
@@ -1793,6 +1801,10 @@ if (firstInstance) app.whenReady().then(() => {
   ipcMain.handle('historico:copiar', (_e, id: unknown) => hist(() => clipboard.writeText(historico.codigo(idFoto(id)))))
   ipcMain.handle('historico:medir', (_e, chave: unknown) => hist(() => historico.medirDeNovo(String(chave))))
   ipcMain.handle('historico:voltarMedidas', (_e, chave: unknown) => hist(() => historico.voltarMedidas(String(chave))))
+  // ---- Fase 14: alerta de patch
+  ipcMain.handle('patch:ver', () => hist(() => patch.ver()))
+  ipcMain.handle('patch:visto', () => hist(() => patch.marcarVisto()))
+  ipcMain.handle('patch:motor', () => hist(() => historico.impactoMotor()))
   ipcMain.handle('build:importPobCode', async (_e, code: unknown): Promise<Result<ImportResult>> => {
     if (!builds) return { ok: false, error: engineStatus.message ?? 'motor não está pronto' }
     if (typeof code !== 'string') return { ok: false, error: 'código inválido' }

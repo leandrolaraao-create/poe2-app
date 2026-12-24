@@ -294,6 +294,12 @@ export interface AppApi {
   historicoVoltarMedidas(chave: string): Promise<Result<void>>
   onHistoricoMudou(cb: () => void): void
   onHistoricoProgresso(cb: (p: { feitas: number; total: number }) => void): void
+  /** fase 14: o que os patches mudaram na build de agora */
+  patchVer(): Promise<Result<import('./patch').PatchVisao>>
+  /** não avisar mais sobre o patch mais novo */
+  patchVisto(): Promise<Result<void>>
+  /** os números da build antes e depois da troca de versão do motor */
+  patchMotor(): Promise<Result<import('./patch').ImpactoMotor | undefined>>
   /** ranking de skills e suportes (só gemas da build; calculado pelo PoB) */
   supportRanking(): Promise<Result<import('./supportRanking').SupportView>>
   /** ranking de gemas pelo nível do personagem (motor separado) */
