@@ -2,6 +2,7 @@ import { BrowserWindow, ipcMain, screen } from 'electron'
 import { join } from 'node:path'
 import type { OverlaySkill, PanelError, PanelPayload, PanelRect, RankMarker, SealPayload } from '@shared/ipc'
 import type { SlotEvaluation } from '@shared/evaluate'
+import type { BauPayload } from '@shared/bau'
 import { rankBySlot, type RankInput } from '@shared/ranking'
 import { CRITERIA, DEFAULT_RANK_ORDER, type CriterionId } from '@shared/rankCriteria'
 
@@ -25,7 +26,7 @@ export class Overlay {
   reload(): void {
     const win = this.win
     if (!win || win.isDestroyed()) return
-    win.webContents.once('did-finish-load', () => this.sendPanel())
+    win.webContents.once('did-finish-load', () => { this.sendPanel(); this.onReloaded?.() })
     win.webContents.reload()
   }
 
@@ -53,8 +54,13 @@ export class Overlay {
     // o app olha a posição do mouse (GetCursorPos, sem escuta nenhuma) e liga o clique só com o mouse em cima.
     // Antes isso dependia do repasse de movimento do mouse do Windows, que morre junto com a escuta.
     ipcMain.handle('overlay:gameTerms', () => this.gameTerms?.())
+    const areas = (rects: unknown): HitRect[] => (Array.isArray(rects) ? rects.filter((r): r is HitRect => !!r && typeof r.x === 'number' && typeof r.y === 'number' && typeof r.w === 'number' && typeof r.h === 'number') : [])
+    // fase 18a: a barra do baú tem a área de clique dela, à parte da janela de análise
+    ipcMain.on('overlay:bauArea', (_e, rects: unknown) => { this.bauRects = areas(rects); this.hitTest() })
+    ipcMain.on('overlay:bauAba', (_e, aba: unknown, sub: unknown) => { if (typeof aba === 'string') this.onBauAba?.(aba, typeof sub === 'string' ? sub : undefined) })
+    ipcMain.on('overlay:bauAcao', (_e, acao: unknown) => { if (acao === 'fechar' || acao === 'ajustar') this.onBauAcao?.(acao) })
     ipcMain.on('overlay:hit', (_e, rects: unknown, dragging: unknown) => {
-      this.hitRects = Array.isArray(rects) ? rects.filter((r): r is HitRect => !!r && typeof r.x === 'number' && typeof r.y === 'number' && typeof r.w === 'number' && typeof r.h === 'number') : []
+      this.hitRects = areas(rects)
       this.dragging = dragging === true
       this.hitTest()
     })
@@ -86,6 +92,7 @@ export class Overlay {
 
   private interactive = false
   private hitRects: HitRect[] = []
+  private bauRects: HitRect[] = []
   private dragging = false
   private lastCursor = { x: -1, y: -1 }
   private cursorMovedAt = 0
@@ -101,13 +108,34 @@ export class Overlay {
     if (win.isVisible()) {
       const b = win.getBounds()
       const x = p.x - b.x, y = p.y - b.y
-      inside = this.dragging || this.hitRects.some((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)
+      inside = this.dragging || [...this.hitRects, ...this.bauRects].some((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)
     }
     if (inside !== this.interactive) {
       this.interactive = inside
       win.setIgnoreMouseEvents(!inside, { forward: true })
     }
   }
+  /** fase 18a: escolhas na barra do baú */
+  onBauAba?: (aba: string, sub?: string) => void
+  onBauAcao?: (acao: 'fechar' | 'ajustar') => void
+  /** a tela do overlay recarregou: a vista do baú precisa ser mandada de novo */
+  onReloaded?: () => void
+  sendBau(p: BauPayload): void {
+    const win = this.win
+    if (!win || win.isDestroyed()) return
+    win.webContents.send('bau:update', p)
+    if (p.visivel && !win.isVisible()) win.showInactive()
+  }
+  /** tamanho da janela do overlay (= a do jogo) e posição do mouse dentro dela, na unidade em que o overlay desenha */
+  janela(): { larg: number; alt: number } {
+    const b = this.win?.getBounds()
+    return { larg: b?.width ?? 0, alt: b?.height ?? 0 }
+  }
+  mouse(): { x: number; y: number } {
+    const b = this.win?.getBounds(), p = screen.getCursorScreenPoint()
+    return { x: p.x - (b?.x ?? 0), y: p.y - (b?.y ?? 0) }
+  }
+
   /** o mouse está sobre os botões da janela (ela pega o clique agora) */
   isInteractive(): boolean { return this.interactive }
 

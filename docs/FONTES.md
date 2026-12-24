@@ -158,6 +158,17 @@ Se a árvore do PoB mudar de versão (pasta nova em `TreeData/`, como `1_1`), tr
 | Quando | Um pedido por hora no máximo, guardado em cache no PC; 429 respeitado. Desliga na aba Preços |
 | Atualizar | Depois de um patch: exportar `BaseItemTypes` (como no item 12) e rodar `python3 -I scripts/cambio-nomes.py <pasta tables> <patch>` |
 
+## 13a. Casas das abas especiais do baú (fase 18a, desde 24/12/2026)
+
+| | |
+|---|---|
+| O que é | Posição, tamanho e item de cada casa das 9 abas especiais com item fixo por casa, e o nome das abas (en e pt) |
+| De onde | Tabelas `CurrencyStashTabLayout`, `EssenceStashTabLayout`, `SocketableStashTabLayout`, `RitualStashTabLayout`, `DeliriumStashTabLayout`, `BreachStashTabLayout`, `AbyssStashTabLayout`, `ExpeditionStashTabLayout`, `FragmentStashTabLayout`, `StashTabAffinities` e `BaseItemTypes` dos arquivos oficiais (servidor de patch da GGG, **1.0.1.2.2**), extraídas na bancada com `pathofexile-dat`. Substitui o layout da comunidade (Exile-UI) previsto no plano |
+| Onde | `data/bau/layout.json`, gerado por `scripts/bau-layout.py`. Tabelas e `config.json` em `fase18-bau/` na pasta do projeto |
+| O que o jogo não diz | Em que ponto da tela o baú começa. A pessoa mede uma vez, apontando o mouse para duas casas; fica em `bau.json` na pasta de dados do app e vale só para aquele tamanho de janela |
+| Limites | O schema da comunidade tem colunas deslocadas ou sem nome em Fragment, Expedition e Breach; o script usa a coluna que vale 78 (tamanho da casa) em toda linha e para se deixar de valer. Casas de uso livre e de itens com mods ficam sem preço |
+| Atualizar | Depois de um patch: exportar as tabelas (no `pathofexile-dat`, dar nome `u<posição>` às colunas sem nome) e rodar `python3 -I scripts/bau-layout.py <pasta tables> <patch>` |
+
 ## 14. Busca no trade oficial (fase 6b, desde 17/12/2026)
 
 O app monta o endereço da página de busca do site oficial (`/trade2/search/poe2/<liga>?q=<busca>`) com a base, o nome (único) e os mods do item pelos ids das listas do item 2, com mínimo = valor × a % escolhida (padrão 80%). Quem abre e consulta é o navegador da pessoa: o app não faz pedido nenhum ao trade.

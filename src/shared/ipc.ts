@@ -73,6 +73,8 @@ export interface AppSettings {
   refreshKey: HotKey | null
   /** fase 4a: "Acabei de equipar" (o último item avaliado vira o equipado no app) */
   equipKey: HotKey | null
+  /** fase 18a: mostra/esconde os preços em cima das casas do baú */
+  bauKey: HotKey | null
   /** fase 4b: objetivo da nota do item e peso do dano (0-100, só no personalizado) */
   notaObjetivo: import('./nota').Objetivo
   notaPesoDano: number
@@ -473,6 +475,12 @@ export interface OverlayApi {
   onPanel(cb: (p: PanelPayload) => void): void
   /** onde a janela pega o clique (px da janela) e se um arrasto está em andamento; o app liga o clique pela posição do mouse */
   setHitAreas(rects: { x: number; y: number; w: number; h: number }[], dragging: boolean): void
+  /** fase 18a: preços em cima das casas do baú */
+  onBau(cb: (p: import('./bau').BauPayload) => void): void
+  /** onde a barra do baú pega o clique */
+  bauArea(rects: { x: number; y: number; w: number; h: number }[]): void
+  bauAba(aba: string, sub?: string): void
+  bauAcao(acao: 'fechar' | 'ajustar'): void
   /** posição/tamanho novos da janela de análise (fim do arrasto) */
   saveRect(r: PanelRect): void
   /** modo interativo: trocar a skill principal (o ranking é recalculado com ela) */

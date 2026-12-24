@@ -54,6 +54,8 @@ import { panelCombos } from './input/panelKey'
 import { Settings, sanitizeRect } from './settings/Settings'
 import type { KeyGate } from './input/KeyGate'
 import { Cambio } from './precos/Cambio'
+import { Bau } from './precos/Bau'
+import type { BauLayout } from '@shared/bau'
 import { TradeApi } from './precos/TradeApi'
 import { CompraAlvo } from './precos/CompraAlvo'
 import { FiltroLoot, type FiltroPedido } from './build/FiltroLoot'
@@ -124,6 +126,7 @@ let clearGate: KeyGate | undefined
 let editGate: KeyGate | undefined
 let refreshGate: KeyGate | undefined
 let equipGate: KeyGate | undefined
+let bauGate: KeyGate | undefined
 /** chamado quando o jogo ganha o foco (vigia da escuta do teclado) */
 let onGameFocus: (() => void) | undefined
 let onGameAttach: (() => void) | undefined
@@ -166,6 +169,35 @@ function cambioInit(): Cambio | undefined {
   return cambio
 }
 const ligaAtual = (): string => settings.get().liga || cambio?.estado().ligaPadrao || ''
+
+// Fase 18a: preço em cima das casas do baú (posições das tabelas do jogo; sem ler a tela)
+let bau: Bau | undefined
+function bauInit(): Bau | undefined {
+  if (bau) return bau
+  try {
+    bau = new Bau({
+      layout: JSON.parse(readFileSync(join(dataRoot(), 'bau', 'layout.json'), 'utf8')) as BauLayout,
+      arquivo: join(app.getPath('userData'), 'bau.json'),
+      janela: () => overlay.janela(),
+      mouse: () => overlay.mouse(),
+      tabela: async () => {
+        if (!settings.get().cambioLigado) return { erro: 'o câmbio oficial está desligado na aba Preços: sem dado' }
+        const c = cambioInit()
+        await c?.atualizar()
+        return { tab: c?.tabela(ligaAtual()), erro: c?.estado().erro ?? (c ? undefined : 'sem a lista de nomes do câmbio') }
+      },
+      tecla: () => hotKeyLabel(settings.get().bauKey),
+      pt: () => !gameTermsEn(),
+      enviar: (p) => overlay.sendBau(p),
+      log
+    })
+    overlay.onBauAba = (a, s) => bau?.escolher(a, s)
+    overlay.onReloaded = () => bau?.enviar()
+    overlay.onBauAcao = (a) => (a === 'fechar' ? bau?.fechar() : bau?.ajustar())
+  } catch (err) { log(`baú: sem o layout das abas (${(err as Error).message})`) }
+  return bau
+}
+function bauTecla(): void { void bauInit()?.tecla().catch((err: Error) => log(`ERRO baú: ${err.message}`)) }
 
 /** Item de câmbio (moeda, núcleo, fragmento...): o selo mostra o preço da última hora fechada. */
 async function cambioDoTexto(text: string): Promise<CambioItem | undefined> {
@@ -680,14 +712,15 @@ async function startOverlay(): Promise<void> {
         { name: 'limpar números', combos: panelCombos(s.clearKey), onPress: () => fireHotkey('limpar números', () => clearKeyPressed()) },
         { name: 'modo de ajuste', combos: panelCombos(s.editKey), onPress: () => fireHotkey('modo de ajuste', () => overlay.toggleEdit()) },
         { name: 'atualizar personagem', combos: panelCombos(s.refreshKey), onPress: () => fireHotkey('atualizar personagem', () => void refreshFromKey()) },
-        { name: 'acabei de equipar', combos: panelCombos(s.equipKey), onPress: () => fireHotkey('acabei de equipar', () => void equipLast()) }
+        { name: 'acabei de equipar', combos: panelCombos(s.equipKey), onPress: () => fireHotkey('acabei de equipar', () => void equipLast()) },
+        { name: 'preços do baú', combos: panelCombos(s.bauKey), onPress: () => fireHotkey('preços do baú', bauTecla) }
       ]
     )
     gates = [input.gate, ...input.hotkeyGates]
     keyGate = input.gate
     lastCopyKey = input.lastCopyKey
     keysSeen = input.keysSeen
-    ;[panelGate, clearGate, editGate, refreshGate, equipGate] = input.hotkeyGates
+    ;[panelGate, clearGate, editGate, refreshGate, equipGate, bauGate] = input.hotkeyGates
     gameState = game
     app.on('before-quit', () => input.stop())
     // Vigia da escuta. A escuta roda num processo separado; religar = processo novo.
@@ -762,7 +795,8 @@ async function startOverlay(): Promise<void> {
       [() => settings.get().clearKey, 'limpar números', () => clearKeyPressed()],
       [() => settings.get().editKey, 'modo de ajuste', () => overlay.toggleEdit()],
       [() => settings.get().refreshKey, 'atualizar personagem', () => void refreshFromKey()],
-      [() => settings.get().equipKey, 'acabei de equipar', () => void equipLast()]
+      [() => settings.get().equipKey, 'acabei de equipar', () => void equipLast()],
+      [() => settings.get().bauKey, 'preços do baú', bauTecla]
     ]
     /** o que está registrado agora (atalho -> nome); comparar com o desejado evita registro velho sobrando */
     let registered = new Map<string, string>()
@@ -927,7 +961,8 @@ if (firstInstance) app.whenReady().then(() => {
     editGate?.setCombos(panelCombos(saved.editKey))
     refreshGate?.setCombos(panelCombos(saved.refreshKey))
     equipGate?.setCombos(panelCombos(saved.equipKey))
-    log(`configurações salvas: copiar ${[saved.copyKeys.ctrlC && 'Ctrl+C', saved.copyKeys.ctrlAltC && 'Ctrl+Alt+C'].filter(Boolean).join(', ') || 'desligado'}; janela ${hotKeyLabel(saved.panelKey)}; limpar ${hotKeyLabel(saved.clearKey)}; ajuste ${hotKeyLabel(saved.editKey)}; atualizar ${hotKeyLabel(saved.refreshKey)}; equipar ${hotKeyLabel(saved.equipKey)}`)
+    bauGate?.setCombos(panelCombos(saved.bauKey))
+    log(`configurações salvas: copiar ${[saved.copyKeys.ctrlC && 'Ctrl+C', saved.copyKeys.ctrlAltC && 'Ctrl+Alt+C'].filter(Boolean).join(', ') || 'desligado'}; janela ${hotKeyLabel(saved.panelKey)}; limpar ${hotKeyLabel(saved.clearKey)}; ajuste ${hotKeyLabel(saved.editKey)}; atualizar ${hotKeyLabel(saved.refreshKey)}; equipar ${hotKeyLabel(saved.equipKey)}; baú ${hotKeyLabel(saved.bauKey)}`)
     return saved
   })
   // Fase 6a: tabela do câmbio oficial na aba Preços
