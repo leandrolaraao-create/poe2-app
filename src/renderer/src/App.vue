@@ -709,6 +709,12 @@ onMounted(async () => {
       </div>
       <div v-if="potInfo" class="mini interacoes">
         <div>Tudo ligado: <b>{{ potInfo.dpsTudoLigado !== undefined ? gameNum(Math.round(potInfo.dpsTudoLigado)) + '/s' : 'sem dado' }}</b> · piso (sem esses estados): <b>{{ potInfo.dpsPiso !== undefined ? gameNum(Math.round(potInfo.dpsPiso)) + '/s' : 'sem dado' }}</b>{{ potInfo.contraChefe ? ' · contra chefe: "matou há pouco" fica fora' : '' }}</div>
+        <div v-if="build?.summary?.empalamento">Empalamento (regra do glossário do jogo, já no total):
+          <b>{{ build.summary.empalamento.dps > 0 ? gameNum(Math.round(build.summary.empalamento.dps)) + '/s' : '0' }}</b>
+          <span v-if="build.summary.empalamento.dps > 0"> · {{ build.summary.empalamento.extracoesPorSeg?.toFixed(2) }} extrações/s
+            ({{ (build.summary.empalamento.produtores || []).map((p: any) => p.nome + ': ' + p.motivo).join('; ') }} → {{ (build.summary.empalamento.extratores || []).map((x: any) => x.nome).join(', ') }})</span>
+          <span v-else> · {{ build.summary.empalamento.motivo }}</span>
+        </div>
         <div v-for="x in potEstados" :key="x.var" class="interacao">
           <b>{{ x.rotulo }}</b>{{ x.caixaDaPessoa !== undefined ? (x.caixaDaPessoa ? ' (marcada por você)' : ' (desmarcada por você)') : '' }}:
           <template v-if="lista(x.consumidores).length">depende disso: {{ lista(x.consumidores).map((c) => c.nome).join(', ') }}.</template>

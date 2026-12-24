@@ -336,6 +336,147 @@ local function calcUmaVez(override)
 	return env
 end
 
+-- 0.1.91 (P1b, regra nossa, fonte: glossário oficial "Impale" dos dados do jogo 1.0.0.5.3): o PoB PoE2 zera o
+-- empalamento (ImpaleChance = 0, sobra do PoE1). Regra do jogo: o empalamento guarda 30% do dano FÍSICO do acerto antes
+-- da mitigação; cada acerto de ATAQUE extrai 1 (o mais forte) e soma o valor guardado como dano físico que não escala;
+-- extrair de alvo envenenado gera erupção de 20% do valor guardado; máximo 20 por alvo; acerto que empala não extrai.
+-- Potencial (sem tempo ativo): extrações por segundo = menor entre ataques por segundo de quem extrai e empalamentos
+-- criados por segundo (as duas taxas são do PoB). Mitigação: a que o PoB aplica no golpe físico de quem extrai (ou a
+-- redução física do inimigo, se ele não dá dano físico). Fica no "Dano no alvo" (chave global), como as partes.
+local Imp = { rodando = false }
+do
+	local GUARDA, ERUPCAO = 0.30, 0.20
+	-- quem empala: linhas lidas pelo texto oficial (o PoB não lê "Critical Hits Impale") + ImpaleChance do PoB
+	local function regrasDeTexto()
+		local r = { crit = {}, critMagia = {}, chance = {} }
+		local function olha(nome, linha)
+			local l = linha:lower()
+			if l:find("critical hits with spells inflict impale") or l:find("critical spell hits impale") then r.critMagia[#r.critMagia + 1] = nome
+			elseif l:find("^critical hits impale") or l:find("critical hits inflict impale") then r.crit[#r.crit + 1] = nome end
+		end
+		for _, node in pairs(build.spec.allocNodes) do for _, l in ipairs(node.sd or {}) do olha(node.dn or node.name, l) end end
+		for _, slot in ipairs(build.itemsTab.orderedSlots) do
+			local item = not slot.slotName:match("Swap") and build.itemsTab.items[slot.selItemId]
+			if item then
+				for _, g in ipairs({ item.enchantModLines, item.runeModLines, item.implicitModLines, item.explicitModLines }) do
+					for _, ml in ipairs(g or {}) do olha(item.name, ml.line) end
+				end
+			end
+		end
+		return r
+	end
+	local function numOk(v) return type(v) == "number" and v == v and v ~= math.huge and v > 0 end
+	-- quantos lacaios a skill mantém: limite do PoB; se o PoB não tem (ex.: Ravenous Swarm, "ravenous_swarm_maximum_swarm_count"
+	-- não vira mod), o stat "maximum ... count" da própria gema no nível dela (dado do jogo, via data.skills).
+	function Imp.contagemDaGema(ms)
+		local ae = ms.activeEffect
+		local ge = ae and ae.grantedEffect
+		local lv = ae and ae.level
+		for _, ss in ipairs(ge and ge.statSets or {}) do
+			for i, st in ipairs(ss.stats or {}) do
+				if st:match("maximum") and st:match("count") and ss.levels and ss.levels[lv] and tonumber(ss.levels[lv][i]) then
+					return ss.levels[lv][i]
+				end
+			end
+		end
+		return 1
+	end
+	function Imp.noEnv(env, override)
+		if Imp.rodando then return end
+		local txt = regrasDeTexto()
+		local temTexto = #txt.crit + #txt.critMagia > 0
+		local groups = build.skillsTab.socketGroupList
+		local produtores, extratores = {}, {}
+		local temChanceMod = false
+		for _, as in ipairs(env.player.activeSkillList or {}) do
+			if as.skillModList and as.skillCfg and as.skillModList:Sum("BASE", as.skillCfg, "ImpaleChance") > 0 then temChanceMod = true end
+		end
+		if not temTexto and not temChanceMod then return end
+		Imp.rodando = true
+		local ok, err = pcall(function()
+			for gi, g in ipairs(groups) do
+				if g.enabled ~= false and #(g.gemList or {}) > 0 then
+					local o2 = {}
+					for k, v in pairs(override or {}) do o2[k] = v end
+					o2.mainSocketGroup = gi
+					local okc, genv = pcall(calcUmaVez, o2)
+					local ms = okc and genv.player.mainSkill
+					if ms and not ms.disableReason then
+						local o = genv.player.output
+						local ge = ms.activeEffect and ms.activeEffect.grantedEffect
+						local nome = ge and ge.name or ("grupo " .. gi)
+						local st = ms.skillTypes or {}
+						local hits = numOk(o.HitSpeed) and o.HitSpeed or (numOk(o.Speed) and o.Speed or 0)
+						local crit = (tonumber(o.CritChance) or 0) / 100
+						-- empala?
+						local chance, guardado, porque = 0, 0, nil
+						local cm = ms.skillModList:Sum("BASE", ms.skillCfg, "ImpaleChance") / 100
+						if cm > 0 then chance = math.min(1, cm); guardado = tonumber(o.PhysicalStoredCombinedAvg) or 0; porque = string.format("%d%% de chance de empalar (PoB)", math.floor(cm * 100 + 0.5)) end
+						local viaCrit = (#txt.crit > 0) or (#txt.critMagia > 0 and st[SkillType.Spell])
+						if viaCrit and crit > 0 and chance < 1 then
+							local fonte = #txt.crit > 0 and txt.crit[1] or txt.critMagia[1]
+							chance = math.min(1, chance + crit * (1 - chance))
+							guardado = math.max(guardado, tonumber(o.PhysicalStoredCritAvg) or 0)
+							porque = string.format("crítico %.0f%% (%s)", crit * 100, fonte)
+						end
+						local inc = ms.skillModList:Sum("INC", ms.skillCfg, "ImpaleEffect") / 100
+						if chance > 0 and numOk(guardado) and hits > 0 then
+							produtores[#produtores + 1] = { nome = nome, porSeg = hits * chance, guardado = GUARDA * guardado * (1 + inc), motivo = porque, grupo = gi }
+						elseif hits > 0 and st[SkillType.Attack] then
+							local ef = (numOk(o.PhysicalHitAverage) and numOk(o.PhysicalStoredCombinedAvg)) and (o.PhysicalHitAverage / o.PhysicalStoredCombinedAvg) or nil
+							extratores[#extratores + 1] = { nome = nome, porSeg = hits, mitig = ef, grupo = gi }
+						end
+						-- lacaios que atacam (ex.: Ravenous Swarm): ataques por segundo × lacaios ativos (PoB)
+						local mo = genv.minion and genv.minion.output
+						local mst = ge and ge.minionSkillTypes
+						if mo and mst and mst[SkillType.Attack] and numOk(mo.Speed) then
+							local n = numOk(o.ActiveMinionLimit) and o.ActiveMinionLimit or Imp.contagemDaGema(ms)
+							extratores[#extratores + 1] = { nome = nome .. " (lacaios)", porSeg = mo.Speed * n, lacaios = n, grupo = gi }
+						end
+					end
+				end
+			end
+		end)
+		Imp.rodando = false
+		if not ok then error(err, 0) end
+		local o = env.player.output
+		if #produtores == 0 then
+			o.Empalamento = { dps = 0, motivo = "nada na build empala (com fonte lida)", extratores = extratores }
+			return
+		end
+		if #extratores == 0 then
+			o.Empalamento = { dps = 0, motivo = "a build empala, mas nenhum ataque extrai (precisa de um acerto de ataque)", produtores = produtores }
+			return
+		end
+		-- empalamentos mais fortes primeiro (o jogo extrai o mais forte)
+		table.sort(produtores, function(a, b) return a.guardado > b.guardado end)
+		local criados = 0
+		for _, p in ipairs(produtores) do criados = criados + p.porSeg end
+		local ataques = 0
+		for _, x in ipairs(extratores) do ataques = ataques + x.porSeg end
+		local extr = math.min(ataques, criados)
+		-- valor médio por extração: os mais fortes até completar as extrações por segundo
+		local resto, soma = extr, 0
+		for _, p in ipairs(produtores) do local u = math.min(resto, p.porSeg); soma = soma + u * p.guardado; resto = resto - u; if resto <= 0 then break end end
+		local medio = extr > 0 and soma / extr or 0
+		-- mitigação: a do golpe físico de quem mais extrai; sem físico, a redução física do inimigo (PoB)
+		table.sort(extratores, function(a, b) return a.porSeg > b.porSeg end)
+		local mitig = extratores[1].mitig
+		if not mitig then
+			local dr = env.enemyDB:Sum("BASE", nil, "PhysicalDamageReduction") or 0
+			mitig = 1 - math.min(dr, data.misc.EnemyPhysicalDamageReductionCap or 90) / 100
+		end
+		local envenenado = env.enemyDB:Flag(nil, "Condition:Poisoned") or (env.enemyDB.conditions and env.enemyDB.conditions.Poisoned)
+		local dps = extr * medio * (1 + (envenenado and ERUPCAO or 0)) * mitig
+		o.Empalamento = { dps = dps, extracoesPorSeg = extr, criadosPorSeg = criados, ataquesPorSeg = ataques, guardadoMedio = medio,
+			mitigacao = mitig, erupcao = envenenado and true or false, produtores = produtores, extratores = extratores }
+		if numOk(dps) and numOk(o.CombinedDPS) then
+			o.CombinedDPSSemEmpalamento = o.CombinedDPS
+			o.CombinedDPS = o.CombinedDPS + dps
+		end
+	end
+end
+
 local partesRodando = false -- trava de reentrada: o grafo de condições (aplicadoresDe) recalcula cada grupo
 local function runCalc(override)
 	local env = calcUmaVez(override)
@@ -344,6 +485,9 @@ local function runCalc(override)
 		local ok, err = pcall(partesNoEnv, env, override)
 		partesRodando = false
 		if not ok then error(err, 0) end
+		-- 0.1.91 (P1b): empalamento extraído (regra do glossário), só na conta "de fora" (as contas por grupo não somam)
+		local ok2, err2 = pcall(Imp.noEnv, env, override)
+		if not ok2 then error(err2, 0) end
 	end
 	return env
 end
@@ -530,6 +674,8 @@ function commands.summary()
 		-- 0.1.85: partes da skill principal que entraram (ou não) no dano no alvo
 		danoPartes = env.player.output.DanoPartes,
 		danoNoAlvo = danoNoAlvo,
+		-- 0.1.91 (P1b): empalamento extraído (regra do glossário; o PoB não calcula)
+		empalamento = env.player.output.Empalamento,
 		-- 0.1.91 (P1): chave Potencial e as caixas que o app ligou nesta conta
 		potencial = Pot.on,
 		potencialLigadas = (function()

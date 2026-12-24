@@ -81,6 +81,8 @@ export interface BuildSummary {
   /** 0.1.91 (P1): chave Potencial ligada no motor e as caixas que o app ligou nesta conta */
   potencial?: boolean
   potencialLigadas?: { var: string; rotulo: string }[] | Record<string, never>
+  /** 0.1.91 (P1b): empalamento extraído (regra do glossário oficial; o PoB não calcula). Já somado em CombinedDPS. */
+  empalamento?: Empalamento
   /** 0.1.88: o app ligou a mana cheia (chave "Como no painel do jogo"; caixa do PoB não marcada nem desmarcada) */
   manaCheia?: boolean
   /** 0.1.88: nada equipado na mão principal (Weapon 1) */
@@ -569,3 +571,17 @@ export interface PotencialInfo {
 }
 /** 0.1.91 (P1): "depende de X" de uma peça (nó da árvore etc.), com a fonte que a build já tem (se tem) */
 export interface Depende { var: string; rotulo: string; fonte?: string }
+
+/** 0.1.91 (P1b): empalamento. Quem empala (crítico com "Critical Hits Impale" ou chance do PoB) e quem extrai (ataques). */
+export interface Empalamento {
+  dps: number
+  motivo?: string
+  extracoesPorSeg?: number
+  criadosPorSeg?: number
+  ataquesPorSeg?: number
+  guardadoMedio?: number
+  mitigacao?: number
+  erupcao?: boolean
+  produtores?: { nome: string; porSeg: number; guardado: number; motivo: string; grupo: number }[]
+  extratores?: { nome: string; porSeg: number; lacaios?: number; grupo: number }[]
+}
