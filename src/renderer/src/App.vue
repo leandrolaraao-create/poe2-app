@@ -146,6 +146,11 @@ async function setPotencial(on: boolean): Promise<void> {
   if (r.ok && build.value) build.value = { ...build.value, summary: r.value }
   potInfo.value = null
 }
+async function setInimigoAndando(on: boolean): Promise<void> {
+  const r = await window.app.setInimigoAndando(on)
+  settings.value = await window.app.getSettings()
+  if (r.ok && build.value) build.value = { ...build.value, summary: r.value }
+}
 async function setBuildInteira(on: boolean): Promise<void> {
   const r = await window.app.setBuildInteira(on)
   settings.value = await window.app.getSettings()
@@ -712,6 +717,11 @@ onMounted(async () => {
         <input type="checkbox" :checked="settings?.buildInteira !== false" @change="setBuildInteira(($event.target as HTMLInputElement).checked)" />
         Build inteira (somar as skills disparadas, de lacaio e persistentes)
       </label>
+      <label class="mini comojogo" title="Ligado: a conta supõe o inimigo andando (no PoB, o sangramento dá +100% com o alvo andando). Fora do padrão porque chefe parado é o caso comum. Caixa que você marcou no PoB é respeitada.">
+        <input type="checkbox" :checked="settings?.inimigoAndando === true" @change="setInimigoAndando(($event.target as HTMLInputElement).checked)" />
+        Inimigo andando (sangramento dobra)
+      </label>
+      <div v-if="build?.summary?.lacaio" class="mini">Dano dos lacaios: <b>{{ gameNum(Math.round(build.summary.lacaio.total)) }}/s</b> = {{ gameNum(Math.round(build.summary.lacaio.porLacaio)) }} por lacaio × {{ build.summary.lacaio.lacaios }} ativos (o teto: todos no alvo)</div>
       <div v-if="build?.summary?.buildInteira" class="mini">Dano da build inteira: <b>{{ gameNum(Math.round(build.summary.buildInteira.total)) }}/s</b>
         = <span v-for="(p, i) in build.summary.buildInteira.partes" :key="i"><template v-if="i > 0"> · </template><span :class="{ muted: !p.principal && !p.soma }" :title="p.motivo || ''">{{ p.nome }} {{ gameNum(Math.round(p.dps)) }}{{ !p.principal && !p.soma ? ' (fora da soma)' : '' }}</span></span>
       </div>

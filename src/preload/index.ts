@@ -85,6 +85,7 @@ const api: AppApi = {
   setDanoNoAlvo: (on) => ipcRenderer.invoke('build:setDanoNoAlvo', on),
   setPotencial: (on) => ipcRenderer.invoke('build:setPotencial', on),
   setBuildInteira: (on) => ipcRenderer.invoke('build:setBuildInteira', on),
+  setInimigoAndando: (on) => ipcRenderer.invoke('build:setInimigoAndando', on),
   potencialInfo: () => ipcRenderer.invoke('build:potencialInfo'),
   setConditionsHonest: (on) => ipcRenderer.invoke('build:setConditionsHonest', on),
   toggleOverlayEdit: () => ipcRenderer.invoke('overlay:toggleEdit'),

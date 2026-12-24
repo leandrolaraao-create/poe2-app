@@ -303,6 +303,18 @@ function Pot.caixas()
 	table.sort(out, function(a, b) return a.var < b.var end)
 	return out
 end
+-- 0.1.91 (P7): chave "inimigo andando" (fora do padrão). O sangramento dá +100% com o alvo andando; o PoB tem a caixa
+-- (conditionEnemyMoving) e o app deixava sempre parado. Ligada = aplica a caixa do próprio PoB, se a pessoa não marcou.
+Pot.andando = os.getenv("POE2_INIMIGO_ANDANDO") == "1"
+function Pot.andandoNoEnv(env)
+	if not Pot.andando then return end
+	local input = build.configTab and build.configTab.input or {}
+	if input.conditionEnemyMoving ~= nil then return end
+	local v = Pot.opcoes()["conditionEnemyMoving"]
+	if not (v and v.apply) then return end
+	local ml, eml = new("ModList"):ModList(), new("ModList"):ModList()
+	if pcall(v.apply, true, ml, eml, build) then env.modDB:AddList(ml); env.enemyDB:AddList(eml) end
+end
 function Pot.noEnv(env)
 	Pot.ligadas = {}
 	if not Pot.on then return end
@@ -319,6 +331,23 @@ function Pot.noEnv(env)
 	env.enemyDB:AddList(eml)
 end
 
+-- 0.1.91 (P7): skill de lacaio. O PoB calcula o dano do lacaio à parte (env.minion.output) e deixa o do jogador em 0;
+-- o app lia 0. Regra: quando a skill principal cria lacaios e o jogador não dá dano por ela, o dano dela = dano do
+-- lacaio (o mesmo número que o PoB soma no "Full DPS": TotalDPS do lacaio) × lacaios ativos (limite que o PoB calcula).
+-- Todos atacando o alvo ao mesmo tempo é o teto (potencial); quantos chegam no alvo no jogo = sem dado.
+local function lacaioNoEnv(env)
+	local o = env.player.output
+	local ms = env.player.mainSkill
+	local mo = env.minion and env.minion.output
+	if not (ms and ms.minion and mo) then return end
+	if type(o.CombinedDPS) == "number" and o.CombinedDPS > 0 then return end
+	local porUm = (type(mo.CombinedDPS) == "number" and mo.CombinedDPS > 0 and mo.CombinedDPS) or (type(mo.TotalDPS) == "number" and mo.TotalDPS > 0 and mo.TotalDPS) or nil
+	if not porUm or porUm ~= porUm or porUm == math.huge then return end
+	local n = (type(o.ActiveMinionLimit) == "number" and o.ActiveMinionLimit > 0) and o.ActiveMinionLimit or 1
+	o.CombinedDPSJogador = o.CombinedDPS
+	o.CombinedDPS = porUm * n
+	o.Lacaio = { porLacaio = porUm, lacaios = n, total = porUm * n, nome = ms.minion.minionData and ms.minion.minionData.name }
+end
 local painelModo = false
 local function calcUmaVez(override)
 	local calcs = build.calcsTab.calcs
@@ -329,8 +358,10 @@ local function calcUmaVez(override)
 		regrasNoEnv(env)
 		manaCheia(env)
 		Pot.noEnv(env)
+		Pot.andandoNoEnv(env)
 		env.override = override or {}
 		calcs.perform(env)
+		lacaioNoEnv(env)
 		if estagiosCheios(env) == 0 then break end
 	end
 	return env
@@ -566,7 +597,7 @@ do
 				if v then
 					-- soma só o que não divide o seu tempo com a principal: skill disparada, de lacaio, de totem, persistente.
 					-- Skill de uso à mão aparece com o dano dela, fora da soma (quanto tempo vai nela = ritmo, sem dado).
-					local proprio = tipos:find("Triggered", 1, true) or tipos:find("Persistent", 1, true) or tipos:find("OngoingSkill", 1, true)
+					local proprio = tipos:find("Triggered", 1, true) or tipos:find("Persistent", 1, true) or tipos:find("OngoingSkill", 1, true) or tipos:find("CreatesMinion", 1, true)
 						or (flags and (flags.minion or flags.totem or flags.trap or flags.mine or flags.ballista))
 					partes[#partes + 1] = { grupo = gi, nome = nome, dps = v, soma = proprio and true or false,
 						motivo = proprio and nil or "uso à mão: divide o seu tempo com a principal (fora da soma)" }
@@ -706,6 +737,7 @@ local function equipmentSlots()
 end
 
 local commands = {}
+commands.set_inimigo_andando = function(p) Pot.andando = p and p.on == true; if buildLoaded then return { on = Pot.andando, summary = commands.summary() } end; return { on = Pot.andando } end
 commands.set_build_inteira = function(p) return Inteira.set(p, commands.summary) end
 
 function commands.hello()
@@ -799,6 +831,9 @@ function commands.summary()
 		empalamento = env.player.output.Empalamento,
 		-- 0.1.91 (P2): build inteira (total e a parte de cada skill)
 		buildInteira = env.player.output.BuildInteira,
+		-- 0.1.91 (P7): dano da skill de lacaio (por lacaio × lacaios ativos)
+		lacaio = env.player.output.Lacaio,
+		inimigoAndando = Pot.andando and (build.configTab.input.conditionEnemyMoving == nil) or nil,
 		-- 0.1.91 (P1): chave Potencial e as caixas que o app ligou nesta conta
 		potencial = Pot.on,
 		potencialLigadas = (function()
@@ -6171,8 +6206,10 @@ local function explainEnv(p)
 		regrasNoEnv(env)
 		manaCheia(env)
 		Pot.noEnv(env)
+		Pot.andandoNoEnv(env)
 		env.override = override or {}
 		calcs.perform(env)
+		lacaioNoEnv(env)
 		if estagiosCheios(env) == 0 then break end
 	end
 	return env
