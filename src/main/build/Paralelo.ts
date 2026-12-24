@@ -8,7 +8,7 @@ import type { EquippedSlot, PlannerConv, SkillList } from '@shared/engine'
 import type { GemGroups, RefProfile, TreeState } from '@shared/montar'
 import { danoPorSkill, metasDaRef, PCT_REF_PADRAO } from '@shared/refProfile'
 import { pesosDe } from '@shared/nota'
-import { evaluate } from '@shared/evaluate'
+import { describeBreak, evaluate } from '@shared/evaluate'
 import {
   colunaDe, diferencasGuia, juntarProximos, porqueDiscordam, runPassosGuia, runVariacao,
   type NotaParalelo, type ParaleloEstado, type ParaleloItem, type Track
@@ -270,7 +270,7 @@ export class Paralelo {
       if (!r.slots.length) return undefined
       const ev = evaluate(r, pesos)
       const best = [...ev.slots].sort((a, b) => (b.nota?.valor ?? -Infinity) - (a.nota?.valor ?? -Infinity))[0]!
-      return { slot: best.slot, nota: best.nota?.valor, dano: best.nota?.dano, defesa: best.nota?.defesa }
+      return { slot: best.slot, nota: best.nota?.valor, dano: best.nota?.dano, defesa: best.nota?.defesa, quebra: best.breaks[0] && describeBreak(best.breaks[0]) }
     }
     try {
       const guia = await nota('guia')

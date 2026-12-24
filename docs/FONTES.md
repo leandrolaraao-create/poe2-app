@@ -219,7 +219,7 @@ O app monta o endereço da página de busca do site oficial (`/trade2/search/poe
 
 POESESSID, poe.ninja, poe.re (AGPL), poe2db, Client.txt, leitura da tela e leitura da memória do jogo.
 
-## 17. Mudanças de cada patch (alerta de patch)
+## 19. Mudanças de cada patch (alerta de patch)
 
 | | |
 |---|---|

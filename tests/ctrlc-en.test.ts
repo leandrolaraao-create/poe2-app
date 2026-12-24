@@ -52,9 +52,15 @@ describe('Ctrl+C do cliente em inglês', () => {
     expect(p.attrReq).toEqual({ str: 33, dex: 81 })
     expect(p.shown).toMatchObject({ physMin: 33, physMax: 61, critChance: 8.7, attackRate: 1.74 })
     expect(p.augmented).toEqual(['critChance', 'attackRate'])
+    // 0.1.97: os mods soltos do Ctrl+C simples entram (antes sumiam sem aviso)
     expect(p.lines).toEqual([
       { pt: 'Bleeding you inflict deals Damage 11% faster', en: 'Bleeding you inflict deals Damage 11% faster', status: 'traduzida', kind: 'implicit' },
-      { pt: 'Grants Skill: Spear Throw', en: 'Grants Skill: Spear Throw', status: 'traduzida', kind: 'implicit' }
+      { pt: 'Grants Skill: Spear Throw', en: 'Grants Skill: Spear Throw', status: 'traduzida', kind: 'implicit' },
+      { pt: 'Adds 39 to 62 Fire Damage', en: 'Adds 39 to 62 Fire Damage', status: 'traduzida', kind: 'explicit' },
+      { pt: 'Adds 9 to 14 Cold Damage', en: 'Adds 9 to 14 Cold Damage', status: 'traduzida', kind: 'explicit' },
+      { pt: '+2.7% to Critical Hit Chance', en: '+2.7% to Critical Hit Chance', status: 'traduzida', kind: 'explicit' },
+      { pt: '16% increased Attack Speed', en: '16% increased Attack Speed', status: 'traduzida', kind: 'explicit' },
+      { pt: '+22 to Dexterity', en: '+22 to Dexterity', status: 'traduzida', kind: 'explicit' }
     ])
     expect(p.warnings).toEqual([])
   })

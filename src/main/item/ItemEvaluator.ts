@@ -29,6 +29,8 @@ export interface EvaluationOutcome {
   pobRaw?: string
   /** nome do item como veio do jogo */
   itemName?: string
+  /** fase 7: item mágico, raro ou único cuja cópia veio sem nenhum mod explícito */
+  semMods?: boolean
   /** fase 6b: busca do item no trade oficial */
   trade?: BuscaDoItem
 }
@@ -93,6 +95,7 @@ export class ItemEvaluator {
     } catch (err) {
       return { ok: false, error: (err as Error).message, skippedLines: [], pobUnsupported: [], mismatches: [], warnings: [] }
     }
+    const semMods = parsed.rarity !== 'NORMAL' && !parsed.lines.some((l) => l.kind === 'explicit')
     let trade: BuscaDoItem | undefined
     try { trade = buscaDoItem(parsed, this.dict, this.liga, this.tradeFracao) } catch { /* sem busca: o resto vale */ }
     // cliente em inglês: base de item raro/único que não está na lista do trade (ex.: base nova) vai como veio; o PoB diz se conhece
@@ -106,13 +109,13 @@ export class ItemEvaluator {
       const msg = parsed.basePt
         ? `base "${parsed.basePt}" sem par em inglês nos dados do trade: o PoB não consegue calcular este item`
         : `não achei a base no nome "${parsed.name ?? '?'}": o PoB não consegue calcular este item`
-      return { ok: false, error: msg, skippedLines: [], pobUnsupported: [], mismatches: [], warnings: [msg, ...parsed.warnings], itemName: parsed.name, trade }
+      return { ok: false, error: msg, skippedLines: [], pobUnsupported: [], mismatches: [], warnings: [msg, ...parsed.warnings], itemName: parsed.name, trade, semMods }
     }
     const { raw, skipped } = toPobRaw(parsed)
     try {
       const result = await this.engine.request('compare', { raw, track: this.track })
       if (result.slots.length === 0) {
-        return { ok: false, error: 'este item não vai em nenhum slot de equipamento da build', skippedLines: skipped, pobUnsupported: result.item.unsupportedLines, mismatches: [], warnings: parsed.warnings, itemName: parsed.name, trade }
+        return { ok: false, error: 'este item não vai em nenhum slot de equipamento da build', skippedLines: skipped, pobUnsupported: result.item.unsupportedLines, mismatches: [], warnings: parsed.warnings, itemName: parsed.name, trade, semMods }
       }
       const props = Array.isArray(result.item.props) ? {} : result.item.props
       const evaluation = evaluate(result, this.pesos)
@@ -131,11 +134,12 @@ export class ItemEvaluator {
         pobRaw: raw,
         conditions,
         trade,
+        semMods,
         ok: true, evaluation, skippedLines: skipped, pobUnsupported: result.item.unsupportedLines,
         mismatches: crossCheck(parsed.shown, props), warnings: parsed.warnings, itemName: parsed.name ?? parsed.basePt
       }
     } catch (err) {
-      return { ok: false, error: (err as Error).message, skippedLines: skipped, pobUnsupported: [], mismatches: [], warnings: parsed.warnings, itemName: parsed.name, trade }
+      return { ok: false, error: (err as Error).message, skippedLines: skipped, pobUnsupported: [], mismatches: [], warnings: parsed.warnings, itemName: parsed.name, trade, semMods }
     }
   }
 

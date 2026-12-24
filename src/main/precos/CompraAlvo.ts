@@ -4,7 +4,8 @@
 import { EngineProcess, type EnginePaths } from '../engine/EngineProcess'
 import type { AppSettings } from '@shared/ipc'
 import { numCurto, type CambioTabela } from '@shared/cambio'
-import { evaluate } from '@shared/evaluate'
+import { describeBreak, evaluate, notaEntre } from '@shared/evaluate'
+import { baseLimpa, dadosDaBase, foraDeBase, julgarBase, LIMIAR_BASE, type ModAlvo, type RespostaBase } from '@shared/bolsa'
 import { pesosDe } from '@shared/nota'
 import { PAGINA_TRADE } from '@shared/tradeLink'
 import {
@@ -48,6 +49,8 @@ export class CompraAlvo {
   private alvo?: EngineProcess
   private alvoXml?: string
   private fila: Promise<unknown> = Promise.resolve()
+  /** fase 7: mods medidos por base e lugar na referência (o mesmo tipo de base não é medido duas vezes) */
+  private basesMedidas = new Map<string, ModAlvo[]>()
 
   constructor(private readonly d: CompraDeps) {}
 
@@ -152,27 +155,113 @@ export class CompraAlvo {
    * Ctrl+C: a nota do item na build de referência (melhor lugar), com a mesma conta do Ctrl+C na sua build.
    * Sem referência: nada (o Ctrl+C já é a sua build).
    */
-  notaNoAlvo(raw: string): Promise<{ nome: string; slot?: string; nota?: number; dano?: number; defesa?: number } | undefined> {
-    const job = this.fila.then(() => this.notaAgora(raw), () => this.notaAgora(raw))
+  notaNoAlvo(raw: string): Promise<{ nome: string; slot?: string; nota?: number; dano?: number; defesa?: number; quebra?: string } | undefined> {
+    return this.naFila(() => this.notaAgora(raw))
+  }
+
+  private naFila<T>(fn: () => Promise<T>): Promise<T> {
+    const job = this.fila.then(fn, fn)
     this.fila = job.catch(() => undefined)
     return job
   }
 
-  private async notaAgora(raw: string): Promise<{ nome: string; slot?: string; nota?: number; dano?: number; defesa?: number } | undefined> {
+  /** o motor da referência com a build carregada (nasce na primeira vez e quando a referência muda) */
+  private async motorAlvo(ref: { xml: string; nome: string }): Promise<EngineProcess> {
+    if (!this.alvo || this.alvoXml !== ref.xml) {
+      this.fechar()
+      this.alvo = await this.motor(ref.xml, ref.nome)
+      this.alvoXml = ref.xml
+    }
+    return this.alvo
+  }
+
+  /**
+   * Fase 7: o item normal ou mágico serve de base para craft? Medido na build de referência (sem ela, na sua build):
+   * a base limpa contra a base limpa que a build usa ali, e os mods que mais rendem nessa base (src/shared/bolsa.ts).
+   */
+  baseBoa(raw: string): Promise<RespostaBase> {
+    return this.naFila(() => this.baseAgora(raw))
+  }
+
+  private async baseAgora(raw: string): Promise<RespostaBase> {
+    const d = dadosDaBase(raw)
+    const fora = foraDeBase(d)
+    if (fora || !d) return { estado: 'ok', boa: false, motivo: fora ?? '' }
+    try {
+      const principal = this.d.principal()
+      const ref = this.d.referencia() ?? (principal ? { xml: (await principal.request('export_xml', {})).xml, nome: 'sua build' } : undefined)
+      if (!ref) return { estado: 'sem-dado', motivo: 'importe a sua build primeiro' }
+      const w = await this.motorAlvo(ref)
+      const st = this.d.settings()
+      const pesos = pesosDe(st.notaObjetivo, st.notaPesoDano)
+      const limpa = baseLimpa(d.base, d.implicitos)
+      const cabe = await w.request('compare', { raw: limpa, track: [] })
+      const equipados = await w.request('equipped', {})
+      let melhor: RespostaBase | undefined
+      let porque = 'não vai em nenhum lugar da build'
+      for (const { slot } of cabe.slots) {
+        // frasco e patuá têm outra lista de mods no jogo, que o mod_catalog não lê
+        if (/^(?:Flask|Charm) /.test(slot)) { porque = 'frasco e patuá não entram na regra de base'; continue }
+        const eq = equipados.find((x) => x.slot === slot)
+        const lido = eq?.raw ? dadosDaBase(eq.raw) : undefined
+        // peça mágica: o texto do PoB traz o nome inteiro; o nome da base vem do próprio PoB
+        const dr = lido && { ...lido, base: eq?.item?.baseName ?? lido.base }
+        if (!dr) { porque = `${ref.nome} não usa peça nesse lugar`; continue }
+        if (dr.raridade === 'UNIQUE') { porque = `${ref.nome} usa um único nesse lugar`; continue }
+        const nivel = Math.max((await w.request('summary', {})).level ?? 1, (await principal?.request('summary', {}))?.level ?? 1)
+        const c = await w.request('compare_lista', { slot, raws: [baseLimpa(dr.base, dr.implicitos), limpa] })
+        const [a, b] = arr(c.itens)
+        const difBase = a?.after && b?.after ? notaEntre(a.after, b.after, pesos).valor : undefined
+        const mods = await this.modsDaBase(w, ref, slot, d.base, limpa, nivel, difBase)
+        const r = julgarBase({ base: d.base, nivelItem: d.nivelItem, baseRef: dr.base, refNome: ref.nome, difBase, mods, teto: nivel })
+        if (r.estado === 'ok' && r.boa) return r
+        melhor ??= r
+      }
+      return melhor ?? { estado: 'ok', boa: false, motivo: porque }
+    } catch (err) {
+      this.d.log(`base para craft: sem dado (${(err as Error).message})`)
+      this.fechar()
+      return { estado: 'sem-dado', motivo: 'o motor não respondeu' }
+    }
+  }
+
+  /** ganho de cada mod (melhor tier até o nível) sozinho na base limpa; base que já perdeu não é medida */
+  private async modsDaBase(w: EngineProcess, ref: { xml: string; nome: string }, slot: string, base: string, limpa: string, nivel: number, difBase: number | undefined): Promise<ModAlvo[]> {
+    if (difBase === undefined || difBase < -LIMIAR_BASE) return []
+    const st = this.d.settings()
+    const pesos = pesosDe(st.notaObjetivo, st.notaPesoDano)
+    const chave = JSON.stringify([slot, base, nivel, pesos])
+    const ja = this.basesMedidas.get(chave)
+    if (ja) return ja
+    // a lista de mods do PoB sai da peça equipada: a base entra no lugar só para ler a lista, e a build volta como era
+    await w.request('equip', { slot, raw: limpa })
+    const cat = arr((await w.request('mod_catalog', { level: nivel })).slots).find((s) => s.slot === slot)
+    await this.preparar(w, ref.xml, ref.nome)
+    const lista = arr(cat?.mods).map((m) => ({ ...m, test: arr(m.test) }))
+    const c = await w.request('compare_lista', { slot, raws: [limpa, ...lista.map((m) => `${limpa}\n${m.test.join('\n')}`)] })
+    const [vazio, ...com] = arr(c.itens)
+    const out: ModAlvo[] = []
+    lista.forEach((m, i) => {
+      const x = com[i]
+      if (!vazio?.after || !x?.after || arr(x.unsupported).length) return
+      const ganho = notaEntre(vazio.after, x.after, pesos).valor
+      if (typeof ganho === 'number') out.push({ linha: m.test.join(' / '), tipo: m.type, nivel: m.level, ganho })
+    })
+    this.basesMedidas.set(chave, out)
+    return out
+  }
+
+  private async notaAgora(raw: string): Promise<{ nome: string; slot?: string; nota?: number; dano?: number; defesa?: number; quebra?: string } | undefined> {
     const ref = this.d.referencia()
     if (!ref) { this.fechar(); return undefined }
     try {
-      if (!this.alvo || this.alvoXml !== ref.xml) {
-        this.alvo?.stop()
-        this.alvo = await this.motor(ref.xml, ref.nome)
-        this.alvoXml = ref.xml
-      }
+      const alvo = await this.motorAlvo(ref)
       const st = this.d.settings()
-      const r = await this.alvo.request('compare', { raw, track: [] })
+      const r = await alvo.request('compare', { raw, track: [] })
       if (!r.slots.length) return { nome: ref.nome }
       const ev = evaluate(r, pesosDe(st.notaObjetivo, st.notaPesoDano))
       const best = [...ev.slots].sort((a, b) => (b.nota?.valor ?? -Infinity) - (a.nota?.valor ?? -Infinity))[0]!
-      return { nome: ref.nome, slot: best.slot, nota: best.nota?.valor, dano: best.nota?.dano, defesa: best.nota?.defesa }
+      return { nome: ref.nome, slot: best.slot, nota: best.nota?.valor, dano: best.nota?.dano, defesa: best.nota?.defesa, quebra: best.breaks[0] && describeBreak(best.breaks[0]) }
     } catch (err) {
       this.d.log(`nota no alvo: sem dado (${(err as Error).message})`)
       this.fechar()
@@ -185,5 +274,6 @@ export class CompraAlvo {
     this.alvo?.stop()
     this.alvo = undefined
     this.alvoXml = undefined
+    this.basesMedidas.clear()
   }
 }
