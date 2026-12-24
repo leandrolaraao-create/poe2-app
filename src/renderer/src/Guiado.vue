@@ -3,7 +3,7 @@ import { enTag } from '@shared/gameTerms'
 // Correção 15 (Leandro 13/12, prioridade alta): modo guiado "Meu personagem".
 // Quatro campos (personagem, skill, encaixes de suporte, prioridade) e um botão. Por trás usa as mesmas funções da
 // aba Montar build (suportes automáticos e árvore automática), sem nada novo nas contas. O resto fica em "Avançado".
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import type { ClassList, GemGroups, TreeState, TreeMetas } from '@shared/montar'
 import type { GemCatalog, GemInfo } from '@shared/engine'
 import type { ImportResult } from '@shared/ipc'
@@ -48,6 +48,11 @@ onMounted(async () => {
   const c = await window.app.montarClasses()
   if (c.ok) { classes.value = c.value; classId.value = c.value.current.classId ?? c.value.classes[0]?.id }
   if (props.hasBuild) await lerCatalogo()
+})
+
+// a build chega depois de a aba abrir (importar o personagem): passa a usar a carregada e lê as habilidades dela
+watch(() => props.hasBuild, async (tem, antes) => {
+  if (tem && !antes && !busy.value) { modo.value = 'carregado'; await lerCatalogo() }
 })
 
 async function comecar(): Promise<void> {
@@ -161,8 +166,8 @@ async function montar(): Promise<void> {
 
 <template>
   <div class="guiado">
-    <h3>Criar build: o que pôr e por quê</h3>
-    <p class="muted mini">Quatro escolhas e um botão. O app escolhe os suportes e os pontos da árvore com o PoB e explica cada escolha. As opções finas ficam em <a href="#" @click.prevent="emit('avancado')">Avançado (aba Montar build)</a>.</p>
+    <h3>Classe e habilidade: o app monta e explica cada escolha</h3>
+    <p class="muted mini">Quatro escolhas e um botão. O app escolhe os suportes e os pontos da árvore com o PoB e explica cada escolha. Nos passos seguintes você vê cada parte de perto e ajusta. As opções finas ficam em <a href="#" @click.prevent="emit('avancado')">Avançado (aba Montar build)</a>.</p>
 
     <div class="campo">
       <b>1. Personagem</b>

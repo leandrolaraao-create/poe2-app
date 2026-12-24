@@ -34,8 +34,8 @@ import type { ExplainStat } from '@shared/engine'
 import { provide } from 'vue'
 import Pacotes from './Pacotes.vue'
 import Propagacao from './Propagacao.vue'
+import CriarPassos from './CriarPassos.vue'
 import Varredura from './Varredura.vue'
-import Guiado from './Guiado.vue'
 import Precos from './Precos.vue'
 import { motivoPt } from '@shared/motivoPt'
 
@@ -356,8 +356,7 @@ onMounted(async () => {
         <Paralelo compacto @abrir="irParaGuia" />
       </div>
       <div v-show="tab === 'guiado'" class="pane" data-aba="guiado">
-        <Guiado :has-build="!!build" :level="build?.summary.level" :source="build ? formatSource(build.source) : undefined" @build="(r) => applyImport({ ok: true, value: r })" @avancado="tab = 'montar'" />
-        <Propagacao v-if="build" :skills="skillOptions" @build="(r) => applyImport({ ok: true, value: r })" />
+        <CriarPassos :summary="build?.summary" :level="build?.summary.level" :source="build ? formatSource(build.source) : undefined" :skills="skillOptions" @build="(r) => applyImport({ ok: true, value: r })" @ir="(t) => (tab = t as Tab)" />
       </div>
       <div v-show="tab === 'personagem'" class="pane" data-aba="personagem">
     <section>
