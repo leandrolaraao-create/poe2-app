@@ -13,7 +13,7 @@ import { runTreeSolver } from '../src/shared/treeSolver'
 import { runAuto } from '../src/shared/itemAuto'
 import { ehSinergia } from '../src/shared/pacotes'
 
-interface BuildDef { nome: string; arquivo: string; origem: string; travas: number[]; cega?: boolean }
+interface BuildDef { nome: string; arquivo: string; origem: string; travas: number[]; cega?: boolean; condicoesJogo?: string[] }
 const DIR = resolve(__dirname)
 const defs: BuildDef[] = JSON.parse(readFileSync(resolve(DIR, 'builds.json'), 'utf8')).builds
 const SO = process.env.BANCO_SO
@@ -41,6 +41,21 @@ it('banco de provas', async () => {
     const s = (await req('summary', {})).stats ?? {}
     return Object.fromEntries(CHAVES.map((k) => [k, typeof s[k] === 'number' ? s[k] : null])) as Record<(typeof CHAVES)[number], number | null>
   }
+  // 0.1.91 (P0): régua (b) = os mesmos números com as caixas "condições do jogo" da build ligadas (mesma lista nos
+  // dois lados). Liga pelo XML (as caixas do PoB, sem passar pela lista de permitidas do set_config) e volta como estava.
+  const comCondicoes = async (vars?: string[]) => {
+    if (!vars?.length) return null
+    const antes = (await req('export_xml', {})).xml as string
+    const inputs = vars.map((v) => `<Input boolean="true" name="${v}"/>`).join('')
+    const limpo = vars.reduce((x, v) => x.replace(new RegExp(`<Input[^>]*name="${v}"[^>]*/>`, 'g'), ''), antes)
+    // as caixas ficam dentro do conjunto de Configuração ativo (<ConfigSet>), não direto em <Config>
+    const ativo = antes.match(/<Config[^>]*activeConfigSet="(\d+)"/)?.[1] ?? '1'
+    const re = new RegExp(`(<ConfigSet[^>]*id="${ativo}"[^>]*>)`)
+    await req('load_xml', { xml: re.test(limpo) ? limpo.replace(re, `$1${inputs}`) : limpo.replace(/<Config([^>]*)>/, `<Config$1>${inputs}`) })
+    const n = await numeros()
+    await req('load_xml', { xml: antes })
+    return n
+  }
   const linhas: any[] = []
   for (const d of defs.filter((x) => !SO || x.nome === SO)) {
     const t0 = Date.now()
@@ -53,6 +68,7 @@ it('banco de provas', async () => {
     const principal = gg0.groups.find((g: any) => g.index === gg0.mainGroup)
     const ativas = principal.gems.filter((m: any) => !m.support && m.enabled)
     const ref = await numeros()
+    const refJogo = await comCondicoes(d.condicoesJogo)
     LOG(`${d.nome}: referência ${JSON.stringify(ref)} árvore ${tv.atual}`)
     // o app monta: tira os grupos que não vêm de item ou nó, a árvore e a ascensão; mantém itens e Configuração
     const cls = await req('classes', {})
@@ -114,10 +130,11 @@ it('banco de provas', async () => {
       await runAuto(req, { tracks, pesos, metas: metasE5, supports: { slots: 5, ...supE5 }, ...(volta === 1 && E5 ? { buffs: { on: true, keepIds: gemasTravadas } } : {}) })
     }
     const app = await numeros()
+    const appJogo = await comCondicoes(d.condicoesJogo)
     const min = Math.round((Date.now() - t0) / 6000) / 10
     LOG(`${d.nome}: app ${JSON.stringify(app)} em ${min} min`)
     writeFileSync(resolve(OUT, `${d.nome}-app.xml`), (await req('export_xml', {})).xml)
-    linhas.push({ nome: d.nome, cega: !!d.cega, arvore: tv.atual, ref, app, min, pacote,
+    linhas.push({ nome: d.nome, cega: !!d.cega, arvore: tv.atual, ref, app, refJogo, appJogo, condicoesJogo: d.condicoesJogo ?? [], min, pacote,
       grupos: (await req('gem_groups', {})).groups.map((g: any) => g.gems.map((m: any) => m.name).join(' + ')) })
   }
   const pct = (a: number | null, b: number | null) => (a != null && b ? Math.round((a / b) * 100) + '%' : 'sem dado')
@@ -127,6 +144,13 @@ it('banco de provas', async () => {
   md += '\n'
   md += '| Build | Medida | Referência | App | App/Ref |\n|---|---|---|---|---|\n'
   for (const l of linhas) for (const k of CHAVES) md += `| ${l.nome}${l.cega ? ' (cega)' : ''} | ${k} | ${f(l.ref[k])} | ${f(l.app[k])} | ${k === 'SpiritUnreserved' ? '' : pct(l.app[k], l.ref[k])} |\n`
+  const comJogo = linhas.filter((l) => l.refJogo && l.appJogo)
+  if (comJogo.length) {
+    md += '\n## Régua (b): com as condições do jogo ligadas nos dois lados\n\n'
+    for (const l of comJogo) md += `- ${l.nome}: ${l.condicoesJogo.join(', ')}\n`
+    md += '\n| Build | Medida | Referência | App | App/Ref |\n|---|---|---|---|---|\n'
+    for (const l of comJogo) for (const k of CHAVES) md += `| ${l.nome} | ${k} | ${f(l.refJogo[k])} | ${f(l.appJogo[k])} | ${k === 'SpiritUnreserved' ? '' : pct(l.appJogo[k], l.refJogo[k])} |\n`
+  }
   writeFileSync(resolve(OUT, 'tabela.md'), md)
   writeFileSync(resolve(OUT, 'resultado.json'), JSON.stringify(linhas, null, 1))
   highs.stop()

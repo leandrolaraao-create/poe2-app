@@ -1,3 +1,15 @@
+/** 0.1.91 (P3): pacote do grafo (quem produz um estado + quem consome), até 3 peças */
+export interface PacoteGrafoPeca { tipo: 'no' | 'suporte' | 'gema'; id: number | string; nome: string; nivel?: number; custo?: number; motivo?: string; suportesDepois?: { id: string; level?: number }[] }
+export interface PacoteGrafoMedida { dps?: number; defesa?: number; spiritLivre?: number; manaLivre?: number }
+export interface PacoteGrafo {
+  estado: string; var: string; rotulo: string; pecas: PacoteGrafoPeca[]; pontos: number; encaixes: number
+  real: PacoteGrafoMedida; tudoLigado?: PacoteGrafoMedida; porCusto: number
+  alternativas?: { tipo: string; id: number | string; nome: string; dps?: number }[] | Record<string, never>
+}
+export interface PacotesGrafoResult {
+  skill?: string; pacotes: PacoteGrafo[] | Record<string, never>; cortados: { dano: number; defesa: number }
+  minDano: number; minDefesa: number; medidas: number; limiteMedidas?: boolean; estadosOlhados: number
+}
 // E5a (plano de evolução; desenho em planejamento-evolucao/e4-desenho-criador.md): detector de pacotes, só leitura.
 // O motor lê os papéis das etiquetas que o PoB pôs em cada efeito: escalonador (cresce com um recurso, ex. Archmage
 // "por 100 de mana") e conversor ("<A>ConvertTo<B>", ex. Eldritch Battery: escudo vira mana). Cada peça e cada

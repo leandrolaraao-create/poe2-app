@@ -111,6 +111,9 @@ const mainSkill = computed(() => panel.value.skills.find((s) => s.selected)?.nam
 // habilidades ficam atrás de dois botões (lembrados entre sessões).
 const detalhes = ref(localStorage.getItem('painelDetalhes') === '1')
 const verSkills = ref(localStorage.getItem('painelSkills') === '1')
+/** U5: faixa de teclas, à vista até a pessoa fechar */
+const verTeclas = ref(localStorage.getItem('painelTeclas') !== '0')
+watch(verTeclas, (v) => localStorage.setItem('painelTeclas', v ? '1' : '0'))
 watch(detalhes, (v) => { localStorage.setItem('painelDetalhes', v ? '1' : '0'); void nextTick(measure) })
 watch(verSkills, (v) => { localStorage.setItem('painelSkills', v ? '1' : '0'); void nextTick(measure) })
 
@@ -183,6 +186,11 @@ function stop(): void {
         <div v-if="detalhes && panel.order?.length" class="subtitle">ordem: não quebra › {{ panel.order.join(' › ') }}</div>
         <div v-if="detalhes && panel.alvo" class="subtitle">alvo: {{ panel.alvo }}</div>
       </div>
+    </div>
+    <!-- U5: faixa de teclas (some no ✕; volta em Detalhes) e dica do modo de mover e rolar -->
+    <div v-if="panel.teclas?.length && (verTeclas || detalhes) && !panel.editing" class="teclas" @mouseenter="btnEnter" @mouseleave="btnLeave">
+      <span v-for="t in panel.teclas" :key="t.nome"><kbd>{{ t.tecla }}</kbd> {{ t.nome }}</span>
+      <button v-if="verTeclas" class="x" title="esconder as teclas (voltam com Detalhes)" @click="verTeclas = false">✕</button>
     </div>
     <template v-if="panel.editing">
       <div class="hint">Arraste pelo título para mover; puxe as bordas ou os cantos para mudar o tamanho; role com a roda do mouse. Aperte a tecla de novo para terminar.</div>
@@ -441,4 +449,7 @@ function stop(): void {
 .panel .entry.unchanged { background: transparent; border-left-color: var(--pedra-2); padding-top: 2px; padding-bottom: 2px; }
 .panel .names { font-size: 11px; color: var(--cinza); margin-top: 2px; }
 .panel .more { font-size: 11px; color: var(--cinza); padding: 5px 10px 0; border-top: 1px solid var(--bronze); margin: 0 10px; }
+.teclas { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; padding: 3px 10px 5px; font-size: 11px; color: var(--cinza, #A39886); border-bottom: 1px solid rgba(201, 164, 92, 0.25); }
+.teclas kbd { font: inherit; font-weight: 600; color: var(--ouro-claro, #E8CD8E); border: 1px solid rgba(201, 164, 92, 0.5); border-radius: 3px; padding: 0 4px; }
+.teclas .x { margin-left: auto; background: none; border: none; color: inherit; cursor: pointer; font-size: 11px; }
 </style>

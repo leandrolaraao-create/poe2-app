@@ -96,6 +96,12 @@ export interface AppSettings {
   comoNoJogo: boolean
   /** 0.1.85 (Leandro 18/12): dano no alvo = soma das partes da skill que acertam o mesmo alvo; desligado = só a parte 1, como o PoB */
   danoNoAlvo: boolean
+  /** 0.1.91 (P1, Leandro 19/12): ranking pelo potencial (caixas de estado ligadas, sem tempo ativo), com o piso ao lado */
+  potencial: boolean
+  /** 0.1.91 (P2): dano = soma das skills disparadas, de lacaio, de totem e persistentes com a principal */
+  buildInteira: boolean
+  /** 0.1.91 (P7): inimigo andando (sangramento +100% no PoB); padrão desligado */
+  inimigoAndando: boolean
   /** fase 6: liga dos preços e da busca no trade ('' = a de mais mercados no câmbio oficial, sem HC) */
   liga: string
   /** fase 6a: buscar o câmbio oficial da GGG (um pedido por hora, no máximo) */
@@ -160,6 +166,8 @@ export interface PanelPayload {
   order?: string[]
   /** fase 3: alvo das contas (nome em português), sempre à vista */
   alvo?: string
+  /** U5: as teclas do app (nome e tecla), para a faixa da janela */
+  teclas?: { nome: string; tecla: string }[]
 }
 
 export interface OverlaySkill {
@@ -358,8 +366,18 @@ export interface AppApi {
   setEnemyType(value: EnemyType | null): Promise<Result<BuildSummary>>
   /** fase 4a: golpes do alvo aguentados, por tipo de dano */
   golpes(): Promise<Result<Golpes>>
+  /** simplificação 24/12: dano, área e propagação da habilidade e os suportes medidos nessas saídas */
+  propagacao(tracks: { group: number; active: number }[], opt?: { pesoDano?: number; slots?: number; travados?: boolean }): Promise<Result<import('./propagacao').DapResult>>
+  /** U3: arquivos de build mais novos na pasta padrão do PoB (PoE2) */
+  pobRecentes(): Promise<{ pasta: string; existe: boolean; arquivos: { nome: string; caminho: string; quando: string }[] }>
+  /** U3: carregar um desses arquivos (só dentro da pasta do PoB) */
+  usarPobRecente(caminho: string): Promise<Result<ImportResult>>
+  /** U3: abre a página oficial de downloads do Path of Building (PoE2) no navegador */
+  abrirPaginaPob(): Promise<void>
   /** E5a: pacotes (escalonador + conversor) para as skills escolhidas */
   pacotes(tracks: { group: number; active: number }[]): Promise<Result<import('./pacotes').PacotesResult>>
+  /** 0.1.91 (P3): pacotes do grafo (produz + consome), trava mínima de dano e sobrevivência em % (padrão 100/100) */
+  pacotesGrafo(tracks: { group: number; active: number }[], minDano?: number, minDefesa?: number): Promise<Result<import('./pacotes').PacotesGrafoResult>>
   /** varredura por mecânica: únicos até o nível e nós da árvore que tocam as mecânicas da skill X, medidos no PoB */
   varredura(tracks: { group: number; active: number }[], level?: number): Promise<Result<import('./varredura').VarreduraResult>>
   /** E5b: nomes dos únicos que o app pode sugerir (para a lista de proibidos) */
@@ -375,6 +393,11 @@ export interface AppApi {
   /** 0.1.80: chave "Como no painel do jogo" (estágios no máximo) para o app inteiro */
   setComoNoJogo(on: boolean): Promise<Result<BuildSummary>>
   setDanoNoAlvo(on: boolean): Promise<Result<BuildSummary>>
+  setPotencial(on: boolean): Promise<Result<BuildSummary>>
+  setBuildInteira(on: boolean): Promise<Result<BuildSummary>>
+  setInimigoAndando(on: boolean): Promise<Result<BuildSummary>>
+  /** 0.1.91 (P1): cadeia de interações da build (quem produz e quem consome cada estado) + tudo ligado x piso */
+  potencialInfo(): Promise<Result<import('./engine').PotencialInfo>>
   setConditionsHonest(on: boolean): Promise<Result<{ view: import('./conditions').ConditionView; summary: BuildSummary }>>
   getSettings(): Promise<AppSettings>
   setSettings(s: AppSettings): Promise<AppSettings>

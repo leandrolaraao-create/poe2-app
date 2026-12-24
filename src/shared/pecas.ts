@@ -21,6 +21,8 @@ export interface Peca {
   junto?: { id: number; nome: string }[]; semJunto?: Medida
   /** grupos de habilidade que existem por causa da peça e saem junto */
   skillsJunto?: string[]
+  /** 0.1.91 (P2): habilitadora: estados que a peça produz e que outra linha da build consome */
+  habilita?: { var: string; rotulo: string; consumidores: string[] }[] | Record<string, never>
   /** nó do conjunto de arma 1 ou 2 */
   conjunto?: number
   /** frasco/patuá desligado na conta do PoB */

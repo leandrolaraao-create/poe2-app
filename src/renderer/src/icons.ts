@@ -75,8 +75,11 @@ export function lineIcon(line: string): string {
 /** tom da linha: ganho, perda ou neutro (pelo sinal/seta que o app escreveu) */
 export function lineTone(line: string): 'ganho' | 'perda' | 'aviso' | '' {
   if (line.startsWith('⚠')) return 'aviso'
-  if (/^▲|^\+|^\S+ \+|→.*\(cap\)/.test(line)) return 'ganho'
-  if (/^▼|^−|^-/.test(line)) return 'perda'
+  // U5: a seta manda (custo de mana: "▼ +5 custo de mana" é perda, apesar do "+")
+  if (line.startsWith('▼')) return 'perda'
+  if (line.startsWith('▲')) return 'ganho'
+  if (/^\+|^\S+ \+|→.*\(cap\)/.test(line)) return 'ganho'
+  if (/^−|^-/.test(line)) return 'perda'
   const m = /(−?-?\d+)%→(−?-?\d+)%/.exec(line)
   if (m) {
     const n = (s: string) => Number(s.replace('−', '-'))

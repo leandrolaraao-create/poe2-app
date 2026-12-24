@@ -49,4 +49,19 @@ describe.skipIf(!hasTestEngine())('dano no alvo: partes da habilidade', () => {
     expect(ps.length).toBeGreaterThanOrEqual(2)
     expect(s.stats.CombinedDPS).toBeGreaterThan(ps[0]!.dps!)
   }, 120000)
+
+  // 0.1.91 (P4, regra 2): limite de instâncias. Earthquake: no máximo 2 chãos ativos (stat da gema no nível dela) e o
+  // Aftershock vem no fim dos 4 s de detonação = 0,5 Aftershock por segundo, mesmo com 0,89 usos por segundo.
+  it('Earthquake: Aftershock limitado pelo máximo de chãos ativos / tempo de detonação', async () => {
+    await e.request('set_dano_alvo', { on: true })
+    await e.request('load_xml', { xml: readFileSync(join(__dirname, 'fixtures', 'ritmo', 'terremoto-nivel22.xml'), 'utf8') })
+    const s = await e.request('summary', {})
+    const after = partes(s).find((p) => p.rotulo === 'Aftershock') as DanoParte
+    expect(after?.limite?.maximo).toBe(2)
+    expect(after?.limite?.vida).toBe(4)
+    expect(after?.limite?.porSeg).toBeCloseTo(0.5, 6)
+    expect(after!.limite!.usosPorSeg).toBeGreaterThan(0.5)
+    expect(s.stats.CombinedDPS).toBeGreaterThan(750)
+    expect(s.stats.CombinedDPS).toBeLessThan(950)
+  }, 120000)
 })

@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process'
 import { initLog, log } from './log'
 import { APP_EXE, ENGINE_EXE, isStale, killIfNamed, readAlive, writeAlive } from './instance'
 import { hotKeyLabel } from '@shared/hotkeys'
-import { basename, join } from 'node:path'
+import { basename, join, resolve, sep } from 'node:path'
 import { ENEMY_TYPES, type BuildSummary, type EnemyType } from '@shared/engine'
 import { alvoNome } from '@shared/danoDefesa'
 import type { AppSettings, CopyKeyTrace, Diagnostics, EngineStatus, EvaluationRecord, ImportResult, RefGuiaEtapa, Result, SealPayload } from '@shared/ipc'
@@ -27,7 +27,7 @@ import { conditionView, faltaConfig } from '@shared/conditions'
 import { EXPLAIN_LABEL, explainView } from '@shared/explain'
 import type { ExplainStat } from '@shared/engine'
 import type { ConditionBoxOff, ConditionBoxOn, ConditionGain } from '@shared/engine'
-import type { PlannerConv } from '@shared/engine'
+import type { PlannerConv, PotencialInfo } from '@shared/engine'
 import { COND_ESTADOS, COND_TEXT } from './build/condData'
 import { supportView } from '@shared/supportRanking'
 import { electronAccelerator } from '@shared/hotkeys'
@@ -39,7 +39,7 @@ import { EngineProcess } from './engine/EngineProcess'
 import { resolveEnginePaths } from './engine/paths'
 import { EngineUpdater } from './engine/EngineUpdater'
 import pobAprovado from '../../engine/pob-aprovado.json'
-import { existsSync, readFileSync, unlinkSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync, unlinkSync } from 'node:fs'
 import { BuildService } from './build/BuildService'
 import { Paralelo } from './build/Paralelo'
 import { linhasParalelo } from '@shared/paralelo'
@@ -71,6 +71,18 @@ let builds: BuildService | undefined
 let evaluator: ItemEvaluator | undefined
 let buildLoaded = false
 const overlay = new Overlay()
+// U5: faixa de teclas na janela de análise (só as teclas ligadas nas Configurações)
+overlay.teclasDe = () => {
+  if (!settings) return []
+  const st = settings.get()
+  const t: { nome: string; tecla: string }[] = []
+  if (st.copyKeys.ctrlC) t.push({ nome: 'avaliar item', tecla: 'Ctrl+C' })
+  else if (st.copyKeys.ctrlAltC) t.push({ nome: 'avaliar item', tecla: 'Ctrl+Alt+C' })
+  for (const [k, nome] of [[st.panelKey, 'mostrar/esconder'], [st.equipKey, 'acabei de equipar'], [st.editKey, 'mover e rolar'], [st.refreshKey, 'atualizar personagem'], [st.clearKey, 'limpar números']] as const) {
+    if (k) t.push({ nome, tecla: hotKeyLabel(k) })
+  }
+  return t
+}
 overlay.gameTerms = () => settings?.get().gameTerms ?? 'en'
 /** tecla de limpar: os números somem; a lista junto só se a pessoa escolheu assim */
 function clearKeyPressed(): void {
@@ -778,6 +790,9 @@ if (firstInstance) app.whenReady().then(() => {
   settings = new Settings(join(app.getPath('userData'), 'config.json'))
   EngineProcess.comoNoJogo = settings.get().comoNoJogo
   EngineProcess.danoNoAlvo = settings.get().danoNoAlvo
+  EngineProcess.potencial = settings.get().potencial
+  EngineProcess.buildInteira = settings.get().buildInteira
+  EngineProcess.inimigoAndando = settings.get().inimigoAndando
   setGameTermsLang(settings.get().gameTerms)
   applyMarkerMode()
   ipcMain.handle('app:openLogs', () => shell.openPath(join(app.getPath('userData'), 'logs')))
@@ -1408,6 +1423,28 @@ if (firstInstance) app.whenReady().then(() => {
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     try { return { ok: true, value: await engine.request('golpes', {}) } } catch (err) { return { ok: false, error: (err as Error).message } }
   })
+  // simplificação 24/12: dano, área e propagação (só leitura, no motor da build, como os pacotes)
+  ipcMain.handle('build:propagacao', async (_e, trk: unknown, opt: unknown) => {
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    const tracks = (Array.isArray(trk) ? trk : []).filter((t) => t && typeof t.group === 'number' && typeof t.active === 'number').map((t) => ({ group: t.group as number, active: t.active as number }))
+    if (!tracks.length) return { ok: false, error: 'escolha a habilidade' }
+    const o = (opt && typeof opt === 'object' ? opt : {}) as Record<string, unknown>
+    const pesoDano = typeof o.pesoDano === 'number' && Number.isFinite(o.pesoDano) ? Math.min(1, Math.max(0, o.pesoDano)) : 0.6
+    const slots = typeof o.slots === 'number' && o.slots >= 0 && o.slots <= 5 ? Math.floor(o.slots) : undefined
+    try {
+      const t0 = Date.now()
+      const r = await engine.request('propagacao', { tracks, pesoDano, ...(slots !== undefined ? { slots } : {}), travados: o.travados === true, seconds: 25 })
+      log(`dano/área/propagação em ${Date.now() - t0} ms (${r.cands.length} suportes)${r.parcial ? ' (parcial)' : ''}`)
+      return { ok: true, value: r }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  // 0.1.91 (P3, desenho do Leandro 24/12): pacotes do grafo de condições, só leitura; aplicar é um clique na tela
+  ipcMain.handle('build:pacotesGrafo', async (_e, trk: unknown, minDano: unknown, minDefesa: unknown) => {
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    const tracks = (Array.isArray(trk) ? trk : []).filter((t) => t && typeof t.group === 'number' && typeof t.active === 'number').map((t) => ({ group: t.group as number, active: t.active as number }))
+    const num = (v: unknown) => (typeof v === 'number' && isFinite(v) ? v : undefined)
+    try { return { ok: true, value: await engine.request('pacotes_grafo', { tracks, condData: COND_TEXT, minDano: num(minDano), minDefesa: num(minDefesa) }) } } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
   ipcMain.handle('build:pacotes', async (_e, trk: unknown) => {
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     const tracks = (Array.isArray(trk) ? trk : []).filter((t) => t && typeof t.group === 'number' && typeof t.active === 'number').map((t) => ({ group: t.group as number, active: t.active as number }))
@@ -1519,6 +1556,61 @@ if (firstInstance) app.whenReady().then(() => {
       mainWindow?.webContents.send('build:summary', summary)
       return { ok: true, value: summary }
     } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  // 0.1.91 (P1, Leandro 19/12): Potencial = ranking com as caixas de estado ligadas (o teto), piso ao lado
+  ipcMain.handle('build:setPotencial', async (_e, on: unknown): Promise<Result<BuildSummary>> => {
+    settings.set({ ...settings.get(), potencial: on === true })
+    EngineProcess.potencial = on === true
+    paralelo.reiniciarCmp()
+    compra.fechar()
+    paralelo.mudou()
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try {
+      const r = await engine.request('set_potencial', { on: on === true })
+      log(`potencial: ${on === true ? 'ligado' : 'desligado'}`)
+      await recalcRanked()
+      const summary = r.summary ?? (await engine.request('summary', {}))
+      mainWindow?.webContents.send('build:summary', summary)
+      return { ok: true, value: summary }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  // 0.1.91 (P2): Build inteira = soma das skills de dano que não dividem o tempo com a principal
+  ipcMain.handle('build:setBuildInteira', async (_e, on: unknown): Promise<Result<BuildSummary>> => {
+    settings.set({ ...settings.get(), buildInteira: on === true })
+    EngineProcess.buildInteira = on === true
+    paralelo.reiniciarCmp()
+    compra.fechar()
+    paralelo.mudou()
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try {
+      const r = await engine.request('set_build_inteira', { on: on === true })
+      log(`build inteira: ${on === true ? 'ligado' : 'desligado'}`)
+      await recalcRanked()
+      const summary = r.summary ?? (await engine.request('summary', {}))
+      mainWindow?.webContents.send('build:summary', summary)
+      return { ok: true, value: summary }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  // 0.1.91 (P7): inimigo andando (fora do padrão)
+  ipcMain.handle('build:setInimigoAndando', async (_e, on: unknown): Promise<Result<BuildSummary>> => {
+    settings.set({ ...settings.get(), inimigoAndando: on === true })
+    EngineProcess.inimigoAndando = on === true
+    paralelo.reiniciarCmp()
+    compra.fechar()
+    paralelo.mudou()
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try {
+      const r = await engine.request('set_inimigo_andando', { on: on === true })
+      log(`inimigo andando: ${on === true ? 'ligado' : 'desligado'}`)
+      await recalcRanked()
+      const summary = r.summary ?? (await engine.request('summary', {}))
+      mainWindow?.webContents.send('build:summary', summary)
+      return { ok: true, value: summary }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  ipcMain.handle('build:potencialInfo', async (): Promise<Result<PotencialInfo>> => {
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try { return { ok: true, value: await engine.request('potencial_info', { data: COND_TEXT }) } } catch (err) { return { ok: false, error: (err as Error).message } }
   })
   ipcMain.handle('build:setConditionsHonest', async (_e, on: unknown) => {
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
@@ -1753,6 +1845,30 @@ if (firstInstance) app.whenReady().then(() => {
     try { return { ok: true, value: await loadPobFile(file, false) } } catch (err) { return { ok: false, error: (err as Error).message } }
   })
   ipcMain.handle('build:refreshPobFile', () => refreshPobFile())
+  // U3 (assistente da primeira vez): os arquivos de build mais novos da pasta padrão do PoB (PoE2), para escolher sem procurar
+  const pastaPob = () => join(app.getPath('documents'), 'Path of Building (PoE2)', 'Builds')
+  ipcMain.handle('build:pobRecentes', () => {
+    const pasta = pastaPob()
+    if (!existsSync(pasta)) return { pasta, existe: false, arquivos: [] }
+    const arquivos: { nome: string; caminho: string; quando: string }[] = []
+    const andar = (dir: string, fundo: number) => {
+      for (const n of readdirSync(dir, { withFileTypes: true })) {
+        const c = join(dir, n.name)
+        if (n.isDirectory() && fundo < 2) andar(c, fundo + 1)
+        else if (n.isFile() && n.name.toLowerCase().endsWith('.xml')) arquivos.push({ nome: c.slice(pasta.length + 1), caminho: c, quando: statSync(c).mtime.toISOString() })
+      }
+    }
+    try { andar(pasta, 0) } catch { /* pasta sem permissão: lista vazia */ }
+    arquivos.sort((a, b) => b.quando.localeCompare(a.quando))
+    return { pasta, existe: true, arquivos: arquivos.slice(0, 5) }
+  })
+  ipcMain.handle('build:usarPobRecente', async (_e, caminho: unknown): Promise<Result<ImportResult>> => {
+    const pasta = pastaPob()
+    if (typeof caminho !== 'string' || !resolve(caminho).startsWith(pasta + sep) || !caminho.toLowerCase().endsWith('.xml')) return { ok: false, error: 'arquivo fora da pasta do PoB' }
+    settings.set({ ...settings.get(), pobBuildFile: caminho })
+    try { return { ok: true, value: await loadPobFile(caminho, false) } } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  ipcMain.handle('app:abrirPaginaPob', () => shell.openExternal('https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases'))
   Menu.setApplicationMenu(menuPt())
   mainWindow = createMainWindow()
   // A janela do overlay continua existindo depois que a principal fecha; sem isto o app ficava rodando escondido.
