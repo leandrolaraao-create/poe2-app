@@ -11,6 +11,7 @@ import { conferir, requisitos, type LinhaConferir } from '@shared/criarPassos'
 import Guiado from './Guiado.vue'
 import Propagacao from './Propagacao.vue'
 import TreeMapa from './TreeMapa.vue'
+import TresCaminhos from './TresCaminhos.vue'
 
 const props = defineProps<{ summary?: BuildSummary; level?: number; source?: string; skills: SkillRef[] }>()
 const emit = defineEmits<{ (e: 'build', r: ImportResult): void; (e: 'ir', tab: string): void }>()
@@ -49,6 +50,7 @@ const comparar = (l: LinhaConferir): { txt: string; cls: string } => {
 
     <section v-show="passo === 0">
       <Guiado :has-build="temBuild" :level="level" :source="source" @build="(r) => emit('build', r)" @avancado="emit('ir', 'montar')" />
+      <TresCaminhos v-if="temBuild && skills.length" :skills="skills" :summary="summary" @build="(r) => emit('build', r)" @proximo="passo = 1" />
     </section>
 
     <section v-show="passo === 1">
