@@ -184,8 +184,10 @@ end
 local function aftershockNoEnv(env)
 	local ms = env.player.mainSkill
 	if not (ms and ms.skillTypes and ms.skillTypes[SkillType.Slam] and ms.skillTypes[SkillType.Attack] and ms.skillModList) then return end
-	local ch = ms.skillModList:Sum("BASE", ms.skillCfg, "AftershockChance") or 0
 	local o = env.player.output
+	-- aposenta sozinha: o PoB 0.28 já multiplica o dano por segundo pelo Aftershock (output.AftershockEffect)
+	if o.AftershockEffect ~= nil then return end
+	local ch = ms.skillModList:Sum("BASE", ms.skillCfg, "AftershockChance") or 0
 	if ch <= 0 or type(o.TotalDPS) ~= "number" or o.TotalDPS <= 0 or type(o.CombinedDPS) ~= "number" then return end
 	-- o PoB multiplica o dano por segundo pelo abate (CullMultiplier) e pela reserva (ReservationDpsMultiplier)
 	local mult = (type(o.CullMultiplier) == "number" and o.CullMultiplier > 0 and o.CullMultiplier or 1) * (type(o.ReservationDpsMultiplier) == "number" and o.ReservationDpsMultiplier or 1)
