@@ -5343,6 +5343,128 @@ local function traduzGrupos(cmd, p)
 	if type(p.group) == "number" then p.group = grupoAtual(p.group) end
 end
 
+-- =============================================================================================
+-- Fase 11 (Leandro 20/12, "implemente"): comprar pela build de referência. Mesmo método da busca por peso do PoB2
+-- (Classes/TradeQueryGenerator.lua, GenerateModWeights/FinishQuery): um item raro vazio da base no lugar da peça;
+-- cada mod da lista do trade (Data/QueryMods.lua, gerada pelo PoB a partir da lista oficial do trade) entra sozinho,
+-- com o valor do meio da faixa daquele tipo de item, e o PoB calcula. A conta da nota fica no app (src/shared/nota.ts),
+-- a mesma do Ctrl+C: aqui só saem os números do PoB.
+local queryMods
+local function statsNota(out)
+	local t = {}
+	for _, k in ipairs({ "CombinedDPS", "TotalNumberOfHits" }) do
+		local v = out[k]
+		if type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge then t[k] = v end
+	end
+	t.Defesa = defesaDe(out)
+	return t
+end
+-- a linha do mod com o valor de teste, como o PoB monta (sinal, inverso, "(Local)")
+local function linhaDoMod(entry, valor)
+	local scd = entry.specialCaseData or {}
+	local modLine
+	if (valor == 1 or valor == -1) and scd.overrideModLineSingular then modLine = scd.overrideModLineSingular
+	elseif valor ~= 1 and valor ~= -1 and scd.overrideModLinePlural then modLine = scd.overrideModLinePlural
+	elseif scd.overrideModLine then modLine = scd.overrideModLine
+	else modLine = entry.tradeMod.text end
+	if entry.invertOnNegative and valor < 0 then
+		if modLine:match("increased") then modLine = modLine:gsub("([^ ]+) increased", "%1 reduced")
+		elseif modLine:match("reduced") then modLine = modLine:gsub("([^ ]+) reduced", "%1 increased")
+		elseif modLine:match("more") then modLine = modLine:gsub("([^ ]+) more", "%1 less")
+		elseif modLine:match("less") then modLine = modLine:gsub("([^ ]+) less", "%1 more")
+		elseif modLine:match("expires ([^ ]+) slower") then modLine = modLine:gsub("([^ ]+) slower", "%1 faster")
+		elseif modLine:match("expires ([^ ]+) faster") then modLine = modLine:gsub("([^ ]+) faster", "%1 slower") end
+		valor = -valor
+	end
+	if modLine:find("+#", 1, true) and valor >= 0 then modLine = modLine:gsub("#", tostring(valor))
+	elseif entry.usePositiveSign and valor >= 0 then modLine = modLine:gsub("#", "+" .. tostring(valor))
+	else modLine = modLine:gsub("+?#", tostring(valor)) end
+	return (modLine:gsub("%(Local%)", ""):gsub("%s+$", ""))
+end
+
+function commands.peso_mods(p)
+	requireBuild()
+	assert(type(p.slot) == "string", "falta o lugar da peça")
+	local slot = build.itemsTab.slots[p.slot]
+	assert(slot, "lugar desconhecido: " .. tostring(p.slot))
+	queryMods = queryMods or LoadModule("Data/QueryMods.lua")
+	local tradeHelpers = LoadModule("Classes/TradeHelpers")
+	local daRef = build.itemsTab.items[slot.selItemId]
+	local daPessoa
+	if type(p.raw) == "string" and #p.raw > 0 then
+		daPessoa = new("Item"):Item(p.raw)
+		if not daPessoa.base then daPessoa = nil end
+	end
+	-- a base do teste: a peça da build de referência nesse lugar; sem ela, a da pessoa (a tela diz qual)
+	local baseItem, baseDe = daRef, "referência"
+	if not (baseItem and baseItem.base) then baseItem, baseDe = daPessoa, "sua peça" end
+	if not (baseItem and baseItem.base) then error("sem peça nesse lugar na referência nem na sua build: sem dado da base para a busca") end
+	local catQuery, cat = tradeHelpers.getTradeCategory(p.slot, baseItem)
+	if not cat then error("o PoB não monta busca por peso para este lugar (" .. p.slot .. ")") end
+	local testItem = new("Item"):Item("Rarity: RARE\nStat Tester\n" .. baseItem.baseName)
+	local baseOut = runCalc().player.output
+	local vazioOut = runCalc({ repSlotName = p.slot, repItem = testItem }).player.output
+	local res = { slot = p.slot, categoria = catQuery, categoriaPob = cat, base = baseItem.baseName, baseDe = baseDe,
+		antes = statsNota(baseOut), vazio = statsNota(vazioOut), mods = {} }
+	local feitos = {}
+	local grupos = { "Explicit", "Implicit" }
+	if p.corrompidos ~= false then grupos[#grupos + 1] = "Corrupted" end
+	local t0 = os.clock()
+	for _, g in ipairs(grupos) do
+		for _, entry in pairs(queryMods[g] or {}) do
+			local faixa = entry[cat]
+			if faixa and entry.tradeMod and not feitos[entry.tradeMod.id] then
+				feitos[entry.tradeMod.id] = true
+				-- valor do meio da faixa daquele tipo de item (o padrão do PoB, "Item Affix Quality" 0,5)
+				local valor = math.ceil((faixa.max - faixa.min) * 0.5 + faixa.min)
+				if valor ~= 0 then
+					local linha = linhaDoMod(entry, valor)
+					testItem.explicitModLines = { { line = linha, custom = true } }
+					testItem:BuildAndParseRaw()
+					local naoLeu = (testItem.modList ~= nil and #testItem.modList == 0)
+						or (testItem.slotModList ~= nil and #testItem.slotModList[1] == 0 and #testItem.slotModList[2] == 0)
+					local out = runCalc({ repSlotName = p.slot, repItem = testItem }).player.output
+					res.mods[#res.mods + 1] = { id = entry.tradeMod.id, texto = entry.tradeMod.text, tipo = g, linha = linha, valor = valor,
+						faixa = { faixa.min, faixa.max }, depois = statsNota(out), naoLeu = naoLeu or nil }
+				end
+			end
+		end
+	end
+	table.sort(res.mods, function(a, b) return a.id < b.id end)
+	-- a peça que a pessoa usa hoje (ou a da referência), só com as linhas de mod, na mesma base vazia: a soma mínima
+	local atualItem = daPessoa or daRef
+	if atualItem then
+		local linhas = {}
+		for _, ml in ipairs(atualItem.explicitModLines or {}) do linhas[#linhas + 1] = ml end
+		for _, ml in ipairs(atualItem.implicitModLines or {}) do linhas[#linhas + 1] = ml end
+		testItem.explicitModLines = linhas
+		testItem:BuildAndParseRaw()
+		res.atual = statsNota(runCalc({ repSlotName = p.slot, repItem = testItem }).player.output)
+		res.atualDe = daPessoa and "sua peça" or "peça da referência"
+		res.atualNome = atualItem.name
+	end
+	res.segundos = os.clock() - t0
+	return res
+end
+
+-- Vários itens (texto do PoB) no mesmo lugar: os números do PoB antes e com cada um. Um pedido só para a lista.
+function commands.compare_lista(p)
+	requireBuild()
+	assert(type(p.slot) == "string" and build.itemsTab.slots[p.slot], "lugar desconhecido: " .. tostring(p.slot))
+	local res = { slot = p.slot, before = pickStats(runCalc().player.output), itens = {} }
+	for i, raw in ipairs(p.raws or {}) do
+		local ok, r = pcall(function()
+			local item = new("Item"):Item(raw)
+			if not item.base then return { error = "o PoB não reconheceu a base" } end
+			if not item.quality then item.quality = 0 end
+			if not build.itemsTab:IsItemValidForSlot(item, p.slot) then return { error = "não cabe nesse lugar nesta build", name = item.name } end
+			return { name = item.name, baseName = item.baseName, after = pickStats(runCalc({ repSlotName = p.slot, repItem = item }).player.output), unsupported = unsupportedLines(item) }
+		end)
+		res.itens[i] = ok and r or { error = tostring(r) }
+	end
+	return res
+end
+
 local function encode(t)
 	return json.encode(t, { exception = function() return "null" end })
 end

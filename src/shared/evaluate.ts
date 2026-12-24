@@ -356,6 +356,17 @@ function verdictComNota(n: Nota, old: Verdict, breaks: Breakage[]): Verdict {
 /** variação de nota que conta como "mudou" (em %) */
 const NOTA_EPS = 0.05
 
+/**
+ * A nota do app entre dois estados do PoB (antes e depois de trocar uma peça). Uma conta só para o Ctrl+C, a busca
+ * por peso no trade e o ranking dos anúncios (fase 11), para os números baterem.
+ * E2: a defesa da nota é a medida escolhida (o motor manda 'Defesa'; sem ela, os golpes).
+ */
+export function notaEntre(before: Stats, after: Stats, pesos: Pesos): Nota {
+  const dps = delta('CombinedDPS', before, after)
+  const defesa = typeof before.Defesa === 'number' && typeof after.Defesa === 'number' ? delta('Defesa', before, after) : delta('TotalNumberOfHits', before, after)
+  return notaDe(dps, defesa, pesos)
+}
+
 export function evaluate(r: CompareResult, pesos: Pesos = pesosDe('equilibrio', 50)): ItemEvaluation {
   const slots = r.slots.map((s): SlotEvaluation => {
     const dps = delta('CombinedDPS', r.before, s.after)
@@ -385,9 +396,7 @@ export function evaluate(r: CompareResult, pesos: Pesos = pesosDe('equilibrio', 
     const rest = extras.map(formatExtra)
     const changes = main[0] === 'sem mudança' && rest.length > 0 ? rest : [...main, ...rest]
     const seal = changes.slice(0, SEAL_LINES)
-    // E2: a defesa da nota é a medida escolhida (o motor manda 'Defesa'; sem ela, os golpes)
-    const defesa = typeof r.before.Defesa === 'number' && typeof s.after.Defesa === 'number' ? delta('Defesa', r.before, s.after) : golpes
-    const nota = notaDe(dps, defesa, pesos)
+    const nota = notaEntre(r.before, s.after, pesos)
     return {
       slot: s.slot,
       current: s.current,

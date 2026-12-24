@@ -13,6 +13,7 @@ import type { GameWindowState } from './overlay/attach'
 import { SLOT_PT, sealContent } from '@shared/sealFormat'
 import { bestSlot } from '@shared/ranking'
 import { pesosDe } from '@shared/nota'
+import { linhaAlvo } from '@shared/compraAlvo'
 import { classPtFrom, metasValidas } from '@shared/montar'
 import { nodePt } from '@shared/nodeNames'
 import { gameTermsEn, setGameTermsLang } from '@shared/gameTerms'
@@ -54,6 +55,8 @@ import { Settings, sanitizeRect } from './settings/Settings'
 import type { KeyGate } from './input/KeyGate'
 import { Cambio } from './precos/Cambio'
 import { TradeApi } from './precos/TradeApi'
+import { CompraAlvo } from './precos/CompraAlvo'
+import { TradeLogin } from './precos/TradeLogin'
 import { idade, textoAnuncios, type TradeResultado } from '@shared/tradeLink'
 import type { BuscaDoItem } from './precos/buscaItem'
 import { acharPorNome, nomeEPilha, textoHora, textoTaxas, type CambioNomes } from '@shared/cambio'
@@ -171,6 +174,23 @@ function seloCambio(ci: CambioItem): SealContent {
 
 // Fase 6c: preços do trade no overlay (endereços fora da doc, risco 7i aceito pelo Leandro). Uma consulta por tecla.
 let tradeApi: TradeApi | undefined
+// login opcional no site do trade (Leandro 20/12): só a busca da fase 11 usa
+const tradeLogin = new TradeLogin((m) => log(m))
+// Fase 15c: build de referência (código do PoB ou etapa do .build), num motor separado. Fica só na memória.
+let refXml: string | undefined
+// Fase 11: comprar pela build de referência (pesos e "no alvo" na referência, "agora" na sua build)
+const compra = new CompraAlvo({
+  paths: () => enginePaths,
+  principal: () => (buildLoaded ? engine : undefined),
+  referencia: () => paralelo.guiaAtual() ?? (refXml ? { xml: refXml, nome: 'build de referência' } : undefined),
+  settings: () => settings.get(),
+  condicoes: (w, st) => condWorker(w, st),
+  trade: () => (tradeApi ??= new TradeApi(`poe2-app/${app.getVersion()}`, fetch, Date.now, tradeLogin)),
+  cambio: () => (settings.get().cambioLigado ? cambioInit()?.tabela(ligaAtual()) : undefined),
+  liga: () => ligaAtual(),
+  progresso: (p) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('compra:progresso', p) },
+  log: (m) => log(m)
+})
 const tradeRegistros: EvaluationRecord[] = []
 function linhasTrade(r: TradeResultado): string[] {
   if (!r.ok) return [`trade: ${r.erro ?? 'sem dado'}`]
@@ -179,7 +199,7 @@ function linhasTrade(r: TradeResultado): string[] {
 }
 async function consultarTrade(record: EvaluationRecord, text?: string): Promise<void> {
   if (!record.trade) return
-  tradeApi ??= new TradeApi(`poe2-app/${app.getVersion()}`)
+  tradeApi ??= new TradeApi(`poe2-app/${app.getVersion()}`, fetch, Date.now, tradeLogin)
   const r = await tradeApi.consultar(record.trade.busca)
   record.tradeResultado = r
   mainWindow?.webContents.send('evaluation', record)
@@ -358,6 +378,16 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
       record.paralelo = p
       mainWindow?.webContents.send('evaluation', record)
       if (lastSeal?.text === text) showAndRemember(text, { verdict: c.verdict, title: c.title, lines: [...c.lines, ...linhasParalelo(p, (s) => SLOT_PT[s] ?? s)], palavra: c.palavra, tom: c.tom, ttlMs: sealTtl() })
+    }
+  }
+  // fase 11 (Leandro 20/12): a nota do item na build de referência (o alvo), com a mesma conta. Com o guia em paralelo,
+  // o "vs guia" acima já é o alvo.
+  if (!paralelo.ativo && refXml && out.pobRaw) {
+    const a = await compra.notaNoAlvo(out.pobRaw)
+    if (a) {
+      record.alvo = a
+      mainWindow?.webContents.send('evaluation', record)
+      if (lastSeal?.text === text) showAndRemember(text, { ...lastSeal.seal, lines: [...lastSeal.seal.lines, linhaAlvo(a, (x) => SLOT_PT[x] ?? x)] })
     }
   }
   if (out.pobRaw) lastEquipable = { name: out.itemName ?? out.evaluation.item.name ?? 'item', raw: out.pobRaw, slots: out.evaluation.slots }
@@ -816,6 +846,8 @@ if (firstInstance) app.whenReady().then(() => {
     }
     // E2: a medida da defesa mudou -> o motor principal passa a mandar a outra, e os itens da sessão são refeitos
     if (engine && saved.notaDefesa !== cur.notaDefesa) void engine.request('set_defense', { modo: saved.notaDefesa }).then(() => recalcRanked()).catch(() => undefined)
+    // fase 11: o motor da referência do Ctrl+C nasce de novo com a Configuração nova
+    if (saved.notaDefesa !== cur.notaDefesa || saved.notaFoco !== cur.notaFoco || saved.enemyType !== cur.enemyType || saved.conditionsAuto !== cur.conditionsAuto || saved.conditionsHonest !== cur.conditionsHonest) compra.fechar()
     applyMarkerMode()
     syncShortcuts?.()
     keyGate?.setCombos(combosFor(saved.copyKeys))
@@ -828,6 +860,24 @@ if (firstInstance) app.whenReady().then(() => {
     return saved
   })
   // Fase 6a: tabela do câmbio oficial na aba Preços
+  // Fase 11: busca no trade pelos pesos da referência (um clique = uma busca)
+  ipcMain.handle('compra:buscar', async (_e, o: unknown) => {
+    const x = (o && typeof o === 'object' ? o : {}) as Record<string, unknown>
+    if (typeof x.slot !== 'string' || !x.slot) return { ok: false, error: 'escolha o lugar da peça' }
+    try {
+      return { ok: true, value: await compra.buscar({ slot: x.slot, nivelDoPersonagem: x.nivelDoPersonagem !== false, atributosDoPersonagem: x.atributosDoPersonagem === true, unicos: x.unicos === true, max: typeof x.max === 'number' ? x.max : 100 }) }
+    } catch (err) {
+      log(`compra pela referência: ${(err as Error).message}`)
+      return { ok: false, error: ((err as Error).message.split('\n')[0] ?? '').replace(/^.*?\.lua:\d+: /, '') }
+    }
+  })
+  ipcMain.handle('trade:loginEstado', () => tradeLogin.estado())
+  ipcMain.handle('trade:entrar', () => tradeLogin.entrar(mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined))
+  ipcMain.handle('trade:sair', () => tradeLogin.sair())
+  ipcMain.handle('compra:referencia', () => {
+    const r = paralelo.guiaAtual() ?? (refXml ? { nome: 'build de referência' } : undefined)
+    return r ? { nome: r.nome, guia: paralelo.ativo } : undefined
+  })
   ipcMain.handle('cambio:tabela', async (_e, atualizar: unknown): Promise<CambioTela> => {
     const ligado = settings.get().cambioLigado
     const c = cambioInit()
@@ -1109,7 +1159,6 @@ if (firstInstance) app.whenReady().then(() => {
   })
   ipcMain.handle('autoItens:cancel', () => { if (autoRun) autoRun.cancel = true })
   // Fase 15c: build de referência, num motor separado (a build do app não muda). Fica só na memória até fechar o app.
-  let refXml: string | undefined
   // 0.1.76: de onde veio a referência, quando foi um arquivo .build (para usar como a build da pessoa)
   let refArquivo: { file: string; level: number } | undefined
   let refBusy = false
@@ -1442,6 +1491,7 @@ if (firstInstance) app.whenReady().then(() => {
     settings.set({ ...settings.get(), comoNoJogo: on === true })
     EngineProcess.comoNoJogo = on === true
     paralelo.reiniciarCmp()
+    compra.fechar()
     paralelo.mudou()
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     try {
@@ -1458,6 +1508,7 @@ if (firstInstance) app.whenReady().then(() => {
     settings.set({ ...settings.get(), danoNoAlvo: on === true })
     EngineProcess.danoNoAlvo = on === true
     paralelo.reiniciarCmp()
+    compra.fechar()
     paralelo.mudou()
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     try {
@@ -1724,6 +1775,7 @@ app.on('before-quit', () => {
   // saiu direito: sem sinal de vida, a próxima cópia não procura sobras
   if (firstInstance) try { unlinkSync(aliveFile) } catch { /* já não existe */ }
   paralelo.fechar()
+  compra.fechar()
   void engine?.stop()
 })
 

@@ -189,6 +189,8 @@ export interface EvaluationRecord {
   pobRaw?: string
   /** 0.1.80: guia em paralelo: nota contra o guia e contra a variação */
   paralelo?: import('./paralelo').ParaleloItem
+  /** fase 11: a nota do item na build de referência (o alvo), mesma conta da nota na sua build */
+  alvo?: { nome: string; slot?: string; nota?: number; dano?: number; defesa?: number }
   /** fase 6b: busca do item no site oficial do trade (o app não consulta o site; o navegador abre) */
   trade?: { url: string; liga: string; filtros: import('./tradeLink').FiltroTrade[]; fora: string[]; busca: import('./tradeLink').BuscaTrade }
   /** fase 6c: resultado da consulta do trade (uma por tecla ou clique) */
@@ -392,6 +394,15 @@ export interface AppApi {
   abrirTrade(url: string): Promise<boolean>
   /** fase 6c: consulta o trade para um item avaliado (um clique = uma consulta) */
   consultarTrade(at: string): Promise<import('./tradeLink').TradeResultado>
+  /** fase 11: busca no trade pelos pesos da build de referência e calcula cada anúncio no alvo e na sua build */
+  compraBuscar(o: { slot: string; nivelDoPersonagem: boolean; atributosDoPersonagem: boolean; unicos: boolean; max: number }): Promise<Result<import('./compraAlvo').CompraResultado>>
+  /** fase 11: de onde saem os pesos agora (guia em paralelo ou referência); ausente = sem referência */
+  compraReferencia(): Promise<{ nome: string; guia: boolean } | undefined>
+  /** login opcional no site do trade: estado, entrar (janela do site oficial), sair (apaga a sessão) */
+  tradeLoginEstado(): Promise<{ logado: boolean; expirou: boolean }>
+  tradeEntrar(): Promise<{ logado: boolean; expirou: boolean }>
+  tradeSair(): Promise<{ logado: boolean; expirou: boolean }>
+  onCompraProgresso(cb: (p: import('./compraAlvo').CompraProgresso) => void): void
   /** habilidade comparada nas três colunas; vazio = a principal da lateral */
   paraleloSkill(nome?: string): Promise<import('./paralelo').ParaleloEstado>
   onParalelo(cb: (e: import('./paralelo').ParaleloEstado) => void): void

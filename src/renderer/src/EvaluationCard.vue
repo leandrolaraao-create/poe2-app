@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { notaConta, notaCurta } from '@shared/nota'
 import { linhasParalelo } from '@shared/paralelo'
+import { linhaAlvo } from '@shared/compraAlvo'
 import { gameNum } from '@shared/numFormat'
 import { gemPt } from '@shared/gemNames'
 import type { EvaluationRecord } from '@shared/ipc'
@@ -110,6 +111,11 @@ const PROP_PT: Record<string, string> = {
     <div v-if="record.paralelo" class="paralelo">
       <b>Guia em paralelo</b>
       <div v-for="l in linhasParalelo(record.paralelo, (x) => SLOT_PT[x] ?? x)" :key="l">{{ l }}</div>
+    </div>
+    <div v-if="record.alvo" class="paralelo">
+      <b>Build de referência (o alvo)</b>
+      <div>{{ linhaAlvo(record.alvo, (x) => SLOT_PT[x] ?? x) }}</div>
+      <div class="muted small">Mesma conta da nota acima, com o item trocado na build de referência em vez da sua.</div>
     </div>
     <div v-if="record.conditions?.length" class="cond">
       <strong>Mods que dependem de um estado</strong>

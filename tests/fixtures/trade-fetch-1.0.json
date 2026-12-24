@@ -1,0 +1,267 @@
+{
+ "result": [
+  {
+   "id": "be59920eef3ca35bec79fc59246935795a8e1fd7e6fcc741006c1508712d69fa",
+   "listing": {
+    "indexed": "2026-12-20T10:12:31Z",
+    "account": {
+     "name": "vendedor"
+    },
+    "price": {
+     "type": "~price",
+     "amount": 1,
+     "currency": "transmute"
+    }
+   },
+   "item": {
+    "realm": "poe2",
+    "name": "Plague Coil",
+    "typeLine": "Amethyst Ring",
+    "baseType": "Amethyst Ring",
+    "rarity": "Rare",
+    "ilvl": 75,
+    "identified": true,
+    "properties": [
+     {
+      "name": "Ring",
+      "values": [],
+      "displayMode": 0,
+      "type": 109
+     }
+    ],
+    "requirements": [
+     {
+      "name": "Level",
+      "values": [
+       [
+        "60",
+        0
+       ]
+      ],
+      "displayMode": 0,
+      "type": 62
+     }
+    ],
+    "implicitMods": [
+     {
+      "description": "+8% to [Resistances|Chaos Resistance]",
+      "domain": "implicit",
+      "hash": "stat.implicit.stat_2923486259",
+      "mods": [
+       {
+        "level": 25,
+        "magnitudes": [
+         {
+          "min": "7",
+          "max": "13"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "explicitMods": [
+     {
+      "description": "Adds 11 to 18 [Physical|Physical] Damage to [Attack|Attacks]",
+      "domain": "explicit",
+      "hash": "stat.explicit.stat_3032590688",
+      "mods": [
+       {
+        "name": "Razor-sharp",
+        "tier": "P3",
+        "level": 60,
+        "magnitudes": [
+         {
+          "min": "7",
+          "max": "11"
+         },
+         {
+          "min": "14",
+          "max": "20"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "description": "Adds 26 to 44 [Fire] damage to [Attack|Attacks]",
+      "domain": "explicit",
+      "hash": "stat.explicit.stat_1573130764",
+      "mods": [
+       {
+        "name": "Cremating",
+        "tier": "P1",
+        "level": 75,
+        "magnitudes": [
+         {
+          "min": "25",
+          "max": "29"
+         },
+         {
+          "min": "37",
+          "max": "45"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "description": "+27 to [Dexterity|Dexterity]",
+      "domain": "explicit",
+      "hash": "stat.explicit.stat_3261801346",
+      "mods": [
+       {
+        "name": "of the Leopard",
+        "tier": "S3",
+        "level": 55,
+        "magnitudes": [
+         {
+          "min": "25",
+          "max": "27"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "frameTypeId": "Rare",
+    "extended": {
+     "hashes": {
+      "explicit": [
+       [
+        "explicit.stat_3032590688",
+        [
+         0
+        ]
+       ],
+       [
+        "explicit.stat_1573130764",
+        [
+         2
+        ]
+       ],
+       [
+        "explicit.stat_3261801346",
+        [
+         1
+        ]
+       ]
+      ],
+      "implicit": [
+       [
+        "implicit.stat_2923486259",
+        [
+         0
+        ]
+       ]
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "da8577af46d3fc71ca1cf62ae3981084c971a8d56fb7210dc865c205898e19ca",
+   "listing": {
+    "indexed": "2026-12-15T07:24:47Z",
+    "account": {
+     "name": "vendedor"
+    },
+    "price": {
+     "type": "~price",
+     "amount": 1,
+     "currency": "transmute"
+    }
+   },
+   "item": {
+    "realm": "poe2",
+    "name": "",
+    "typeLine": "Impure Amethyst Ring",
+    "baseType": "Amethyst Ring",
+    "rarity": "Magic",
+    "ilvl": 20,
+    "identified": true,
+    "note": "~price 1 transmute",
+    "properties": [
+     {
+      "name": "Ring",
+      "values": [],
+      "displayMode": 0,
+      "type": 109
+     }
+    ],
+    "requirements": [
+     {
+      "name": "Level",
+      "values": [
+       [
+        "20",
+        0
+       ]
+      ],
+      "displayMode": 0,
+      "type": 62
+     }
+    ],
+    "implicitMods": [
+     {
+      "description": "+13% to [Resistances|Chaos Resistance]",
+      "domain": "implicit",
+      "hash": "stat.implicit.stat_2923486259",
+      "mods": [
+       {
+        "level": 25,
+        "magnitudes": [
+         {
+          "min": "7",
+          "max": "13"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "explicitMods": [
+     {
+      "description": "12% increased [Chaos] Damage",
+      "domain": "explicit",
+      "hash": "stat.explicit.stat_736967255",
+      "mods": [
+       {
+        "name": "Impure",
+        "tier": "P6",
+        "level": 8,
+        "magnitudes": [
+         {
+          "min": "8",
+          "max": "12"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "frameTypeId": "Magic",
+    "extended": {
+     "hashes": {
+      "explicit": [
+       [
+        "explicit.stat_736967255",
+        [
+         0
+        ]
+       ]
+      ],
+      "implicit": [
+       [
+        "implicit.stat_2923486259",
+        [
+         0
+        ]
+       ]
+      ]
+     }
+    }
+   }
+  }
+ ]
+}

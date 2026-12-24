@@ -111,7 +111,7 @@ describe('6b: busca no trade oficial', () => {
     expect(vida.min).toBe(21)
     expect(vida.desligado).toBe(false)
     const url = urlTrade(b.busca)
-    expect(url.startsWith('https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast?q=')).toBe(true)
+    expect(url.startsWith('https://pathofexile2.com/trade/search/poe2/Conquerors%20of%20Wraeclast?q=')).toBe(true)
     expect(urlTradeValida(url)).toBe(true)
     const q = JSON.parse(decodeURIComponent(url.split('?q=')[1]!))
     expect(q).toEqual(consultaTrade(b.busca))
@@ -127,7 +127,7 @@ describe('6b: busca no trade oficial', () => {
   it('cliente pt: site br, nomes em pt', () => {
     const t = readFileSync(resolve(__dirname, 'fixtures/ctrlc-ptbr/02-raro-elmo.txt'), 'utf8')
     const b = buscaDoItem(parseCtrlC(t, dict, basesPt), dict, LIGA, 0.8)!
-    expect(urlTrade(b.busca).startsWith('https://br.pathofexile.com/trade2/search/poe2/')).toBe(true)
+    expect(urlTrade(b.busca).startsWith('https://pathofexile2.com/br/trade/search/poe2/')).toBe(true)
   })
   it('todas as amostras: a maioria das linhas vira filtro, nenhuma inventada', () => {
     let total = 0, fora = 0
@@ -145,7 +145,8 @@ describe('6b: busca no trade oficial', () => {
   })
   it('só abre endereços do trade oficial', () => {
     expect(urlTradeValida('https://evil.example/trade2/x')).toBe(false)
-    expect(urlTradeValida('http://www.pathofexile.com/trade2/search/poe2/x')).toBe(false)
+    expect(urlTradeValida('http://pathofexile2.com/trade/search/poe2/x')).toBe(false)
+    expect(urlTradeValida('https://www.pathofexile.com/trade2/search/poe2/x')).toBe(false)
     expect(urlTradeValida('https://www.pathofexile.com/forum')).toBe(false)
   })
 })
@@ -165,13 +166,13 @@ describe('6c: consulta do trade (uma por tecla, limite do site respeitado)', () 
     }) as unknown as typeof fetch
     const api = new TradeApi('t', fetchFn)
     const r = await api.consultar(busca)
-    expect(pedidos[0]!.u).toBe('https://www.pathofexile.com/api/trade2/search/poe2/Conquerors%20of%20Wraeclast')
+    expect(pedidos[0]!.u).toBe('https://pathofexile2.com/api/trade/search/poe2/Conquerors%20of%20Wraeclast')
     expect(pedidos[0]!.m).toBe('POST')
     expect(JSON.parse(pedidos[0]!.body!).query.type).toBe('Twig Circlet')
-    expect(pedidos[1]!.u).toBe('https://www.pathofexile.com/api/trade2/fetch/a,b?query=Abc&realm=poe2')
+    expect(pedidos[1]!.u).toBe('https://pathofexile2.com/api/trade/fetch/a,b?query=Abc&realm=poe2')
     expect(r.total).toBe(42)
     expect(textoAnuncios(r.anuncios)).toBe('1 ex · 2 div')
-    expect(r.url).toBe('https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast/Abc')
+    expect(r.url).toBe('https://pathofexile2.com/trade/search/poe2/Conquerors%20of%20Wraeclast/Abc')
   })
   it('sem folga na janela: não pede e diz quanto esperar', () => {
     let t = 0

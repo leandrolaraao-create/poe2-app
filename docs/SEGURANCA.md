@@ -10,4 +10,4 @@
 - Não lê a memória do jogo e não lê a tela.
 - Não move, vende nem descarta itens.
 - Não tira o foco do jogo: o selo é uma janela que não recebe foco nem clique.
-- Não usa o cookie de sessão do site (POESESSID).
+- Só usa o cookie de sessão do trade (POESESSID) se você entrar pelo botão "Entrar no trade" da aba Preços (opcional, aprovado pelo Leandro em 20/12/2026). A senha é digitada na página oficial, numa janela isolada sem código do app; o app nunca a vê. O cookie fica numa partição só dele e só vai para o site oficial do trade (pathofexile2.com). "Sair" apaga tudo.
