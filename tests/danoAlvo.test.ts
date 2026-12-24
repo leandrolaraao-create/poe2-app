@@ -64,4 +64,17 @@ describe.skipIf(!hasTestEngine())('dano no alvo: partes da habilidade', () => {
     expect(s.stats.CombinedDPS).toBeGreaterThan(750)
     expect(s.stats.CombinedDPS).toBeLessThan(950)
   }, 120000)
+
+  // 0.1.91 (P4, regra 1): condição com taxa. Boneshatter: a onda de choque vem do atordoamento pesado; conta na fração
+  // dos golpes = acúmulo por golpe do PoB / 100% (teto 1), e o app diz que é o teto (glossário sem número).
+  it('Boneshatter: onda de choque pela taxa de atordoamento pesado do PoB', async () => {
+    await e.request('set_dano_alvo', { on: true })
+    await e.request('load_xml', { xml: readFileSync(join(__dirname, 'fixtures', 'ritmo', 'boneshatter-nivel22.xml'), 'utf8') })
+    await e.request('potencial_info', { data: readFileSync(join(__dirname, '..', 'src', 'shared', 'data', 'condicoes.json'), 'utf8') } as never)
+    const s = await e.request('summary', {})
+    const onda = partes(s).find((p) => p.estado === 'heavy_stun')
+    expect(onda?.taxa?.pob).toBe('HeavyStunBuildupAvg')
+    expect(onda!.taxa!.fracao).toBeCloseTo(Math.min(1, onda!.taxa!.acumuloPorGolpe / 100), 9)
+    expect(onda!.taxa!.teto).toBeTruthy()
+  }, 120000)
 })

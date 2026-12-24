@@ -435,6 +435,35 @@ local function segundosDeMana(env)
 	if liquido <= 0 then o.SegundosDeMana = 9999; o.ManaSustenta = true
 	else o.SegundosDeMana = math.max(0, mana) / liquido end
 end
+-- 0.1.91 (P4, regra 3: segurar e soltar). Skill que junta projéteis e solta em sequência (Ember Fusillade): o dado da
+-- gema diz "{v}% more Damage for each previous Ember fired in sequence" (stat *_damage_+%_final_per_*_fired) e o máximo
+-- (*_maximum_number_of_projectiles_allowed, no nível da gema). O PoB não aplica o bônus. Quantos você solta por rajada é
+-- escolha sua (padrão = o máximo da gema). Média por projétil = 1 + v/100 × (N − 1) / 2. Só a skill principal.
+Pot.rajada = tonumber(os.getenv("POE2_RAJADA") or "")
+if Pot.rajada and Pot.rajada < 1 then Pot.rajada = nil end
+local function rajadaNoEnv(env)
+	local ms = env.player.mainSkill
+	local ae = ms and ms.activeEffect
+	local ge = ae and ae.grantedEffect
+	if not ge then return end
+	local v, maxN
+	for _, ss in ipairs(ge.statSets or {}) do
+		for _, cs in ipairs(ss.constantStats or {}) do if cs[1]:match("_damage_%+%%_final_per_.+_fired$") then v = tonumber(cs[2]) end end
+		for i, st in ipairs(ss.stats or {}) do
+			if st:match("_maximum_number_of_projectiles_allowed$") and ss.levels and ss.levels[ae.level] then maxN = tonumber(ss.levels[ae.level][i]) end
+		end
+		if v and maxN then break end
+	end
+	if not (v and maxN and maxN > 1) then return end
+	local n = math.max(1, math.min(maxN, math.floor(tonumber(Pot.rajada) or maxN)))
+	local fator = 1 + v / 100 * (n - 1) / 2
+	local o = env.player.output
+	if type(o.CombinedDPS) ~= "number" or type(o.TotalDPS) ~= "number" or o.TotalDPS <= 0 then return end
+	local mult = (type(o.CullMultiplier) == "number" and o.CullMultiplier > 0 and o.CullMultiplier or 1) * (type(o.ReservationDpsMultiplier) == "number" and o.ReservationDpsMultiplier or 1)
+	local extra = o.TotalDPS * (fator - 1) * mult
+	o.Rajada = { porRajada = n, maximo = maxN, bonusPorAnterior = v, fator = fator, dps = extra, escolhido = Pot.rajada ~= nil }
+	o.CombinedDPS = o.CombinedDPS + extra
+end
 local painelModo = false
 local function calcUmaVez(override)
 	C2.naArvore(build.spec and build.spec.tree)
@@ -451,6 +480,7 @@ local function calcUmaVez(override)
 		calcs.perform(env)
 		lacaioNoEnv(env)
 		aftershockNoEnv(env)
+		rajadaNoEnv(env)
 		segundosDeMana(env)
 		if estagiosCheios(env) == 0 then break end
 	end
@@ -827,6 +857,7 @@ local function equipmentSlots()
 end
 
 local commands = {}
+commands.set_rajada = function(p) local n = p and tonumber(p.n); Pot.rajada = (n and n >= 1) and math.floor(n) or nil; if buildLoaded then return { n = Pot.rajada, summary = commands.summary() } end; return { n = Pot.rajada } end
 commands.set_inimigo_andando = function(p) Pot.andando = p and p.on == true; if buildLoaded then return { on = Pot.andando, summary = commands.summary() } end; return { on = Pot.andando } end
 commands.set_build_inteira = function(p) return Inteira.set(p, commands.summary) end
 
@@ -925,6 +956,8 @@ function commands.summary()
 		lacaio = env.player.output.Lacaio,
 		-- 0.1.91 (P6): Aftershock (Surpassing chance) que o PoB gera e não usa
 		aftershock = env.player.output.Aftershock,
+		-- 0.1.91 (P4 regra 3): segurar e soltar (bônus por projétil anterior, lançamentos por rajada)
+		rajada = env.player.output.Rajada,
 		-- 0.1.91 (P8): fora de stats (números do app, não do PoB; os testes app = PoB comparam stats)
 		mana = env.player.output.ManaCustoPorSeg and { segundos = env.player.output.SegundosDeMana, custoPorSeg = env.player.output.ManaCustoPorSeg, sustenta = env.player.output.ManaSustenta or nil } or nil,
 		inimigoAndando = Pot.andando and (build.configTab.input.conditionEnemyMoving == nil) or nil,
@@ -1886,6 +1919,7 @@ local function limiteDaParte(ge, idx, lv)
 	if not m then for _, s2 in ipairs(ge.statSets or {}) do m, st = procura(s2); if m then break end end end
 	return m, st
 end
+local ACUMULO_ESTADO = { heavy_stun = "HeavyStunBuildupAvg", freeze = "FreezeBuildupAvg", electrocute = "ElectrocuteBuildupAvg", pin = "PinBuildupAvg" }
 local estadosCache -- estados que a build aplica (grafo de condições), por pedido
 partesNoEnv = function(env, override)
 	local ms = env.player.mainSkill
@@ -1959,6 +1993,24 @@ partesNoEnv = function(env, override)
 					if p.tipo == "condicao" then
 						local ativo = estadoAtivo(p.estado)
 						item.estadoAtivo = ativo
+						-- 0.1.91 (P4, regra 1: condição com taxa). Estado que vem de acúmulo (atordoamento pesado, congelar,
+						-- eletrocutar, prender): o PoB dá o acúmulo por golpe em % do limiar do inimigo (a vida/nível do
+						-- inimigo da Configuração). Golpes por estado = 100 / acúmulo; a parte conta nessa fração dos golpes.
+						local chaveAc = ACUMULO_ESTADO[p.estado]
+						local ac = chaveAc and tonumber(o[chaveAc])
+						if ativo and chaveAc and p.modo ~= "substitui" and item.dps then
+							if ac and ac > 0 then
+								local fr = math.min(1, ac / 100)
+								item.taxa = { acumuloPorGolpe = ac, golpesPorEstado = 100 / ac, fracao = fr, pob = chaveAc }
+								-- glossário (HeavyStun): "It will also be harder to Heavy Stun them again for a short time
+								-- afterwards", sem número: a fração é o teto
+								if p.estado == "heavy_stun" then item.taxa.teto = "depois de um atordoamento pesado o jogo dificulta o próximo por pouco tempo (glossário, sem número)" end
+								item.dps = item.dps * fr
+							else
+								item.taxa = { acumuloPorGolpe = 0, fracao = 0, pob = chaveAc }
+								item.dps = 0
+							end
+						end
 						if ativo then
 							if p.modo == "substitui" then
 								if not substituiu or item.dps > substituiu then substituiu = item.dps end
@@ -6348,6 +6400,7 @@ local function explainEnv(p)
 		calcs.perform(env)
 		lacaioNoEnv(env)
 		aftershockNoEnv(env)
+		rajadaNoEnv(env)
 		segundosDeMana(env)
 		if estagiosCheios(env) == 0 then break end
 	end

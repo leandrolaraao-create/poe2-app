@@ -43,6 +43,8 @@ export class EngineProcess {
   static buildInteira = false
   /** 0.1.91 (P7): inimigo andando (fora do padrão) */
   static inimigoAndando = false
+  /** 0.1.91 (P4 regra 3): lançamentos por rajada (0 = máximo da gema) */
+  static rajada = 0
 
   constructor(private readonly paths: EnginePaths, private readonly timeoutMs = 30000) {}
 
@@ -55,6 +57,7 @@ export class EngineProcess {
     env['POE2_POTENCIAL'] = EngineProcess.potencial ? '1' : '0'
     env['POE2_BUILD_INTEIRA'] = EngineProcess.buildInteira ? '1' : '0'
     env['POE2_INIMIGO_ANDANDO'] = EngineProcess.inimigoAndando ? '1' : '0'
+    env['POE2_RAJADA'] = String(EngineProcess.rajada || 0)
     const child = spawn(this.paths.luajit, [this.paths.bridge], { cwd: this.paths.pobSrc, env, windowsHide: true })
     this.child = child
     // correção 7: as contas rodam com prioridade baixa, para o Windows não deixar o mouse e a escuta do teclado sem CPU
