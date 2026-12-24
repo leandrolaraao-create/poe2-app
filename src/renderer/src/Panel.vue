@@ -194,7 +194,7 @@ function stop(): void {
     </template>
     <!-- Botões: pegam o clique só enquanto o mouse está em cima deles (o resto da janela deixa o clique ir para o jogo). -->
     <div class="tools" @mouseenter="btnEnter" @mouseleave="btnLeave">
-      <div v-if="panel.groups.length > 1" class="chips">
+      <div v-if="panel.groups.length > 1 && !verBolsa" class="chips">
         <button v-for="g in panel.groups" :key="g.slot" class="chip slotchip" :class="{ on: !hidden.has(g.slot) }" :title="slotName(g.slot)" @click="toggleSlot(g.slot)">
           <svg viewBox="0 0 24 24"><path :d="slotIcon(g.slot)" /></svg>{{ slotName(g.slot) }}
         </button>
@@ -316,6 +316,7 @@ function stop(): void {
 .marker.pior, .marker.erro { background: var(--perda); border-color: #ffc2a0; }
 .marker.misto, .marker.igual, .marker.sem-dado { background: var(--cinza); border-color: var(--pergaminho); }
 /* fase 7: a cor do destino vale mais que a do veredito */
+.marker.d-upgrade { background: var(--ganho); border-color: #cfe8c4; }
 .marker.d-base { background: #7fb8e8; border-color: #cfe6f8; }
 .marker.d-vender { background: var(--ouro); border-color: var(--ouro-claro); }
 .marker.d-lixo { background: var(--perda); border-color: #ffc2a0; }

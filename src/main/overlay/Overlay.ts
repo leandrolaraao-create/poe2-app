@@ -300,10 +300,10 @@ export class Overlay {
   }
 
   /** Mostra o selo perto do cursor, sem tirar o foco do jogo. */
-  showSeal(payload: Omit<SealPayload, 'x' | 'y'>): void {
+  showSeal(payload: Omit<SealPayload, 'x' | 'y'>, em?: { x: number; y: number }): void {
     const win = this.win
     if (!win) return
-    const p = screen.getCursorScreenPoint()
+    const p = em ?? screen.getCursorScreenPoint()
     const x = p.x - this.gameBounds.x
     const y = p.y - this.gameBounds.y
     win.webContents.send('seal:show', { ...payload, x, y } satisfies SealPayload)

@@ -5,6 +5,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { hasTestEngine, testEnginePaths } from './enginePaths'
 import { EngineProcess } from '../src/main/engine/EngineProcess'
 import { CompraAlvo } from '../src/main/precos/CompraAlvo'
+import { ItemEvaluator } from '../src/main/item/ItemEvaluator'
+import { parseCtrlC } from '../src/main/item/ctrlc'
 import { BolsaSessao } from '../src/main/item/BolsaSessao'
 import { agruparBolsa, baseLimpa, converter, dadosDaBase, decidirDestino, foraDeBase, julgarBase, naoIdentificado, precoTipico, type EntradaBolsa, type MinimoVenda, type ModAlvo } from '@shared/bolsa'
 import type { SlotEvaluation } from '@shared/evaluate'
@@ -49,6 +51,8 @@ describe('fase 7: o destino', () => {
     sem({ slots: undefined, erroAvaliacao: 'base sem par' }, /base sem par/)
     sem({ alvo: { estado: 'sem-dado', motivo: 'motor' } }, /motor/)
     sem({ base: { estado: 'sem-dado', motivo: 'sem nível' } }, /sem nível/)
+    sem({ semMods: true, preco: preco(ex(0.1)) }, /não trouxe os mods/)
+    sem({ modsForaDaBusca: 1 }, /fora da busca/)
     sem({ identificado: false, slots: [slot({ nota: 8, verdict: 'melhor' })] }, /identifique/)
     sem({ nome: 'Novo', slots: [slot({ nota: 0, verdict: 'igual', nome: 'Novo, Twig Circlet', seal: ['sem mudança'] })] }, /você usa/)
     // sem comparação com a build, mas com preço bom: vender continua valendo
@@ -92,6 +96,26 @@ describe('fase 7: a lista', () => {
   })
 })
 
+describe('fase 7: Ctrl+C simples (sem os cabeçalhos do modo avançado)', () => {
+  const ev = new ItemEvaluator({} as EngineProcess, resolve(__dirname, '../data/trade2'))
+  const ler = (f: string) => readFileSync(resolve(__dirname, 'fixtures', f), 'utf8')
+  const parsed = (t: string) => parseCtrlC(t, ev.dict)
+  const explicitos = (t: string) => parsed(t).lines.filter((l) => l.kind === 'explicit').map((l) => l.pt)
+  it('os mods de um raro real entram; implícito e skill não viram explícitos', () => {
+    expect(explicitos(ler('ctrlc-en-pob/raro-lanca.txt'))).toEqual(['Adds 39 to 62 Fire Damage', 'Adds 9 to 14 Cold Damage', '+2.7% to Critical Hit Chance', '16% increased Attack Speed', '+22 to Dexterity'])
+  })
+  it.each(['ctrlc-en/02-raro-elmo.txt', 'ctrlc-en/04-raro-peitoral.txt', 'ctrlc-en/06-raro-luvas.txt', 'ctrlc-ptbr/02-raro-elmo.txt', 'ctrlc-ptbr/08-raro-anel.txt'])('%s sem os cabeçalhos: os mesmos explícitos do modo avançado', (f) => {
+    const t = ler(f)
+    // no simples o implícito vem marcado; aqui sai junto com o cabeçalho dele para sobrar só o que é explícito
+    const simples = t.replace(/\{ (?:Implicit Modifier|Modificador Implícito)[^\n]*\n[^\n]*\n/g, '').split('\n').filter((l) => !l.startsWith('{')).join('\n')
+    expect(explicitos(simples)).toEqual(explicitos(t))
+  })
+  it('texto solto (história do único, ajuda do frasco) não vira mod', () => {
+    const t = 'Item Class: Rings\nRarity: Magic\nIron Ring\n--------\nItem Level: 80\n--------\nRight click to drink. Can only hold charges while in belt.\n--------\nUnidentified'
+    expect(parsed(t).lines).toEqual([])
+  })
+})
+
 describe('fase 7: guardar como base (a conta)', () => {
   const m = (tipo: ModAlvo['tipo'], nivel: number, ganho: number): ModAlvo => ({ linha: `${tipo}${nivel}`, tipo, nivel, ganho })
   const mods = [m('Prefix', 70, 5), m('Prefix', 60, 4), m('Prefix', 50, 3), m('Prefix', 81, 1), m('Suffix', 75, 2), m('Suffix', 82, 0)]
@@ -104,7 +128,7 @@ describe('fase 7: guardar como base (a conta)', () => {
     expect(baseLimpa(d.base, d.implicitos)).not.toContain('Evasion')
   })
   it('nível do item: precisa deixar nascer os 3 + 3 que mais rendem (o 4º prefixo e o mod sem ganho não contam)', () => {
-    const j = (nivelItem: number | undefined, o = {}) => julgarBase({ base: 'X', baseRef: 'X', nivelItem, mods, teto: 90, ...o })
+    const j = (nivelItem: number | undefined, o = {}) => julgarBase({ base: 'X', baseRef: 'X', refNome: 'o guia', nivelItem, mods, teto: 90, ...o })
     expect(j(75)).toMatchObject({ estado: 'ok', boa: true })
     expect(j(74)).toMatchObject({ estado: 'ok', boa: false, motivo: expect.stringContaining('precisa de 75') })
     expect(j(undefined).estado).toBe('sem-dado')

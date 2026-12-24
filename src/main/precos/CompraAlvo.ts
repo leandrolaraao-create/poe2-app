@@ -199,8 +199,12 @@ export class CompraAlvo {
       let melhor: RespostaBase | undefined
       let porque = 'não vai em nenhum lugar da build'
       for (const { slot } of cabe.slots) {
-        const rawRef = equipados.find((x) => x.slot === slot)?.raw
-        const dr = rawRef ? dadosDaBase(rawRef) : undefined
+        // frasco e patuá têm outra lista de mods no jogo, que o mod_catalog não lê
+        if (/^(?:Flask|Charm) /.test(slot)) { porque = 'frasco e patuá não entram na regra de base'; continue }
+        const eq = equipados.find((x) => x.slot === slot)
+        const lido = eq?.raw ? dadosDaBase(eq.raw) : undefined
+        // peça mágica: o texto do PoB traz o nome inteiro; o nome da base vem do próprio PoB
+        const dr = lido && { ...lido, base: eq?.item?.baseName ?? lido.base }
         if (!dr) { porque = `${ref.nome} não usa peça nesse lugar`; continue }
         if (dr.raridade === 'UNIQUE') { porque = `${ref.nome} usa um único nesse lugar`; continue }
         const nivel = Math.max((await w.request('summary', {})).level ?? 1, (await principal?.request('summary', {}))?.level ?? 1)
@@ -208,7 +212,7 @@ export class CompraAlvo {
         const [a, b] = arr(c.itens)
         const difBase = a?.after && b?.after ? notaEntre(a.after, b.after, pesos).valor : undefined
         const mods = await this.modsDaBase(w, ref, slot, d.base, limpa, nivel, difBase)
-        const r = julgarBase({ base: d.base, nivelItem: d.nivelItem, baseRef: dr.base, difBase, mods, teto: nivel })
+        const r = julgarBase({ base: d.base, nivelItem: d.nivelItem, baseRef: dr.base, refNome: ref.nome, difBase, mods, teto: nivel })
         if (r.estado === 'ok' && r.boa) return r
         melhor ??= r
       }

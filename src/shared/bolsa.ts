@@ -41,7 +41,7 @@ export type RespostaAlvo =
 export type RespostaBase =
   | { estado: 'pendente' }
   | { estado: 'sem-dado'; motivo: string }
-  | { estado: 'ok'; boa: boolean; motivo: string }
+  | { estado: 'ok'; boa: boolean; motivo: string; detalhe?: string }
 
 export type RespostaPreco =
   | { estado: 'pendente' }
@@ -59,6 +59,10 @@ export interface EntradaBolsa {
   erroAvaliacao?: string
   /** linhas do item fora das contas (sem tradução ou que o PoB não lê) */
   linhasSemDado: number
+  /** o item não é normal e a cópia não trouxe nenhum mod explícito: não dá para avaliar */
+  semMods?: boolean
+  /** mods explícitos que a busca do trade não levou: o preço achado pode ser menor que o do item */
+  modsForaDaBusca?: number
   alvo: RespostaAlvo
   base: RespostaBase
   preco: RespostaPreco
@@ -118,6 +122,8 @@ export function decidirDestino(e: EntradaBolsa, minimo: MinimoVenda, tabela?: Ca
   })
   if (!e.identificado) return sai('sem-dado', 'não identificado: identifique e aperte a tecla de novo')
 
+  if (e.semMods) return sai('sem-dado', 'a cópia não trouxe os mods do item: aperte Ctrl+Alt+C nele')
+
   // copiou a peça que já usa: nada a decidir (sem isto ela cairia em vender ou jogar fora)
   const usa = (e.slots ?? []).find((s) => s.current?.name && nomeIgual(s.current.name, e.nome) && s.seal.length === 1 && s.seal[0] === UNCHANGED)
   if (usa) return sai('sem-dado', `igual à peça que você usa em ${slotPt(usa.slot)}`)
@@ -134,7 +140,7 @@ export function decidirDestino(e: EntradaBolsa, minimo: MinimoVenda, tabela?: Ca
   }
 
   // 2) base para craft
-  if (e.base.estado === 'ok' && e.base.boa) return sai('base', e.base.motivo, pedidos)
+  if (e.base.estado === 'ok' && e.base.boa) return sai('base', e.base.motivo, e.base.detalhe, pedidos)
   if (e.alvo.estado === 'pendente' || e.base.estado === 'pendente') return sai('pendente', 'comparando com a build de referência')
 
   // 3) vender
@@ -148,6 +154,7 @@ export function decidirDestino(e: EntradaBolsa, minimo: MinimoVenda, tabela?: Ca
     if (!r?.ok) return `sem preço: ${r?.erro ?? 'o trade não respondeu'}`
     if (!r.anuncios.length) return 'nenhum item parecido à venda para dar o preço: confira no trade'
     if (tipico === undefined) return `os pedidos estão em moeda sem par no câmbio oficial (${textoAnuncios(r.anuncios, 3)})`
+    if (e.modsForaDaBusca) return `${e.modsForaDaBusca} mod(s) fora da busca do trade: o preço pode ser maior`
     if (!e.slots) return `não comparado com a sua build: ${e.erroAvaliacao ?? 'sem dado'}`
     if (e.linhasSemDado > 0) return `${e.linhasSemDado} linha(s) do item fora das contas: leia antes de jogar fora`
     if (subs.some((x) => x.s.verdict === 'sem-dado')) return 'o PoB não deu como comparar com a sua build'
@@ -230,7 +237,7 @@ export function melhoresMods(mods: ModAlvo[]): ModAlvo[] {
 }
 
 /** O veredito da base: a base serve e o nível do item deixa nascer o melhor tier dos mods que mais rendem. */
-export function julgarBase(o: { base: string; nivelItem?: number; baseRef: string; difBase?: number; mods: ModAlvo[]; teto: number }): RespostaBase {
+export function julgarBase(o: { base: string; nivelItem?: number; baseRef: string; /** de quem é a base comparada */ refNome: string; difBase?: number; mods: ModAlvo[]; teto: number }): RespostaBase {
   if (o.base !== o.baseRef) {
     if (o.difBase === undefined) return { estado: 'sem-dado', motivo: `o PoB não comparou ${o.base} com ${o.baseRef}` }
     if (o.difBase < -LIMIAR_BASE) return { estado: 'ok', boa: false, motivo: `base mais fraca que ${o.baseRef} (${pctTxt(o.difBase)})` }
@@ -241,6 +248,9 @@ export function julgarBase(o: { base: string; nivelItem?: number; baseRef: strin
   const precisa = Math.max(...top.map((m) => m.nivel))
   const cabem = top.filter((m) => m.nivel <= o.nivelItem!).length
   if (cabem < top.length) return { estado: 'ok', boa: false, motivo: `nível de item ${o.nivelItem}: precisa de ${precisa} para o melhor tier dos ${top.length} mods que mais rendem (cabem ${cabem})` }
-  const compara = o.base === o.baseRef ? 'a mesma base da referência' : `no lugar de ${o.baseRef}: ${pctTxt(o.difBase!)}`
-  return { estado: 'ok', boa: true, motivo: `${o.base}, ${compara}; nível de item ${o.nivelItem} deixa nascer o melhor tier (até o nível ${o.teto}) dos ${top.length} mods que mais rendem` }
+  const compara = o.base === o.baseRef ? `mesma base (${o.refNome})` : `${pctTxt(o.difBase!)} sobre ${o.baseRef} (${o.refNome})`
+  return {
+    estado: 'ok', boa: true, motivo: `${compara}, nível de item ${o.nivelItem} (precisa de ${precisa})`,
+    detalhe: `com esse nível pode nascer o melhor tier, até o nível ${o.teto}, dos ${top.length} mods que mais rendem nela`
+  }
 }

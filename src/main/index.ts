@@ -203,7 +203,8 @@ const bolsa = new BolsaSessao({
     const rec = registroDe.get(key)
     if (rec) { rec.destino = item; if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('evaluation', rec) }
     overlay.refresh()
-    if (lastSeal?.text === key) showAndRemember(key, lastSeal.seal)
+    // só o item que a pessoa acabou de copiar: um cálculo que termina tarde não abre selo do nada
+    if (lastSeal?.text === key && lastCopy.text === key && Date.now() - lastCopy.at < 10000) showAndRemember(key, lastSeal.seal)
   }
 })
 overlay.bolsa = bolsa
@@ -346,20 +347,20 @@ function showAndRemember(text: string, seal: SealContent): void {
   lastSeal = { text, seal }
   const extra = tradeLinhas?.text === text ? tradeLinhas.lines : []
   const s = comDestino(text, seal)
-  overlay.showSeal(extra.length ? { ...s, lines: [...s.lines, ...extra], ttlMs: Math.max(s.ttlMs, 8000) } : s)
+  overlay.showSeal(extra.length ? { ...s, lines: [...s.lines, ...extra], ttlMs: Math.max(s.ttlMs, 8000) } : s, lastCopy.text === text ? lastCopy.cursor : undefined)
 }
 /** fase 7: o selo ganha o destino do item (upgrade agora já está no veredito em palavras) */
 function comDestino(text: string, seal: SealContent): SealContent {
   const d = bolsa.item(text)
   if (!d || (d.destino === 'upgrade' && (seal.tom === 'agora' || seal.tom === 'futuro'))) return seal
-  return { ...seal, destino: { tipo: d.destino, texto: `${DESTINO_LABEL[d.destino]}${d.motivos[0] ? `: ${d.motivos[0]}` : ''}` } }
+  return { ...seal, destino: { tipo: d.destino, texto: d.destino === 'pendente' ? d.motivos[0] ?? '' : `${DESTINO_LABEL[d.destino]}${d.motivos[0] ? `: ${d.motivos[0]}` : ''}` } }
 }
 
 // Evita avaliar duas vezes a mesma cópia em menos de 2 s.
-let lastCopy = { text: '', at: 0 }
+let lastCopy: { text: string; at: number; cursor?: { x: number; y: number } } = { text: '', at: 0 }
 function onGameCopy(text: string, fresh: boolean, cursor: { x: number; y: number }): void {
   if (fresh && lastCopy.text === text && Date.now() - lastCopy.at < 2000) return
-  lastCopy = { text, at: Date.now() }
+  lastCopy = { text, at: Date.now(), cursor }
   if (!fresh && lastSeal && lastSeal.text === text) {
     const s = comDestino(text, lastSeal.seal)
     overlay.showSeal({ ...s, lines: [...s.lines, SAME_TEXT_LINE], ttlMs: sealTtl() })
@@ -418,6 +419,7 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
   bolsa.por({
     key: text, nome: nomeItem, identificado, slots: out.ok ? out.evaluation?.slots : undefined, erroAvaliacao: out.error,
     linhasSemDado: out.skippedLines.length + out.pobUnsupported.length,
+    semMods: out.semMods, modsForaDaBusca: out.trade?.explicitosFora,
     alvo: out.pobRaw && identificado ? { estado: 'pendente' } : { estado: 'sem-dado', motivo: 'item não comparado' },
     base: out.pobRaw && identificado ? { estado: 'pendente' } : { estado: 'sem-dado', motivo: 'item não comparado' },
     preco: vaiConsultar ? { estado: 'pendente' } : !record.trade ? { estado: 'sem-dado', motivo: 'sem busca no trade para este item' } : { estado: 'desligado' }
