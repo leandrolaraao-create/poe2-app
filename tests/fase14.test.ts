@@ -69,7 +69,8 @@ describe('fase 14: cruzar o patch com a build', () => {
     expect(motorTemPatch('0.28.0', vazio)).toBe(true)
     expect(motorTemPatch('0.30', vazio)).toBe(true)
     expect(motorTemPatch(undefined, vazio)).toBeUndefined()
-    expect(quebraEntre('0.26.0', '0.28.0')).toContain('recompensas de missão')
+    // o app converte as recompensas de missão da build antiga: 0.26 -> 0.28 deixou de quebrar a comparação
+    expect(quebraEntre('0.26.0', '0.28.0')).toBeUndefined()
     expect(quebraEntre('0.28.0', '0.29.0')).toBeUndefined()
   })
 })

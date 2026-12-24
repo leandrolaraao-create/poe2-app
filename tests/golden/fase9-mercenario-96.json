@@ -327,27 +327,27 @@
  "ganhos": {
   "Weapon 1|ChanceForAdditionalPower1": {
    "CombinedDPS": 0,
-   "TotalNumberOfHits": 2.4918825746678
+   "TotalNumberOfHits": 1.9974537262979
   },
   "Weapon 1|WitherEffect2": {
    "CombinedDPS": 0,
-   "TotalNumberOfHits": 2.4918825746678
+   "TotalNumberOfHits": 1.9974537262979
   },
   "Weapon 2|GlobalMinionSpellSkillGemLevelWeaponPrefix4": {
    "CombinedDPS": 0,
-   "TotalNumberOfHits": 2.4918825746678
+   "TotalNumberOfHits": 1.9974537262979
   },
   "Weapon 2|Strength8": {
    "CombinedDPS": 0,
-   "TotalNumberOfHits": 2.5353901762403
+   "TotalNumberOfHits": 2.0321932114801
   },
   "Helmet|ChaosResist6": {
    "CombinedDPS": 0,
-   "TotalNumberOfHits": 2.7836820574498
+   "TotalNumberOfHits": 2.1356246199168
   },
   "Helmet|ReducedLocalAttributeRequirements5": {
    "CombinedDPS": 0,
-   "TotalNumberOfHits": 2.4918825746678
+   "TotalNumberOfHits": 1.9974537262979
   }
  }
 }

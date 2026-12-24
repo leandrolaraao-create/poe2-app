@@ -45,6 +45,8 @@ export class EngineProcess {
   static inimigoAndando = false
   /** 0.1.91 (P4 regra 3): lançamentos por rajada (0 = máximo da gema) */
   static rajada = 0
+  /** PoB 0.28: recompensas de missão de build antiga (o PoB 0.26 ligava pela Configuração) viram nós da árvore ou linhas na conta; o app liga, os testes nascem sem (app = PoB sozinho) */
+  static missoes = false
   /** 0.1.91 (P0b parte 3): arquivo com os únicos do complemento guardados pela pessoa (Ctrl+C real) */
   static unicosComplemento = ''
 
@@ -60,6 +62,7 @@ export class EngineProcess {
     env['POE2_BUILD_INTEIRA'] = EngineProcess.buildInteira ? '1' : '0'
     env['POE2_INIMIGO_ANDANDO'] = EngineProcess.inimigoAndando ? '1' : '0'
     env['POE2_RAJADA'] = String(EngineProcess.rajada || 0)
+    env['POE2_MISSOES'] = EngineProcess.missoes ? '1' : '0'
     if (EngineProcess.unicosComplemento) env['POE2_UNICOS_COMPLEMENTO'] = EngineProcess.unicosComplemento
     const child = spawn(this.paths.luajit, [this.paths.bridge], { cwd: this.paths.pobSrc, env, windowsHide: true })
     this.child = child

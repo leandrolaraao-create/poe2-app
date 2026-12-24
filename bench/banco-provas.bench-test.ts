@@ -28,6 +28,8 @@ const CHAVES = ['CombinedDPS', 'EHPSurvivalTime', 'TotalEHP', 'Life', 'EnergyShi
 it('banco de provas', async () => {
   mkdirSync(OUT, { recursive: true })
   const LOG = (m: string) => appendFileSync(resolve(OUT, 'log.txt'), new Date().toISOString().slice(11, 19) + ' ' + m + '\n')
+  // como no app: build antiga ganha as recompensas de missão (PoB 0.28; no 0.26 a Configuração já aplica)
+  EngineProcess.missoes = true
   const e = new EngineProcess(testEnginePaths(), 1800000)
   await e.start()
   const highs = new HighsWorker()

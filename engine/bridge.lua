@@ -972,11 +972,154 @@ function commands.hello()
 	return { pobVersion = readPobVersion(), bootSeconds = bootSeconds, luaVersion = jit and jit.version or _VERSION }
 end
 
+-- PoB 0.28: as recompensas de missão viraram nós da árvore (isQuestReward, não custam ponto) e as caixas de missão da
+-- Configuração sumiram. Build salva antes (guia, .xml, banco) perde vida, resistência e espírito. Conversão (só quando
+-- a build não tem nenhum nó de missão): pega os nós que repetem o que o PoB 0.26 aplicava. Fonte: Data/QuestRewards.lua
+-- do PoB 0.26 (missões com linha fixa vinham LIGADAS por padrão; as de escolha vinham em "Nothing" e valem o texto que a
+-- build guardou). Missão sem nó equivalente na árvore 0.28 fica de fora e é listada (semNo).
+C2.MISSOES_026 = {
+	{ chave = "questAct 1ClearfellBeira", stat = "+10% to Cold Resistance" },
+	{ chave = "questAct 1FreythornKing In The Mists", stat = "+30 to Spirit" },
+	{ chave = "questAct 1Ogham ManorCandlemass", stat = "+20 to maximum Life" },
+	{ chave = "questAct 2Spires of DesharSisters of Garukhan Shrine", stat = "+10% to Lightning Resistance" },
+	{ chave = "questAct 3Azak BogIgnagduk", stat = "+30 to Spirit" },
+	{ chave = "questAct 3Jiquani's MachinariumBlackjaw", stat = "+10% to Fire Resistance" },
+	{ chave = "questAct 4Eye of HinekoraSilent Hall", stat = "5% increased Maximum Mana" },
+	{ chave = "questInterlude 2Khari CrossingMolten Shrine", stat = "5% increased maximum Life" },
+	{ chave = "questInterlude 3Kriar VillageLythara", stat = "+40 to Spirit" },
+}
+-- missões de escolha do PoB 0.26 (o valor guardado na build é o texto da escolha; "None" = nada)
+C2.MISSOES_026_ESCOLHA = {
+	["questAct 2Valley of the TitansMedallion"] = true,
+	["questAct 3Venom CryptsVenom Draught"] = true,
+	["questAct 4Eye of HinekoraTribal Medicine"] = true,
+	["questAct 4Halls Of The DeadTawhoa's Test"] = true,
+	["questAct 4Halls Of The DeadTasalio's Test"] = true,
+	["questAct 4Halls Of The DeadNgamahu's Test"] = true,
+	["questAct 4Abandoned PrisonGoddess of Justice"] = true,
+	["questInterlude 2QimahSeven Pillars"] = true,
+}
+-- só no PoB sem as caixas de missão (0.28+): no 0.26 a Configuração já aplica (data.questRewards existe)
+C2.missoes = { ligado = os.getenv("POE2_MISSOES") == "1" and data.questRewards == nil }
+function C2.missaoDesligada(input, chave) return (input or {})[chave] == false end
+function C2.missoes.temNos(tree)
+	if not tree then return false end
+	if tree.temMissaoApp == nil then
+		tree.temMissaoApp = false
+		for _, n in pairs(tree.nodes or {}) do if n.isQuestReward then tree.temMissaoApp = true; break end end
+	end
+	return tree.temMissaoApp
+end
+-- árvore antiga (0_5 e antes) não tem nós de missão: as mesmas linhas vão para um grupo de "Custom Modifiers" da
+-- Configuração (o PoB 0.28 lê e salva no .xml: a build exportada dá o mesmo número no PoB sozinho)
+C2.missoes.TITULO = "Recompensas de missão (PoB 0.26, convertidas pelo app)"
+function C2.missoes.grupo()
+	local cs = build.configTab and build.configTab.configSets and build.configTab.configSets[build.configTab.activeConfigSetId]
+	if not (cs and cs.customModsList) then return nil, cs end
+	for _, b in ipairs(cs.customModsList) do if b.title == C2.missoes.TITULO then return b, cs end end
+	return nil, cs
+end
+function C2.missoes.linhasAntigas(spec)
+	local input = build.configTab and build.configTab.input or {}
+	local entradas = {}
+	for _, m in ipairs(C2.MISSOES_026) do if not C2.missaoDesligada(input, m.chave) then entradas[#entradas + 1] = { chave = m.chave, linha = m.stat } end end
+	local esc = {}
+	for k, v in pairs(input) do
+		if C2.MISSOES_026_ESCOLHA[k] and type(v) == "string" and v ~= "None" and v ~= "" then esc[#esc + 1] = { chave = k, linha = v } end
+	end
+	table.sort(esc, function(a, b) return a.chave < b.chave end)
+	for _, e in ipairs(esc) do entradas[#entradas + 1] = e end
+	local _, cs = C2.missoes.grupo()
+	if not (cs and cs.customModsList) then return nil end
+	local texto = {}
+	for _, e in ipairs(entradas) do texto[#texto + 1] = e.linha end
+	table.insert(cs.customModsList, { title = C2.missoes.TITULO, enabled = true, text = table.concat(texto, "\n") })
+	build.configTab:BuildModList()
+	build.buildFlag = true
+	runCallback("OnFrame") -- conta de novo: "+1 Charm Slot" da missão abre o encaixe na lista de slots
+	return { modo = "linhas", entradas = entradas, motivo = "árvore " .. tostring(spec.treeVersion) .. " não tem nós de missão: as linhas foram para os Custom Modifiers da Configuração" }
+end
+function C2.missoes.converter()
+	if not C2.missoes.ligado then return nil end
+	local spec = build and build.spec
+	if not (spec and spec.tree and spec.nodes) then return nil end
+	if C2.missoes.grupo() then return nil end -- já convertida (o grupo veio no .xml)
+	if not C2.missoes.temNos(spec.tree) then
+		local out = C2.missoes.linhasAntigas(spec)
+		C2.missoes.ultima = out
+		return out
+	end
+	local norm = function(t) return (tostring(t):lower():gsub("global ", ""):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")) end
+	local qr = {}
+	for id, node in pairs(spec.nodes) do
+		if node.isQuestReward then
+			if node.alloc then return nil end -- build já é da árvore nova: não mexe
+			qr[#qr + 1] = id
+		end
+	end
+	if #qr == 0 then return nil end
+	table.sort(qr)
+	local usados, out = {}, { modo = "nos", nos = {}, semNo = {} }
+	local function textoDo(tn) return norm(table.concat(tn.stats or tn.sd or {}, "\n")) end
+	local function pegar(id, efeito, motivo, chave)
+		local tn = spec.tree.nodes[id]
+		if efeito then spec:SwitchVariantNode(id, efeito) end
+		local node = spec.nodes[id]
+		if not node then return false end
+		spec:AllocNode(node)
+		if not node.alloc then return false end
+		usados[id] = true
+		out.nos[#out.nos + 1] = { id = id, nome = tn and tn.name, linha = motivo, chave = chave }
+		return true
+	end
+	local input = build.configTab and build.configTab.input or {}
+	-- 1) missões de linha fixa (padrão ligado, a não ser que a build tenha desligado)
+	for _, m in ipairs(C2.MISSOES_026) do
+		if not C2.missaoDesligada(input, m.chave) then
+			local achou
+			for _, id in ipairs(qr) do
+				local tn = spec.tree.nodes[id]
+				if not usados[id] and tn and not tn.isMultipleChoiceVariant and textoDo(tn) == norm(m.stat) then achou = id; break end
+			end
+			if not (achou and pegar(achou, nil, m.stat, m.chave)) then out.semNo[#out.semNo + 1] = m.chave:sub(6) .. ": " .. m.stat end
+		end
+	end
+	-- 2) missões de escolha: o texto que a build guardou
+	for k, v in pairs(input) do
+		if C2.MISSOES_026_ESCOLHA[k] and type(v) == "string" and v ~= "None" and v ~= "" then
+			local alvo = norm(v)
+			local feito = false
+			for _, id in ipairs(qr) do
+				local tn = spec.tree.nodes[id]
+				if not usados[id] and tn then
+					if tn.isMultipleChoiceVariant then
+						for _, op in ipairs(tn.options or {}) do
+							if norm(table.concat(op.stats or op.sd or {}, "\n")) == alvo then feito = pegar(id, op.effectId, v, k); break end
+						end
+					elseif textoDo(tn) == alvo then
+						feito = pegar(id, nil, v, k)
+					end
+				end
+				if feito then break end
+			end
+			if not feito then out.semNo[#out.semNo + 1] = k:gsub("^quest", "") .. ": " .. v end
+		end
+	end
+	table.sort(out.semNo)
+	spec:BuildAllDependsAndPaths()
+	build.buildFlag = true
+	runCallback("OnFrame")
+	C2.missoes.ultima = out
+	return out
+end
+
 function commands.load_xml(p)
 	Inteira.cache = nil
 	assert(type(p.xml) == "string" and #p.xml > 0, "xml vazio")
 	buildLoaded = false
 	loadBuildFromXML(p.xml, p.name or "build")
+	C2.missoes.ultima = nil
+	local okM, errM = pcall(C2.missoes.converter); if not okM then io.stderr:write("missões: " .. tostring(errM) .. "\n") end
 	finishLoad()
 	return commands.summary()
 end
@@ -1068,6 +1211,8 @@ function commands.summary()
 		aftershock = env.player.output.Aftershock,
 		-- 0.1.91 (P4 regra 3): segurar e soltar (bônus por projétil anterior, lançamentos por rajada)
 		rajada = env.player.output.Rajada,
+		-- PoB 0.28: recompensas de missão da build antiga convertidas em nós da árvore
+		missoesConvertidas = C2.missoes.ultima,
 		-- 0.1.91 (P7): golpe médio do PoB contado como dano por segundo (ou o motivo de seguir como golpe)
 		mediaPorSegundo = env.player.output.MediaPorSegundo,
 		-- 0.1.91 (P8): fora de stats (números do app, não do PoB; os testes app = PoB comparam stats)
@@ -2769,6 +2914,9 @@ function commands.new_build(p)
 	-- correção 3: a build do zero começa contra inimigo comum (o padrão do PoB é chefe pináculo, que no nível baixo dá
 	-- 21% de acerto e 0 golpe aguentado); a pessoa muda em "Alvo das contas"
 	pcall(commands.set_config, { name = "enemyIsBoss", value = "None" })
+	-- PoB 0.28: a build do zero ganha as recompensas de missão que o PoB 0.26 ligava por padrão
+	C2.missoes.ultima = nil
+	pcall(C2.missoes.converter)
 	commands.set_level(p)
 	return refresh()
 end
@@ -2951,6 +3099,9 @@ end
 local function treeNodeOk(node, asc)
 	if node.type == "ClassStart" or node.type == "AscendClassStart" then return false end
 	if node.ascendancyName and node.ascendancyName ~= asc then return false end
+	-- PoB 0.28: recompensa de missão e nó dado de graça (isFreeAllocate, custo 0) não são escolha da build: o solver
+	-- não pega nem tira (sem custo, ganhariam qualquer ordem por ponto). As missões vêm da conversão ou da importação.
+	if node.isQuestReward or node.isFreeAllocate then return false end
 	return node.isAttribute or node.type == "Socket" or (node.sd and #node.sd > 0)
 end
 
@@ -3442,6 +3593,7 @@ function commands.tree_alloc(p)
 	local idx = tonumber(p.attr)
 	if node.isAttribute then
 		assert(idx and node.options and node.options[idx], "escolha o atributo do nó")
+		assert(attrOptionUnlocked(spec, node.options[idx]), "atributo travado: falta pegar o nó que libera")
 		spec:SwitchAttributeNode(node.id, idx)
 	end
 	-- a escolha também vale para os nós de atributo do caminho (o PoB usa spec.attributeIndex ao pegar)
@@ -3579,7 +3731,7 @@ function commands.tree_auto_step(p)
 	local comAttr = {}
 	local function scan(lo, hi)
 	for id, node in pairs(spec.nodes) do
-		if not node.alloc and node.path and node.pathDist and node.pathDist >= lo and node.pathDist <= math.min(hi, budget)
+		if not node.alloc and not (node.isQuestReward or node.isFreeAllocate) and node.path and node.pathDist and node.pathDist >= lo and node.pathDist <= math.min(hi, budget)
 			and ((asc and node.ascendancyName == asc and node.type ~= "AscendClassStart") or (not asc and not node.ascendancyName))
 			and not granted[id] and node.type ~= "ClassStart" and node.type ~= "Socket"
 			and (node.isAttribute or (node.sd and #node.sd > 0)) then
@@ -3673,6 +3825,7 @@ function commands.tree_attr(p)
 	assert(node and node.alloc and node.isAttribute, "nó de atributo pego não encontrado")
 	local idx = tonumber(p.attr)
 	assert(idx and node.options and node.options[idx], "atributo desconhecido")
+	assert(attrOptionUnlocked(spec, node.options[idx]), "atributo travado: falta pegar o nó que libera")
 	spec:SwitchAttributeNode(node.id, idx)
 	spec:BuildAllDependsAndPaths()
 	return refresh()
@@ -3703,7 +3856,8 @@ function commands.tree_attr_step(p)
 		local cur
 		for i, o in ipairs(node.options) do if o.dn == node.dn then cur = i end end
 		for idx = 1, #node.options do
-			if idx ~= cur then
+			-- opção travada (Dano/Defesas/Eficiência de custo da 1.0.1 sem o nó que libera): o PoB não troca
+			if idx ~= cur and attrOptionUnlocked(spec, node.options[idx]) then
 				local out = calcComX(tracks, { removeNodes = { [node] = true }, addNodes = { [attrCopy(node, idx)] = true } }).player.output
 				local f = faltaArvore(out, metas)
 				local nota = notaOf(pctFoco(bF, out), pctOf(bHits, defesaDe(out)), pesos)
@@ -3767,7 +3921,7 @@ function commands.tree_swap_step(p)
 	-- 1) nós que dá para tirar: o conjunto que sai junto custa até maxRem pontos; os de menor perda primeiro
 	local rems = {}
 	for id, node in pairs(spec.nodes) do
-		if node.alloc and not node.ascendancyName and node.type ~= "ClassStart" and node.type ~= "AscendClassStart" then
+		if node.alloc and not node.ascendancyName and node.type ~= "ClassStart" and node.type ~= "AscendClassStart" and not (node.isQuestReward or node.isFreeAllocate) then
 			local set, n = {}, 0
 			for _, d in ipairs(node.depends or {}) do
 				if d.alloc then
@@ -3792,7 +3946,7 @@ function commands.tree_swap_step(p)
 	local adds, seen = {}, {}
 	local maxCost = math.min(maxDist, maxRem + livres)
 	for id, node in pairs(spec.nodes) do
-		if not node.alloc and node.path and node.pathDist and node.pathDist >= 1 and node.pathDist <= maxCost
+		if not node.alloc and not (node.isQuestReward or node.isFreeAllocate) and node.path and node.pathDist and node.pathDist >= 1 and node.pathDist <= maxCost
 			and not node.ascendancyName and node.type ~= "ClassStart" and node.type ~= "Socket" and (node.isAttribute or (node.sd and #node.sd > 0)) then
 			local temAttr = false
 			for _, n in ipairs(node.path) do if n.isAttribute then temAttr = true end end
@@ -6220,8 +6374,14 @@ function commands.tree_model(p)
 	local nodes = {}
 	local granted = runCalc().grantedPassives or {}
 	local ligado = ligadosAoInicio(spec)
+	-- PoB 0.28: recompensa de missão / nó grátis não é escolha: o que não está pego fica fora; o pego fica parado
+	local function livreFora(id, node)
+		if not (node.isQuestReward or (node.isFreeAllocate and not granted[id])) then return false end
+		if node.alloc then fixos[id] = true; return false end
+		return true
+	end
 	for id, node in pairs(spec.nodes) do
-		if not node.ascendancyName and node.type ~= "AscendClassStart" and (node.type ~= "ClassStart" or node.alloc) then
+		if not node.ascendancyName and node.type ~= "AscendClassStart" and (node.type ~= "ClassStart" or node.alloc) and not livreFora(id, node) then
 			local linked = {}
 			for _, l in ipairs(node.linked or {}) do
 				if not l.ascendancyName and (l.type ~= "ClassStart" or l.alloc) then linked[#linked + 1] = l.id end
@@ -6290,7 +6450,9 @@ function commands.tree_set(p)
 			local node = spec.nodes[id]
 			if node.isAttribute then
 				local idx = type(v) == "table" and v.attr or (type(v) == "number" and v) or nil
-				if idx or not node.alloc then spec:SwitchAttributeNode(id, idx or spec.attributeIndex or 1) end
+				-- nó de atributo pego sem escolha (build antiga sem AttributeOverride): o PoB, ao pegar, põe o atributo
+				-- da vez (ou Força); aqui também, para a árvore aplicada dar o mesmo que a medida
+				if idx or not node.alloc or not spec.hashOverrides[id] then spec:SwitchAttributeNode(id, idx or spec.attributeIndex or 1) end
 			end
 			if not node.alloc then
 				node.alloc = true
@@ -7144,6 +7306,46 @@ end
 					local on = input[v.var]
 					if on == nil then on = v.defaultState == true end
 					if on then missoes[#missoes + 1] = { var = v.var, ato = ato or 5 } end
+				end
+			end
+			-- PoB 0.28: sem caixas de missão. Build convertida pelo app (nós ou linhas que o PoB 0.26 ligava): tira as
+			-- missões depois do ato, nós desalocados ou linhas fora da conta, e volta como estava
+			local conv = C2.missoes.ultima
+			if #missoes == 0 and conv then
+				local lista2 = {}
+				for _, e2 in ipairs(conv.modo == "nos" and conv.nos or conv.entradas or {}) do
+					local ato = tonumber(tostring(e2.chave or ""):match("^questAct (%d+)")) or (tostring(e2.chave or ""):match("^questInterlude") and 5) or nil
+					if ato then lista2[#lista2 + 1] = { e = e2, ato = ato } end
+				end
+				for ate = 0, 4 do
+					local fora2 = {}
+					for _, m in ipairs(lista2) do if m.ato > ate then fora2[#fora2 + 1] = m.e end end
+					if #fora2 > 1 then
+						testar({ tipo = "missoes", valor = ate, quantas = #fora2 }, function()
+							if conv.modo == "nos" then
+								for _, e2 in ipairs(fora2) do local nd = build.spec.nodes[e2.id]; if nd and nd.alloc then build.spec:DeallocSingleNode(nd) end end
+								build.spec:BuildAllDependsAndPaths()
+							else
+								local g = C2.missoes.grupo()
+								local fora = {}
+								for _, e2 in ipairs(fora2) do fora[e2.chave] = true end
+								local t = {}
+								for _, e2 in ipairs(conv.entradas or {}) do if not fora[e2.chave] then t[#t + 1] = e2.linha end end
+								if g then C2.missoes.textoAntes = g.text; g.text = table.concat(t, "\n") end
+								build.configTab:BuildModList()
+							end
+						end, function()
+							if conv.modo == "nos" then
+								for _, e2 in ipairs(fora2) do local nd = build.spec.nodes[e2.id]; if nd and not nd.alloc then build.spec:AllocNode(nd) end end
+								build.spec:BuildAllDependsAndPaths()
+							else
+								local g = C2.missoes.grupo()
+								if g and C2.missoes.textoAntes then g.text = C2.missoes.textoAntes; C2.missoes.textoAntes = nil end
+								build.configTab:BuildModList()
+							end
+							C2.missoes.ultima = conv
+						end)
+					end
 				end
 			end
 			for ate = 0, 4 do

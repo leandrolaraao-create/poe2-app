@@ -322,28 +322,28 @@
  },
  "ganhos": {
   "Weapon 1|ChanceForAdditionalPower1": {
-   "CombinedDPS": 43443.203525451,
-   "TotalNumberOfHits": 2.7239380726017
+   "CombinedDPS": 42040.609678263,
+   "TotalNumberOfHits": 2.3267499353031
   },
   "Weapon 1|WitherEffect2": {
-   "CombinedDPS": 43443.203525451,
-   "TotalNumberOfHits": 2.7239380726017
+   "CombinedDPS": 42040.609678263,
+   "TotalNumberOfHits": 2.3267499353031
   },
   "Weapon 2|GlobalMinionSpellSkillGemLevelWeaponPrefix4": {
-   "CombinedDPS": 43443.203525451,
-   "TotalNumberOfHits": 2.7239380726017
+   "CombinedDPS": 42040.609678263,
+   "TotalNumberOfHits": 2.3267499353031
   },
   "Weapon 2|Strength8": {
-   "CombinedDPS": 43443.203525451,
-   "TotalNumberOfHits": 2.7334187143639
+   "CombinedDPS": 42040.609678263,
+   "TotalNumberOfHits": 2.3351753686499
   },
   "Helmet|ChaosResist6": {
-   "CombinedDPS": 43443.203525451,
-   "TotalNumberOfHits": 2.873422479025
+   "CombinedDPS": 42040.609678263,
+   "TotalNumberOfHits": 2.4395367364758
   },
   "Helmet|ReducedLocalAttributeRequirements5": {
-   "CombinedDPS": 43443.203525451,
-   "TotalNumberOfHits": 2.7239380726017
+   "CombinedDPS": 42040.609678263,
+   "TotalNumberOfHits": 2.3267499353031
   }
  }
 }

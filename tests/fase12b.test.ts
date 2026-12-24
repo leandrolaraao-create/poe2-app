@@ -74,7 +74,8 @@ describe.skipIf(!hasTestEngine())('fase 12b (motor)', () => {
 
     let st = await engine.request('tree_state', {})
     expect(st.points.used).toBe(0)
-    expect(st.attributes.map((a) => a.name)).toEqual(['Strength', 'Dexterity', 'Intelligence'])
+    // PoB 0.28 (árvore 1.0.1): o nó de atributo ganhou 3 escolhas novas (Damage, Defences, Cost Efficiency)
+    expect(st.attributes.map((a) => a.name)).toEqual(['Strength', 'Dexterity', 'Intelligence', 'Damage', 'Defences', 'Cost Efficiency'])
     // notável mais perto da árvore normal
     const notable = st.nodes.filter((n) => n.type === 'Notable' && !n.ascendancy && n.dist).sort((a, b) => a.dist! - b.dist! || a.id - b.id)[0]!
     let g = await engine.request('tree_gains', { ids: [notable.id], tracks })

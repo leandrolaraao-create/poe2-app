@@ -5,6 +5,9 @@ import { resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { EngineProcess } from '../src/main/engine/EngineProcess'
 
+// PoB 0.28: como no app, a build antiga ganha as recompensas de missão que o PoB 0.26 ligava (os números daqui são dessa época)
+EngineProcess.missoes = true
+
 // Testes com o motor real. Precisam de `npm run engine:setup`; sem ele, ficam pulados.
 const hasEngine = hasTestEngine()
 
