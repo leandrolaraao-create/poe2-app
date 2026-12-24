@@ -83,6 +83,8 @@ export interface BuildSummary {
   potencialLigadas?: { var: string; rotulo: string }[] | Record<string, never>
   /** 0.1.91 (P1b): empalamento extraído (regra do glossário oficial; o PoB não calcula). Já somado em CombinedDPS. */
   empalamento?: Empalamento
+  /** 0.1.91 (P2): build inteira (já em CombinedDPS quando a chave está ligada) */
+  buildInteira?: { total: number; principal: number; soMarcados?: boolean; partes: { grupo: number; nome: string; dps: number; principal?: boolean; soma?: boolean; motivo?: string }[] }
   /** 0.1.88: o app ligou a mana cheia (chave "Como no painel do jogo"; caixa do PoB não marcada nem desmarcada) */
   manaCheia?: boolean
   /** 0.1.88: nada equipado na mão principal (Weapon 1) */
@@ -262,6 +264,7 @@ export interface EngineCommands {
   set_focus: { params: { key: string }; result: { key: string } }
   set_como_jogo: { params: { on: boolean }; result: { on: boolean; summary?: BuildSummary } }
   set_dano_alvo: { params: { on: boolean }; result: { on: boolean; summary?: BuildSummary } }
+  set_build_inteira: { params: { on: boolean }; result: { on: boolean; summary?: BuildSummary } }
   set_potencial: { params: { on: boolean }; result: { on: boolean; summary?: BuildSummary } }
   potencial_info: { params: { data?: string; dataPath?: string }; result: PotencialInfo }
   /** E5a: detector de pacotes (só leitura) */

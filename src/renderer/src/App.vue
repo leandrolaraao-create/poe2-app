@@ -146,6 +146,11 @@ async function setPotencial(on: boolean): Promise<void> {
   if (r.ok && build.value) build.value = { ...build.value, summary: r.value }
   potInfo.value = null
 }
+async function setBuildInteira(on: boolean): Promise<void> {
+  const r = await window.app.setBuildInteira(on)
+  settings.value = await window.app.getSettings()
+  if (r.ok && build.value) build.value = { ...build.value, summary: r.value }
+}
 const potInfo = ref<PotencialInfo | null>(null)
 const potErro = ref('')
 async function verInteracoes(): Promise<void> {
@@ -703,6 +708,13 @@ onMounted(async () => {
         <input type="checkbox" :checked="settings?.potencial !== false" @change="setPotencial(($event.target as HTMLInputElement).checked)" />
         Potencial (ligar os estados que a build pode sustentar; o piso aparece ao lado)
       </label>
+      <label class="mini comojogo" title="Ligado: o dano soma, com a skill principal, cada skill que não divide o seu tempo com ela: disparada (Cast on Crit, Cast on Elemental Ailment...), de lacaio, de totem e persistente. Cada uma calculada pelo PoB como principal. Skill de uso à mão aparece com o dano dela, fora da soma, porque o app não sabe quanto do seu tempo vai nela. Se você marcou 'incluir no DPS total' no PoB, valem as suas marcas. Vale para o app inteiro.">
+        <input type="checkbox" :checked="settings?.buildInteira !== false" @change="setBuildInteira(($event.target as HTMLInputElement).checked)" />
+        Build inteira (somar as skills disparadas, de lacaio e persistentes)
+      </label>
+      <div v-if="build?.summary?.buildInteira" class="mini">Dano da build inteira: <b>{{ gameNum(Math.round(build.summary.buildInteira.total)) }}/s</b>
+        = <span v-for="(p, i) in build.summary.buildInteira.partes" :key="i"><template v-if="i > 0"> · </template><span :class="{ muted: !p.principal && !p.soma }" :title="p.motivo || ''">{{ p.nome }} {{ gameNum(Math.round(p.dps)) }}{{ !p.principal && !p.soma ? ' (fora da soma)' : '' }}</span></span>
+      </div>
       <div class="mini">
         <button class="mini" @click="verInteracoes">Ver interações da build</button>
         <span v-if="potErro" class="muted"> {{ potErro }}</span>

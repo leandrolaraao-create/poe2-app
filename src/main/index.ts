@@ -779,6 +779,7 @@ if (firstInstance) app.whenReady().then(() => {
   EngineProcess.comoNoJogo = settings.get().comoNoJogo
   EngineProcess.danoNoAlvo = settings.get().danoNoAlvo
   EngineProcess.potencial = settings.get().potencial
+  EngineProcess.buildInteira = settings.get().buildInteira
   setGameTermsLang(settings.get().gameTerms)
   applyMarkerMode()
   ipcMain.handle('app:openLogs', () => shell.openPath(join(app.getPath('userData'), 'logs')))
@@ -1532,6 +1533,23 @@ if (firstInstance) app.whenReady().then(() => {
     try {
       const r = await engine.request('set_potencial', { on: on === true })
       log(`potencial: ${on === true ? 'ligado' : 'desligado'}`)
+      await recalcRanked()
+      const summary = r.summary ?? (await engine.request('summary', {}))
+      mainWindow?.webContents.send('build:summary', summary)
+      return { ok: true, value: summary }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  // 0.1.91 (P1, Leandro 19/12): (P2): Build inteira = soma das skills de dano que não dividem o tempo com a principal
+  ipcMain.handle('build:setBuildInteira', async (_e, on: unknown): Promise<Result<BuildSummary>> => {
+    settings.set({ ...settings.get(), buildInteira: on === true })
+    EngineProcess.buildInteira = on === true
+    paralelo.reiniciarCmp()
+    compra.fechar()
+    paralelo.mudou()
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try {
+      const r = await engine.request('set_build_inteira', { on: on === true })
+      log(`build inteira: ${on === true ? 'ligado' : 'desligado'}`)
       await recalcRanked()
       const summary = r.summary ?? (await engine.request('summary', {}))
       mainWindow?.webContents.send('build:summary', summary)

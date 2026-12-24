@@ -477,6 +477,120 @@ do
 	end
 end
 
+-- 0.1.91 (P2): build inteira. O dano da nota era só o da skill principal (CombinedDPS): Comet disparado, Eternal Screams,
+-- Orb of Storms ficavam fora. Com a chave "Build inteira" (POE2_BUILD_INTEIRA / ajuste do app) o total soma o dano de
+-- cada skill de dano da build, cada uma calculada pelo PoB como principal (com as regras do app). Quais entram: as que a
+-- pessoa marcou "incluir no DPS total" no PoB; se ninguém marcou, todo grupo ligado que dá dano. Fica fora o que o PoB
+-- mostra como golpe médio em vez de dano por segundo (showAverage: golpe único não é dano contínuo).
+local Inteira = { on = os.getenv("POE2_BUILD_INTEIRA") == "1", rodando = false, cache = nil }
+do
+	local function assinatura()
+		local t = {}
+		for gi, g in ipairs(build.skillsTab.socketGroupList) do
+			local ids = {}
+			for _, gem in ipairs(g.gemList or {}) do ids[#ids + 1] = tostring(gem.gemId) .. ":" .. tostring(gem.level) .. ":" .. tostring(gem.enabled) end
+			t[#t + 1] = gi .. "=" .. tostring(g.enabled) .. tostring(g.includeInFullDPS) .. tostring(g.mainActiveSkill) .. table.concat(ids, ",")
+		end
+		return table.concat(t, ";")
+	end
+	local function marcados()
+		local alguem = false
+		for _, g in ipairs(build.skillsTab.socketGroupList) do if g.enabled ~= false and g.includeInFullDPS then alguem = true end end
+		return alguem
+	end
+	local function dpsGrupo(override, gi, idx)
+		local g = build.skillsTab.socketGroupList[gi]
+		local antes = g.mainActiveSkill
+		if idx then g.mainActiveSkill = idx end
+		local okR, v, nome, tipos, flags = pcall(function() return Inteira.dpsUm(override, gi) end)
+		g.mainActiveSkill = antes
+		if not okR then return nil end
+		return v, nome, tipos, flags
+	end
+	-- quantas skills ativas o grupo tem (ex.: Cast on Elemental Ailment + Snap + Comet = 3; cada uma é uma conta)
+	local function ativasDoGrupo(gi)
+		local g = build.skillsTab.socketGroupList[gi]
+		return math.max(1, #(g.displaySkillList or {}))
+	end
+	function Inteira.dpsUm(override, gi)
+		local o2 = {}
+		for k, v in pairs(override or {}) do o2[k] = v end
+		o2.mainSocketGroup = gi
+		local ok, genv = pcall(calcUmaVez, o2)
+		local ms = ok and genv.player.mainSkill
+		if not ms or ms.disableReason or (ms.skillFlags and ms.skillFlags.showAverage) then return nil end
+		local v = genv.player.output.CombinedDPS
+		if type(v) ~= "number" or v ~= v or v == math.huge or v <= 0 then return nil end
+		local ge = ms.activeEffect and ms.activeEffect.grantedEffect
+		local st = ms.skillTypes or {}
+		local tipos = {}
+		for nome, id in pairs(SkillType) do if st[id] then tipos[#tipos + 1] = nome end end
+		table.sort(tipos)
+		return v, ge and ge.name or ("grupo " .. gi), table.concat(tipos, ","), ms.skillFlags
+	end
+	-- grupos de dano (fora a principal), refeitos só quando as gemas mudam
+	local function gruposDeDano(override, principal)
+		local sig = assinatura() .. "|" .. tostring(principal)
+		if Inteira.cache and Inteira.cache.sig == sig then return Inteira.cache.lista end
+		local soMarcados = marcados()
+		local lista = {}
+		for gi, g in ipairs(build.skillsTab.socketGroupList) do
+			if g.enabled ~= false and #(g.gemList or {}) > 0 and (gi == principal or not soMarcados or g.includeInFullDPS) then
+				for idx = 1, ativasDoGrupo(gi) do
+					if (gi ~= principal or idx ~= (g.mainActiveSkill or 1)) and dpsGrupo(override, gi, idx) then lista[#lista + 1] = { gi, idx } end
+				end
+			end
+		end
+		Inteira.cache = { sig = sig, lista = lista, soMarcados = soMarcados }
+		return lista
+	end
+	function Inteira.noEnv(env, override)
+		if not Inteira.on or Inteira.rodando then return end
+		local o = env.player.output
+		local principal = (override and override.mainSocketGroup) or build.mainSocketGroup
+		-- só na conta da skill principal da build (a conta de uma skill à parte, como no acompanhamento, fica dela)
+		if principal ~= build.mainSocketGroup then return end
+		local base = o.CombinedDPS
+		if type(base) ~= "number" or base ~= base then return end
+		Inteira.rodando = true
+		local ok, err = pcall(function()
+			local lista = gruposDeDano(override, principal)
+			if #lista == 0 then return end
+			local ms = env.player.mainSkill
+			local nomeP = ms and ms.activeEffect and ms.activeEffect.grantedEffect and ms.activeEffect.grantedEffect.name or "principal"
+			local partes = { { grupo = principal, nome = nomeP, dps = base, principal = true } }
+			local total = base
+			for _, par in ipairs(lista) do
+				local gi = par[1]
+				local v, nome, tipos, flags = dpsGrupo(override, gi, par[2])
+				if v then
+					-- soma só o que não divide o seu tempo com a principal: skill disparada, de lacaio, de totem, persistente.
+					-- Skill de uso à mão aparece com o dano dela, fora da soma (quanto tempo vai nela = ritmo, sem dado).
+					local proprio = tipos:find("Triggered", 1, true) or tipos:find("Persistent", 1, true) or tipos:find("OngoingSkill", 1, true)
+						or (flags and (flags.minion or flags.totem or flags.trap or flags.mine or flags.ballista))
+					partes[#partes + 1] = { grupo = gi, nome = nome, dps = v, soma = proprio and true or false,
+						motivo = proprio and nil or "uso à mão: divide o seu tempo com a principal (fora da soma)" }
+					if proprio then total = total + v end
+				end
+			end
+			if total > base then
+				o.CombinedDPSPrincipal = base
+				o.FullDPS = total
+				o.CombinedDPS = total
+			end
+			if #partes > 1 then o.BuildInteira = { total = total, principal = base, partes = partes, soMarcados = Inteira.cache.soMarcados } end
+		end)
+		Inteira.rodando = false
+		if not ok then error(err, 0) end
+	end
+	function Inteira.set(p, resumo)
+		Inteira.on = p and p.on == true
+		Inteira.cache = nil
+		if buildLoaded then return { on = Inteira.on, summary = resumo() } end
+		return { on = Inteira.on }
+	end
+end
+
 local partesRodando = false -- trava de reentrada: o grafo de condições (aplicadoresDe) recalcula cada grupo
 local function runCalc(override)
 	local env = calcUmaVez(override)
@@ -488,6 +602,11 @@ local function runCalc(override)
 		-- 0.1.91 (P1b): empalamento extraído (regra do glossário), só na conta "de fora" (as contas por grupo não somam)
 		local ok2, err2 = pcall(Imp.noEnv, env, override)
 		if not ok2 then error(err2, 0) end
+	end
+	-- 0.1.91 (P2): build inteira (soma das skills de dano), só na conta "de fora"
+	if Inteira.on and not partesRodando and not Imp.rodando then
+		local ok3, err3 = pcall(Inteira.noEnv, env, override)
+		if not ok3 then error(err3, 0) end
 	end
 	return env
 end
@@ -587,12 +706,14 @@ local function equipmentSlots()
 end
 
 local commands = {}
+commands.set_build_inteira = function(p) return Inteira.set(p, commands.summary) end
 
 function commands.hello()
 	return { pobVersion = readPobVersion(), bootSeconds = bootSeconds, luaVersion = jit and jit.version or _VERSION }
 end
 
 function commands.load_xml(p)
+	Inteira.cache = nil
 	assert(type(p.xml) == "string" and #p.xml > 0, "xml vazio")
 	buildLoaded = false
 	loadBuildFromXML(p.xml, p.name or "build")
@@ -676,6 +797,8 @@ function commands.summary()
 		danoNoAlvo = danoNoAlvo,
 		-- 0.1.91 (P1b): empalamento extraído (regra do glossário; o PoB não calcula)
 		empalamento = env.player.output.Empalamento,
+		-- 0.1.91 (P2): build inteira (total e a parte de cada skill)
+		buildInteira = env.player.output.BuildInteira,
 		-- 0.1.91 (P1): chave Potencial e as caixas que o app ligou nesta conta
 		potencial = Pot.on,
 		potencialLigadas = (function()
@@ -2065,7 +2188,13 @@ local function dpsPorSkill(tracks, override)
 			local o = {}
 			for k, v in pairs(override or {}) do o[k] = v end
 			o.mainSocketGroup = t.group
-			return dpsOf(runCalc(o))
+			-- 0.1.91 (P2): dano de cada skill acompanhada é o dela, sem a soma da build inteira
+			local antes = Inteira.rodando
+			Inteira.rodando = true
+			local ok, env = pcall(runCalc, o)
+			Inteira.rodando = antes
+			if not ok then error(env, 0) end
+			return dpsOf(env)
 		end) or false
 	end
 	return out
@@ -5271,6 +5400,38 @@ function commands.pecas_chave(p)
 		if ok then pr.sem = m; out[#out + 1] = pr end
 	end
 	for _, pc in ipairs(pecas) do pc.semDado = (pc.semDado and #pc.semDado > 0) and pc.semDado or nil end
+	-- 0.1.91 (P2): papel "habilitadora". Peça que produz um estado que alguma linha da build consome (cadeia da P1) é
+	-- marcada, mesmo que tirá-la não mude o número (com a chave Potencial o estado já conta ligado): ela é a fonte.
+	pcall(function()
+		local envH = calcComX(tracks)
+		local fontes = Pot.fontes(envH)
+		local caixas = Pot.caixas()
+		local cons = Pot.consumidores(envH, caixas)
+		for _, c in ipairs(caixas) do
+			local quem = {}
+			for _, q in ipairs(cons[c.var] or {}) do if q.nome ~= "Base" and q.nome ~= "?" then quem[#quem + 1] = q end end
+			if #quem > 0 and c.estado and fontes[c.estado] then
+				for _, f in ipairs(fontes[c.estado]) do
+					for _, pc in ipairs(pecas) do
+						local bate = f.nome and pc.nome and (pc.nome == f.nome or (pc.tipo == "habilidade" and pc.nome:find(f.nome, 1, true)))
+						-- quem consome tem que ser outra peça (a mesma peça produzir e consumir não habilita nada)
+						local outro = false
+						for _, q in ipairs(quem) do if not (pc.nome == q.nome or (pc.tipo == "habilidade" and pc.nome:find(q.nome, 1, true))) then outro = true end end
+						if bate and outro then
+							pc.habilita = pc.habilita or {}
+							local ja = false
+							for _, h in ipairs(pc.habilita) do if h.var == c.var then ja = true end end
+							if not ja then
+								local nomes = {}
+								for i = 1, math.min(5, #quem) do nomes[i] = quem[i].nome end
+								pc.habilita[#pc.habilita + 1] = { var = c.var, rotulo = c.rotulo, consumidores = nomes }
+							end
+						end
+					end
+				end
+			end
+		end
+	end)
 	-- auditoria 12/12: o que mexe no número sem ser peça (texto à mão e caixas), conjunto de arma e limite de totens
 	local okM, manuais = pcall(medirManuais, tracks)
 	local okC, caixas = pcall(medirCaixas, tracks)

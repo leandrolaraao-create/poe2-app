@@ -98,6 +98,8 @@ export interface AppSettings {
   danoNoAlvo: boolean
   /** 0.1.91 (P1, Leandro 19/12): ranking pelo potencial (caixas de estado ligadas, sem tempo ativo), com o piso ao lado */
   potencial: boolean
+  /** 0.1.91 (P2): dano = soma das skills disparadas, de lacaio, de totem e persistentes com a principal */
+  buildInteira: boolean
   /** fase 6: liga dos preços e da busca no trade ('' = a de mais mercados no câmbio oficial, sem HC) */
   liga: string
   /** fase 6a: buscar o câmbio oficial da GGG (um pedido por hora, no máximo) */
@@ -378,6 +380,7 @@ export interface AppApi {
   setComoNoJogo(on: boolean): Promise<Result<BuildSummary>>
   setDanoNoAlvo(on: boolean): Promise<Result<BuildSummary>>
   setPotencial(on: boolean): Promise<Result<BuildSummary>>
+  setBuildInteira(on: boolean): Promise<Result<BuildSummary>>
   /** 0.1.91 (P1): cadeia de interações da build (quem produz e quem consome cada estado) + tudo ligado x piso */
   potencialInfo(): Promise<Result<import('./engine').PotencialInfo>>
   setConditionsHonest(on: boolean): Promise<Result<{ view: import('./conditions').ConditionView; summary: BuildSummary }>>
