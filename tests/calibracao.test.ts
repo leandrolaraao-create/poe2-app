@@ -7,6 +7,9 @@ import { EngineProcess } from '../src/main/engine/EngineProcess'
 import { bate, calibrar, filaDeRegras, lerNumero, medidaDe, naoLidasPara, type CalibracaoRaw, type HipoteseCal } from '../src/shared/calibracao'
 import { hasTestEngine, testEnginePaths } from './enginePaths'
 
+// PoB 0.28: como no app, a build antiga ganha as recompensas de missão que o PoB 0.26 ligava (os números daqui são dessa época)
+EngineProcess.missoes = true
+
 const raw = (o: Partial<CalibracaoRaw>): CalibracaoRaw => ({ group: 1, valores: {}, hipoteses: [], naoLidas: [], penalidade: -60, ...o })
 
 describe('calibração: comparar', () => {

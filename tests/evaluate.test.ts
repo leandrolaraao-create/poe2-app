@@ -128,6 +128,9 @@ describe.skipIf(!hasTestEngine())('avaliação com o motor real', () => {
 
 import { gemPt } from '../src/shared/gemNames'
 import { setGameTermsLang } from '@shared/gameTerms'
+
+// PoB 0.28: como no app, a build antiga ganha as recompensas de missão que o PoB 0.26 ligava (os números daqui são dessa época)
+EngineProcess.missoes = true
 // estes testes conferem os nomes no modo pt-BR (termos do jogo em português); o padrão do app é inglês
 setGameTermsLang('pt')
 describe('nomes das gemas em português (lista oficial do trade)', () => {

@@ -9,6 +9,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { EngineProcess } from '../src/main/engine/EngineProcess'
 import { lerPar, lerPecas, rende, type Peca } from '../src/shared/pecas'
 
+// PoB 0.28: como no app, a build antiga ganha as recompensas de missão que o PoB 0.26 ligava (os números daqui são dessa época)
+EngineProcess.missoes = true
+
 const dir = resolve(__dirname, 'golden')
 const same = (a?: number, b?: number) => a === b || (typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b)))
 function pobOficial(xml: string): Record<string, number> {

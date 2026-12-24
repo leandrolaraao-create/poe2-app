@@ -57,14 +57,19 @@ describe.skipIf(!hasTestEngine())('dano no alvo: partes da habilidade', () => {
     await e.request('load_xml', { xml: readFileSync(join(__dirname, 'fixtures', 'ritmo', 'terremoto-nivel22.xml'), 'utf8') })
     const s = await e.request('summary', {})
     const after = partes(s).find((p) => p.rotulo === 'Aftershock') as DanoParte
-    expect(after?.limite?.maximo).toBe(2)
-    expect(after?.limite?.vida).toBe(4)
-    expect(after?.limite?.porSeg).toBeCloseTo(0.5, 6)
-    expect(after!.limite!.usosPorSeg).toBeGreaterThan(0.5)
+    // PoB 0.28 já limita sozinho (hitRateLimitedByDetonation, mesma conta: chãos ativos / detonação); aí a regra do
+    // app não entra de novo. No PoB 0.26 é a regra do app que limita.
+    if (after?.limite) {
+      expect(after.limite.maximo).toBe(2)
+      expect(after.limite.vida).toBe(4)
+      expect(after.limite.porSeg).toBeCloseTo(0.5, 6)
+      expect(after.limite.usosPorSeg).toBeGreaterThan(0.5)
+    }
     // o PoB mostra o Aftershock como golpe médio; o app conta por segundo (P7) antes de aplicar o limite:
     // 0,5 Aftershock/s × golpe + o sangramento dele, sobre o Impact (275/s)
+    // (PoB 0.26: cerca de 1.009; PoB 0.28: 1.140, com o limite e o ritmo de acerto do próprio PoB)
     expect(s.stats.CombinedDPS).toBeGreaterThan(950)
-    expect(s.stats.CombinedDPS).toBeLessThan(1100)
+    expect(s.stats.CombinedDPS).toBeLessThan(1250)
   }, 120000)
 
   // 0.1.91 (P4, regra 1): condição com taxa. Boneshatter: a onda de choque vem do atordoamento pesado; conta na fração

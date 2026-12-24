@@ -39,6 +39,9 @@ describe.skipIf(!hasTestEngine())('"Por que esse número?" (motor real)', () => 
 })
 
 import { contaLinePt, explainView, origemPt } from '../src/shared/explain'
+
+// PoB 0.28: como no app, a build antiga ganha as recompensas de missão que o PoB 0.26 ligava (os números daqui são dessa época)
+EngineProcess.missoes = true
 describe('explainView (tela)', () => {
   it('traduz a conta do PoB e formata em pt-BR', () => {
     expect(contaLinePt('1653 (base)')).toBe('1.653 (base)')

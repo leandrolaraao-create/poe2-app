@@ -983,6 +983,7 @@ if (firstInstance) app.whenReady().then(() => {
   EngineProcess.buildInteira = settings.get().buildInteira
   EngineProcess.inimigoAndando = settings.get().inimigoAndando
   EngineProcess.rajada = settings.get().rajada
+  EngineProcess.missoes = true
   EngineProcess.unicosComplemento = join(app.getPath('userData'), 'unicos-complemento.json')
   setGameTermsLang(settings.get().gameTerms)
   applyMarkerMode()

@@ -67,6 +67,7 @@ export interface Req {
   (cmd: 'load_xml', p: { xml: string }): Promise<unknown>
   (cmd: 'tree_measure', p: { tracks: TreeAutoParams['tracks']; pesos: TreeAutoParams['pesos']; metas: TreeMetas; ref?: Record<string, number | undefined> }): Promise<Medida>
   (cmd: 'exige_cargas', p: { tracks: TreeAutoParams['tracks'] }): Promise<ExigeCargas>
+  (cmd: 'tree_state', p: Record<string, never>): Promise<{ nodes: { id: number; alloc?: boolean }[] | Record<string, never> }>
 }
 const arr = <T>(v: T[] | Record<string, never> | undefined): T[] => (Array.isArray(v) ? v : [])
 const MAX_PASSOS = 80
@@ -122,6 +123,15 @@ export async function runTreeAuto(req: Req, p: TreeAutoParams, onProgress?: (r: 
     }
     return o
   }
+  // nó travado que a troca de ascensão tirou (ex.: nó da ascensão que dá a skill principal) volta antes de seguir;
+  // devolve quantos voltaram (nó da ascensão gasta ponto dela)
+  const reporTravas = async () => {
+    if (!p.lock?.length) return 0
+    const pegos = new Set(arr((await req('tree_state', {})).nodes).filter((n) => n.alloc).map((n) => n.id))
+    let n = 0
+    for (const id of p.lock) if (!pegos.has(id)) { try { await req('tree_alloc', { id }); n++ } catch { /* não liga mais nessa ascensão */ } }
+    return n
+  }
   const ids = [...new Set(p.ascEscolha?.ids ?? [])]
   if (ids.length && ascBudget > 0) {
     const nomes = new Map(arr((await req('asc_list', {})).ascendancies).map((a) => [a.id, a.name]))
@@ -136,8 +146,9 @@ export async function runTreeAuto(req: Req, p: TreeAutoParams, onProgress?: (r: 
       onProgress?.({ gastos: tent.length, budget: ids.length, passos: 0, fase: `ascensão ${nomes.get(id) ?? id} do zero` })
       const st = await req('asc_set', { ascendClassId: id })
       const mantidos = arr(st.ascMantidos), perdidos = arr(st.ascPerdidos)
+      const repostos = await reporTravas()
       // nós da ascensão que a árvore normal precisa ficam e gastam ponto
-      const o = await ascGuloso(Math.max(0, ascBudget - mantidos.length))
+      const o = await ascGuloso(Math.max(0, ascBudget - mantidos.length - repostos))
       tent.push({ id, o, mantidos, perdidos, m: await req('tree_measure', { tracks: p.tracks, pesos: p.pesos, metas: p.metas, ref }) })
     }
     if (tent.length) {
@@ -148,6 +159,7 @@ export async function runTreeAuto(req: Req, p: TreeAutoParams, onProgress?: (r: 
         // volta à build de partida e refaz a escolhida com os mesmos passos
         await req('load_xml', { xml: xml0 })
         await req('asc_set', { ascendClassId: best.id })
+        await reporTravas()
         for (const x of best.o.passos) await req('tree_alloc', { id: x.id, ...(x.attr ? { attr: x.attr } : {}) })
       }
       res.passos.push(...best.o.passos)

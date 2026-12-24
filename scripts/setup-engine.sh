@@ -5,7 +5,7 @@
 # POB_REF=<tag ou commit> troca só para a checagem semanal da versão nova do PoB (.github/workflows/pob-novo.yml).
 # Trocar o PoB fixo: só depois de os números de referência passarem (tests/golden.test.ts) e entrar em engine/pob-aprovado.json.
 set -euo pipefail
-POB_COMMIT="${POB_REF:-18719539359dcfdc7a8121d88dbc6c2ca60ad816}" # main de 17/12/2026 (depois da release v0.26.0); antes 868135a (12/12)
+POB_COMMIT="${POB_REF:-e149e23ace8f0af29a50b385d0703c28b3b74701}" # release v0.28.0 (24/12/2026); antes 18719539 (main de 17/12, depois da v0.26.0)
 LUAJIT_COMMIT=b82d612fe6d4d9901e63cb9fb9d7ddd201b03180
 LUAUTF8_COMMIT=a845c5b7f89995b7e1f10e34608fd2fa37ea9d87
 

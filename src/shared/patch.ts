@@ -240,7 +240,9 @@ function versaoMenor(x: string, y: string): boolean {
  * Versões do PoB que mudaram o jeito de guardar a build: a foto antiga, aberta na nova, perde uma parte, e a queda não é
  * do patch. Tirar daqui quando o app converter a build antiga ao abrir.
  */
-const QUEBRAS = [{ versao: '0.28.0', motivo: 'no PoB 0.28 as recompensas de missão (vida, resistências, spirit) viraram nós da árvore, e a foto antiga não tem esses nós. A queda que apareceria não é do patch' }]
+// PoB 0.28 passou as recompensas de missão para nós da árvore; o app converte a build antiga (as mesmas missões que o
+// PoB 0.26 ligava), então a foto antiga e a nova voltam a ser comparáveis. Trava nova entra aqui quando houver.
+const QUEBRAS: { versao: string; motivo: string }[] = []
 export const quebraEntre = (de: string, para: string): string | undefined => QUEBRAS.find((q) => versaoMenor(de, q.versao) && !versaoMenor(para, q.versao))?.motivo
 
 /** números da mesma foto antes e depois de trocar só a versão do motor */
