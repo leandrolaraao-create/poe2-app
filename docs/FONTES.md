@@ -192,6 +192,18 @@ O app monta o endereço da página de busca do site oficial (`/trade2/search/poe
 | Fora | Mods que só nascem pela tag do Genesis Tree; essências e ligas cujo mod não tem texto no PoB (Delirium, Sanguar, Bloodbound e uma parte da Adaptive Alloy); presságios sem negócio no câmbio da liga (Homogenising, Coronation) |
 | Atualizar | Exportar as tabelas do patch novo (en e pt) e rodar `luajit scripts/craft-pob.lua . > /tmp/pob.json && node scripts/craft-dados.mjs <pasta tables> /tmp/pob.json <patch>`; ler os avisos; `npx vitest run tests/fase17.test.ts` |
 
+## 18. Filtro de loot (fase 13, desde 24/12/2026)
+
+| | |
+|---|---|
+| O que é | Regras do arquivo .filter, classes, bases e nomes dos mods que o app escreve no filtro |
+| De onde | Regras: página oficial https://www.pathofexile.com/item-filter/about (inclui as marcadas "PoE2-only"). Classes e bases novas da 1.0: post oficial https://pathofexile2.com/community/post/1420. Nomes, classe, nível de queda e nome dos mods: tabelas `BaseItemTypes`, `ItemClasses` e `Mods` dos arquivos oficiais (servidor de patch, **1.0.1.2**, com `pathofexile-dat` 16.1.1). Onde cada mod nasce: PoB (item 1) |
+| Conferência | 24/12/2026: as 1.895 bases do PoB existem no jogo (3 com outro nome, o app usa o oficial) e os 2.637 mods têm o mesmo nome e nível |
+| Onde | `src/shared/data/filtro-loot.json`, gerado por `scripts/filtro-dados.py` (usa `scripts/filtro-dados.lua`) |
+| O que o filtro lê | Classe, base, raridade, nível do item, defesas da base, nível de queda, nome do mod |
+| Sem dado | Valor do mod e nome do único (o filtro não tem condição para isso); se o filtro lê mod de item não identificado; se o texto em inglês vale no cliente em português; se Machado, Garra e Mangual são aceitos como classe na 1.0 (não estão no post, então não entram no "esconder") |
+| Atualizar | Exportar as três tabelas do patch novo (as colunas estão em `dados-jogo-1.0.1.2/config.json`, na pasta do projeto) e rodar `python3 -I scripts/filtro-dados.py <pasta tables> <versão>`; depois `npx vitest run tests/fase13.test.ts` |
+
 ## O que o app NÃO usa (decidido)
 
 POESESSID, poe.ninja, poe.re (AGPL), poe2db, Client.txt, leitura da tela e leitura da memória do jogo.

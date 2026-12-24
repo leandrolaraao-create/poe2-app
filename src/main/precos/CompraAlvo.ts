@@ -60,7 +60,8 @@ export class CompraAlvo {
     await this.d.condicoes(w, st)
   }
 
-  private async motor(xml: string, nome: string): Promise<EngineProcess> {
+  /** motor novo com a build carregada e as configurações do app (o filtro de loot também usa) */
+  async motor(xml: string, nome: string): Promise<EngineProcess> {
     const paths = this.d.paths()
     if (!paths) throw new Error('motor não está pronto')
     const w = new EngineProcess(paths, 600000)

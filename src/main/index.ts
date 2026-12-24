@@ -56,6 +56,9 @@ import type { KeyGate } from './input/KeyGate'
 import { Cambio } from './precos/Cambio'
 import { TradeApi } from './precos/TradeApi'
 import { CompraAlvo } from './precos/CompraAlvo'
+import { FiltroLoot, type FiltroPedido } from './build/FiltroLoot'
+import filtroDados from '@shared/data/filtro-loot.json'
+import { nomeDeFiltro, type FiltroDados } from '@shared/filtroLoot'
 import { TradeLogin } from './precos/TradeLogin'
 import { HistoricoApp } from './historico/HistoricoApp'
 import { PatchApp } from './patch/PatchApp'
@@ -242,6 +245,16 @@ const historico = new HistoricoApp({
 const patch = new PatchApp({
   arquivo: () => join(app.getPath('userData'), 'patch-visto.json'),
   principal: () => (buildLoaded ? engine : undefined), pob: () => engineStatus.pobVersion, nomes: nomesTela, log: (m) => log(m)
+})
+// Fase 13: filtro de loot da build importada ou da referência
+const filtro = new FiltroLoot({
+  motor: (xml, nome) => compra.motor(xml, nome),
+  principal: () => (buildLoaded ? engine : undefined),
+  referencia: () => paralelo.guiaAtual() ?? (refXml ? { xml: refXml, nome: 'build de referência' } : undefined),
+  settings: () => settings.get(),
+  dados: () => filtroDados as unknown as FiltroDados,
+  progresso: (p) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('filtro:progresso', p) },
+  log: (m) => log(m)
 })
 const tradeRegistros: EvaluationRecord[] = []
 function linhasTrade(r: TradeResultado): string[] {
@@ -928,6 +941,31 @@ if (firstInstance) app.whenReady().then(() => {
       log(`compra pela referência: ${(err as Error).message}`)
       return { ok: false, error: ((err as Error).message.split('\n')[0] ?? '').replace(/^.*?\.lua:\d+: /, '') }
     }
+  })
+  // Fase 13: filtro de loot. Salvar só grava onde a pessoa escolher na janela do sistema.
+  ipcMain.handle('filtro:gerar', async (_e, o: unknown) => {
+    const x = (o && typeof o === 'object' ? o : {}) as Record<string, unknown>
+    const pedido: FiltroPedido = {
+      de: x.de === 'referencia' ? 'referencia' : 'minha', mods: x.mods !== false, minMods: typeof x.minMods === 'number' ? x.minMods : 2,
+      esconder: x.esconder === 'normais' || x.esconder === 'raros' ? x.esconder : 'nada', importar: typeof x.importar === 'string' ? x.importar : undefined
+    }
+    try { return { ok: true, value: await filtro.gerar(pedido) } } catch (err) {
+      log(`filtro de loot: ${(err as Error).message}`)
+      return { ok: false, error: ((err as Error).message.split('\n')[0] ?? '').replace(/^.*?\.lua:\d+: /, '') }
+    }
+  })
+  ipcMain.handle('filtro:cancelar', () => filtro.cancelar())
+  ipcMain.handle('filtro:copiar', (_e, texto: unknown) => { if (typeof texto === 'string') clipboard.writeText(texto) })
+  ipcMain.handle('filtro:salvar', async (_e, texto: unknown, nome: unknown) => {
+    if (typeof texto !== 'string' || !texto) return { ok: false, error: 'gere o filtro primeiro' }
+    try {
+      const doJogo = join(app.getPath('documents'), 'My Games', 'Path of Exile 2')
+      const pasta = existsSync(doJogo) ? doJogo : app.getPath('documents')
+      const r = await dialog.showSaveDialog({ title: 'Salvar o filtro de loot', defaultPath: join(pasta, nomeDeFiltro(typeof nome === 'string' ? nome : '') ?? 'minha-build.filter'), filters: [{ name: 'Filtro do Path of Exile 2', extensions: ['filter'] }] })
+      if (r.canceled || !r.filePath) return { ok: true, value: { salvo: '' } }
+      await writeFile(r.filePath, texto, 'utf8')
+      return { ok: true, value: { salvo: r.filePath } }
+    } catch (err) { return { ok: false, error: `não deu para salvar: ${(err as Error).message}` } }
   })
   ipcMain.handle('trade:loginEstado', () => tradeLogin.estado())
   ipcMain.handle('trade:entrar', () => tradeLogin.entrar(mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined))

@@ -42,6 +42,7 @@ import Historico from './Historico.vue'
 import Patch from './Patch.vue'
 import Craft from './Craft.vue'
 import type { AlvoCraft } from '@shared/craft'
+import FiltroLoot from './FiltroLoot.vue'
 import { motivoPt } from '@shared/motivoPt'
 
 const status = ref<EngineStatus>({ state: 'parado' })
@@ -56,14 +57,14 @@ const savedMsg = ref('')
 const avisoPatch = ref('')
 const itemText = ref('')
 const diag = ref<Diagnostics>()
-type Tab = 'inicio' | 'guiado' | 'personagem' | 'danodefesa' | 'itens' | 'gemas' | 'atributos' | 'otimizador' | 'montar' | 'arvore' | 'condicoes' | 'criterios' | 'config' | 'diag' | 'precos' | 'historico' | 'patch' | 'craft'
+type Tab = 'inicio' | 'guiado' | 'personagem' | 'danodefesa' | 'itens' | 'gemas' | 'atributos' | 'otimizador' | 'montar' | 'arvore' | 'condicoes' | 'criterios' | 'config' | 'diag' | 'precos' | 'historico' | 'patch' | 'craft' | 'filtro'
 // Usabilidade (Leandro 17/12, "que leigos usem o app"): três caminhos na frente (avaliar itens, criar build, seguir um guia)
 // e as ferramentas finas num grupo "Avançado" que só abre quando a pessoa pede. Nenhuma aba saiu; só mudaram de lugar.
 type Grupo = 'principal' | 'avancado' | 'sistema'
 const TABS: { id: Tab; label: string; icon: string; grupo: Grupo }[] = [
   { id: 'inicio', label: 'Início', icon: '🏠', grupo: 'principal' }, { id: 'personagem', label: 'Meu personagem', icon: '👤', grupo: 'principal' },
   { id: 'itens', label: 'Avaliar itens', icon: '🛡', grupo: 'principal' }, { id: 'guiado', label: 'Criar build', icon: '🧙', grupo: 'principal' },
-  { id: 'precos', label: 'Preços', icon: '💰', grupo: 'principal' }, { id: 'historico', label: 'Evolução', icon: '📈', grupo: 'principal' },
+  { id: 'precos', label: 'Preços', icon: '💰', grupo: 'principal' }, { id: 'historico', label: 'Evolução', icon: '📈', grupo: 'principal' }, { id: 'filtro', label: 'Filtro de loot', icon: '🧲', grupo: 'principal' },
   { id: 'danodefesa', label: 'Dano e defesa', icon: '⚔', grupo: 'avancado' }, { id: 'gemas', label: 'Gemas', icon: '💎', grupo: 'avancado' }, { id: 'atributos', label: 'Atributos', icon: '📊', grupo: 'avancado' },
   { id: 'otimizador', label: 'Otimizador', icon: '🧭', grupo: 'avancado' }, { id: 'montar', label: 'Montar build', icon: '🛠', grupo: 'avancado' }, { id: 'arvore', label: 'Árvore', icon: '✦', grupo: 'avancado' },
   { id: 'craft', label: 'Craft', icon: '🔨', grupo: 'avancado' }, { id: 'condicoes', label: 'Condições', icon: '🔗', grupo: 'avancado' }, { id: 'patch', label: 'Patch do jogo', icon: '🩹', grupo: 'avancado' }, { id: 'criterios', label: 'Critérios', icon: '⚖', grupo: 'avancado' },
@@ -616,6 +617,9 @@ onMounted(async () => {
       <div v-show="tab === 'patch'" class="pane" data-aba="patch">
         <SemPersonagem v-if="!build" @ir="(t) => (tab = t as Tab)" />
         <Patch v-show="build" :build="build" :aberta="tab === 'patch'" @aviso="(a) => (avisoPatch = a)" />
+      </div>
+      <div v-show="tab === 'filtro'" class="pane" data-aba="filtro">
+        <FiltroLoot :ativa="tab === 'filtro'" />
       </div>
       <div v-show="tab === 'config'" class="pane" data-aba="config">
     <section v-if="settings">
