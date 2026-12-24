@@ -37,6 +37,16 @@ export class EngineProcess {
   static comoNoJogo = false
   /** 0.1.85: chave "Dano no alvo" (soma as partes da skill que acertam o mesmo alvo); padrão ligado */
   static danoNoAlvo = true
+  /** 0.1.91 (P1): chave "Potencial" (liga as caixas de estado que a build pode sustentar); o app liga pela configuração (padrão ligado), os testes nascem sem */
+  static potencial = false
+  /** 0.1.91 (P2): chave "Build inteira" (soma as skills de dano que não dividem o seu tempo com a principal) */
+  static buildInteira = false
+  /** 0.1.91 (P7): inimigo andando (fora do padrão) */
+  static inimigoAndando = false
+  /** 0.1.91 (P4 regra 3): lançamentos por rajada (0 = máximo da gema) */
+  static rajada = 0
+  /** 0.1.91 (P0b parte 3): arquivo com os únicos do complemento guardados pela pessoa (Ctrl+C real) */
+  static unicosComplemento = ''
 
   constructor(private readonly paths: EnginePaths, private readonly timeoutMs = 30000) {}
 
@@ -46,6 +56,11 @@ export class EngineProcess {
     if (this.paths.luaCPath) env['LUA_CPATH'] = `${this.paths.luaCPath};;`
     env['POE2_COMO_JOGO'] = EngineProcess.comoNoJogo ? '1' : '0'
     env['POE2_DANO_ALVO'] = EngineProcess.danoNoAlvo ? '1' : '0'
+    env['POE2_POTENCIAL'] = EngineProcess.potencial ? '1' : '0'
+    env['POE2_BUILD_INTEIRA'] = EngineProcess.buildInteira ? '1' : '0'
+    env['POE2_INIMIGO_ANDANDO'] = EngineProcess.inimigoAndando ? '1' : '0'
+    env['POE2_RAJADA'] = String(EngineProcess.rajada || 0)
+    if (EngineProcess.unicosComplemento) env['POE2_UNICOS_COMPLEMENTO'] = EngineProcess.unicosComplemento
     const child = spawn(this.paths.luajit, [this.paths.bridge], { cwd: this.paths.pobSrc, env, windowsHide: true })
     this.child = child
     // correção 7: as contas rodam com prioridade baixa, para o Windows não deixar o mouse e a escuta do teclado sem CPU

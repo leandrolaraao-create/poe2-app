@@ -296,6 +296,7 @@ const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JS
                 <span> · golpes aguentados <b :class="{ ganho: (r.golpes ?? 0) > 0, perda: (r.golpes ?? 0) < 0 }">{{ pct(r.golpes) }}</b></span>
                 <span v-if="r.nota[0]"> · <b>{{ notaCurta(r.nota[0]) }}</b></span>
                 <div v-if="r.extras.length" class="mini">{{ r.extras.join(' · ') }}</div>
+                <div v-for="dp in r.depende ?? []" :key="dp.var" class="mini">depende de <b>{{ dp.rotulo }}</b>: {{ dp.fonte ? `fonte na build: ${dp.fonte}` : 'sem fonte na build (falta uma peça que produza isso)' }}</div>
                 <div v-if="r.path.length" class="muted mini">caminho: {{ r.path.length }} nó(s) antes ({{ r.path.map((id) => nomeId(id, r.pathAttr)).join('; ') }})</div>
                 <div v-if="r.dependents.length" class="muted mini">sai junto: {{ r.dependents.map((id) => nomeId(id)).join('; ') }}</div>
               </td>

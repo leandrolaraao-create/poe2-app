@@ -49,4 +49,34 @@ describe.skipIf(!hasTestEngine())('dano no alvo: partes da habilidade', () => {
     expect(ps.length).toBeGreaterThanOrEqual(2)
     expect(s.stats.CombinedDPS).toBeGreaterThan(ps[0]!.dps!)
   }, 120000)
+
+  // 0.1.91 (P4, regra 2): limite de instâncias. Earthquake: no máximo 2 chãos ativos (stat da gema no nível dela) e o
+  // Aftershock vem no fim dos 4 s de detonação = 0,5 Aftershock por segundo, mesmo com 0,89 usos por segundo.
+  it('Earthquake: Aftershock limitado pelo máximo de chãos ativos / tempo de detonação', async () => {
+    await e.request('set_dano_alvo', { on: true })
+    await e.request('load_xml', { xml: readFileSync(join(__dirname, 'fixtures', 'ritmo', 'terremoto-nivel22.xml'), 'utf8') })
+    const s = await e.request('summary', {})
+    const after = partes(s).find((p) => p.rotulo === 'Aftershock') as DanoParte
+    expect(after?.limite?.maximo).toBe(2)
+    expect(after?.limite?.vida).toBe(4)
+    expect(after?.limite?.porSeg).toBeCloseTo(0.5, 6)
+    expect(after!.limite!.usosPorSeg).toBeGreaterThan(0.5)
+    // o PoB mostra o Aftershock como golpe médio; o app conta por segundo (P7) antes de aplicar o limite:
+    // 0,5 Aftershock/s × golpe + o sangramento dele, sobre o Impact (275/s)
+    expect(s.stats.CombinedDPS).toBeGreaterThan(950)
+    expect(s.stats.CombinedDPS).toBeLessThan(1100)
+  }, 120000)
+
+  // 0.1.91 (P4, regra 1): condição com taxa. Boneshatter: a onda de choque vem do atordoamento pesado; conta na fração
+  // dos golpes = acúmulo por golpe do PoB / 100% (teto 1), e o app diz que é o teto (glossário sem número).
+  it('Boneshatter: onda de choque pela taxa de atordoamento pesado do PoB', async () => {
+    await e.request('set_dano_alvo', { on: true })
+    await e.request('load_xml', { xml: readFileSync(join(__dirname, 'fixtures', 'ritmo', 'boneshatter-nivel22.xml'), 'utf8') })
+    await e.request('potencial_info', { data: readFileSync(join(__dirname, '..', 'src', 'shared', 'data', 'condicoes.json'), 'utf8') } as never)
+    const s = await e.request('summary', {})
+    const onda = partes(s).find((p) => p.estado === 'heavy_stun')
+    expect(onda?.taxa?.pob).toBe('HeavyStunBuildupAvg')
+    expect(onda!.taxa!.fracao).toBeCloseTo(Math.min(1, onda!.taxa!.acumuloPorGolpe / 100), 9)
+    expect(onda!.taxa!.teto).toBeTruthy()
+  }, 120000)
 })

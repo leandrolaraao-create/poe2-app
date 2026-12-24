@@ -78,6 +78,23 @@ export interface BuildSummary {
   danoPartes?: DanoParte[] | Record<string, never>
   /** 0.1.85: chave global "Dano no alvo" ligada no motor */
   danoNoAlvo?: boolean
+  /** 0.1.91 (P1): chave Potencial ligada no motor e as caixas que o app ligou nesta conta */
+  potencial?: boolean
+  potencialLigadas?: { var: string; rotulo: string }[] | Record<string, never>
+  /** 0.1.91 (P1b): empalamento extraído (regra do glossário oficial; o PoB não calcula). Já somado em CombinedDPS. */
+  empalamento?: Empalamento
+  /** 0.1.91 (P2): build inteira (já em CombinedDPS quando a chave está ligada) */
+  /** 0.1.91 (P7): dano da skill de lacaio = por lacaio × lacaios ativos */
+  lacaio?: { porLacaio: number; lacaios: number; total: number; nome?: string }
+  inimigoAndando?: boolean
+  /** 0.1.91 (P4 regra 3): segurar e soltar */
+  rajada?: { porRajada: number; maximo: number; bonusPorAnterior: number; fator: number; dps: number; escolhido?: boolean }
+  /** 0.1.91 (P7): skill que o PoB mostra como golpe médio. Usada à mão sem recarga = dano por segundo (golpe × usos/s);
+   * com recarga, disparada ou canalizada segue como golpe (comoMedia + motivo). */
+  mediaPorSegundo?: { golpe?: number; usosPorSeg?: number; dps?: number; nome?: string; comoMedia?: boolean; motivo?: string }
+  /** 0.1.91 (P8): segundos de mana lançando sem parar */
+  mana?: { segundos?: number; custoPorSeg: number; sustenta?: boolean }
+  buildInteira?: { total: number; principal: number; soMarcados?: boolean; partes: { grupo: number; nome: string; dps: number; principal?: boolean; soma?: boolean; motivo?: string }[] }
   /** 0.1.88: o app ligou a mana cheia (chave "Como no painel do jogo"; caixa do PoB não marcada nem desmarcada) */
   manaCheia?: boolean
   /** 0.1.88: nada equipado na mão principal (Weapon 1) */
@@ -232,6 +249,19 @@ export interface EngineCommands {
   unique_auto_prepare: { params: { slots: string[]; jewels?: boolean; range?: number; keepUniques?: boolean; modo?: import('./itemAuto').ModoUnicos; proibidos?: string[] }; result: import('./itemAuto').UniquePrepare }
   unique_custo: { params: { tracks?: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; pesos: { dano: number; defesa: number }; level?: number; maxEval?: number }; result: import('./itemAuto').UniqueCusto }
   unique_names: { params: Record<string, never>; result: { uniques: { name: string; type?: string }[] | Record<string, never> } }
+  /** 0.1.91 (P0b): auditoria de cobertura (trade e dados do jogo x PoB deste motor); só lê */
+  cobertura_dados: {
+    params: { unicos?: { name: string; type?: string }[]; gemas?: { id: string; name?: string; ge?: string[] }[]; nos?: string[]; mods?: string[] }
+    result: {
+      unicosSemPoB: { name: string; type?: string }[] | Record<string, never>
+      unicosSoNoPoB: string[] | Record<string, never>
+      gemasSemPoB: { id: string; name?: string; efeitos: { id: string; temEfeito: boolean }[] | Record<string, never> }[] | Record<string, never>
+      nosSemPoB: string[] | Record<string, never>
+      nosSoNoPoB: number
+      modsSoNoPoB: number
+      modsSoNoPoBExemplos: string[] | Record<string, never>
+    }
+  }
   unique_auto_step: { params: { tracks?: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; pesos: { dano: number; defesa: number }; level?: number; maxEval?: number }; result: import('./itemAuto').UniqueStep }
   unique_list: { params: Record<string, never>; result: { uniques: import('./itemAuto').UniquePosto[] | Record<string, never> } }
   buff_auto_prepare: { params: { tracks?: { group: number; active: number }[]; keep?: boolean; keepIds?: string[] }; result: import('./itemAuto').BuffPrepare }
@@ -244,7 +274,15 @@ export interface EngineCommands {
   set_focus: { params: { key: string }; result: { key: string } }
   set_como_jogo: { params: { on: boolean }; result: { on: boolean; summary?: BuildSummary } }
   set_dano_alvo: { params: { on: boolean }; result: { on: boolean; summary?: BuildSummary } }
+  set_rajada: { params: { n: number | null }; result: { n?: number; summary?: BuildSummary } }
+  /** 0.1.91 (P0b parte 3): complemento de únicos que o PoB não tem, só com texto de item real (Ctrl+C ou anúncio do trade) */
+  unicos_complemento: { params: { itens: { fonte: 'ctrlc' | 'trade'; texto: string }[] }; result: { aceitos: { nome: string; base?: string; fonte: string }[]; recusados: { nome?: string; motivo: string }[]; total: { nome: string; base?: string; fonte: string }[] } }
+  set_inimigo_andando: { params: { on: boolean }; result: { on: boolean; summary?: BuildSummary } }
+  set_build_inteira: { params: { on: boolean }; result: { on: boolean; summary?: BuildSummary } }
+  set_potencial: { params: { on: boolean }; result: { on: boolean; summary?: BuildSummary } }
+  potencial_info: { params: { data?: string; dataPath?: string }; result: PotencialInfo }
   /** E5a: detector de pacotes (só leitura) */
+  pacotes_grafo: { params: { tracks?: { group: number; active: number }[]; condData?: string; minDano?: number; minDefesa?: number; maxMedidas?: number; maxCards?: number }; result: import('./pacotes').PacotesGrafoResult }
   pacotes: { params: { tracks: { group: number; active: number }[]; maxPecas?: number }; result: import('./pacotes').PacotesResult }
   /** varredura por mecânica (únicos até o nível e nós que tocam as mecânicas da skill X), só leitura */
   varredura: { params: { tracks: { group: number; active: number }[]; level?: number; maxCusto?: number; maxEval?: number; pesos?: { dano: number; defesa: number } }; result: import('./varredura').VarreduraResult }
@@ -475,6 +513,10 @@ export type ExplainStat = 'CombinedDPS' | 'Life' | 'EnergyShield' | 'Mana' | 'Sp
 /** 0.1.85: uma parte da skill (conjunto de stats do PoB) e o que o app fez com ela no dano no alvo */
 export interface DanoParte {
   indice: number
+  /** 0.1.91 (P4): limite de instâncias (máximo ao mesmo tempo / tempo de vida) */
+  /** 0.1.91 (P4 regra 1): estado de acúmulo: fração dos golpes que gera o estado */
+  taxa?: { acumuloPorGolpe: number; golpesPorEstado?: number; fracao: number; pob: string; teto?: string }
+  limite?: { maximo: number; stat?: string; vida: number; usosPorSeg: number; porSeg: number }
   rotulo?: string
   /** principal | soma | condicao | repeticao | outros_alvos | alternativa | sem_dado */
   tipo: string
@@ -524,6 +566,44 @@ export interface PlannerConv {
   nivel: number
   nivelAuto?: boolean
   planejados?: { id: number; nome: string }[] | Record<string, never>
+  /** 0.1.91: nós depois do 1º repetido do arquivo (lista que o .build não diz o que é); fora da árvore */
+  segundaLista?: { id: number; nome: string }[] | Record<string, never>
   papeis?: { nome: string; dps: number; area: boolean; principal: boolean }[] | Record<string, never>
   pontos: { used: number; levelMax: number }
+}
+
+/** 0.1.91 (P1): uma caixa de estado na cadeia da build: quem consome (depende do estado) e quem produz (fonte) */
+export interface PotencialEstado {
+  var: string
+  rotulo: string
+  estado?: string
+  consumidores: { nome: string; tipo: string }[] | Record<string, never>
+  fontes: { nome: string; motivo?: string }[] | Record<string, never>
+  /** valor que a pessoa marcou no PoB (o app respeita); ausente = o app decide */
+  caixaDaPessoa?: boolean
+  ligadaPeloApp: boolean
+}
+/** 0.1.91 (P1): resposta do potencial_info: tudo ligado (teto) x piso (sem as caixas do Potencial) */
+export interface PotencialInfo {
+  on: boolean
+  dpsTudoLigado?: number
+  dpsPiso?: number
+  contraChefe: boolean
+  estados: PotencialEstado[] | Record<string, never>
+}
+/** 0.1.91 (P1): "depende de X" de uma peça (nó da árvore etc.), com a fonte que a build já tem (se tem) */
+export interface Depende { var: string; rotulo: string; fonte?: string }
+
+/** 0.1.91 (P1b): empalamento. Quem empala (crítico com "Critical Hits Impale" ou chance do PoB) e quem extrai (ataques). */
+export interface Empalamento {
+  dps: number
+  motivo?: string
+  extracoesPorSeg?: number
+  criadosPorSeg?: number
+  ataquesPorSeg?: number
+  guardadoMedio?: number
+  mitigacao?: number
+  erupcao?: boolean
+  produtores?: { nome: string; porSeg: number; guardado: number; motivo: string; grupo: number }[]
+  extratores?: { nome: string; porSeg: number; lacaios?: number; grupo: number }[]
 }

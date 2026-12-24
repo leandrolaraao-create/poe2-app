@@ -27,7 +27,7 @@ import { conditionView, faltaConfig } from '@shared/conditions'
 import { EXPLAIN_LABEL, explainView } from '@shared/explain'
 import type { ExplainStat } from '@shared/engine'
 import type { ConditionBoxOff, ConditionBoxOn, ConditionGain } from '@shared/engine'
-import type { PlannerConv } from '@shared/engine'
+import type { PlannerConv, PotencialInfo } from '@shared/engine'
 import { COND_ESTADOS, COND_TEXT } from './build/condData'
 import { supportView } from '@shared/supportRanking'
 import { electronAccelerator } from '@shared/hotkeys'
@@ -39,7 +39,7 @@ import { EngineProcess } from './engine/EngineProcess'
 import { resolveEnginePaths } from './engine/paths'
 import { EngineUpdater } from './engine/EngineUpdater'
 import pobAprovado from '../../engine/pob-aprovado.json'
-import { existsSync, readFileSync, unlinkSync } from 'node:fs'
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { BuildService } from './build/BuildService'
 import { Paralelo } from './build/Paralelo'
 import { linhasParalelo } from '@shared/paralelo'
@@ -355,6 +355,7 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
   }
   tradeRegistros.unshift(record); tradeRegistros.length = Math.min(tradeRegistros.length, 30)
   mainWindow?.webContents.send('evaluation', record)
+  if (out.pobRaw && /^(Rarity|Raridade): (Unique|Única|Únic[oa])\s*$/m.test(text)) void complementarUnico(out.pobRaw)
   // fase 6c: uma consulta ao trade por tecla (só a tecla no jogo; no app, o botão do item)
   if (tradeLinhas?.text === text) tradeLinhas = undefined
   if (cursor && record.trade && settings.get().tradeNoOverlay) void consultarTrade(record, text)
@@ -736,6 +737,22 @@ async function startOverlay(): Promise<void> {
 
 // Uma cópia do app por vez: abrir de novo só traz a janela que já está aberta para a frente.
 const firstInstance = app.requestSingleInstanceLock()
+/** 0.1.91 (P0b parte 3): único copiado no jogo (Ctrl+C real) que o PoB não tem entra no complemento: o otimizador passa
+ * a enxergá-lo. O motor confere (só único, só se o PoB não tiver); o app guarda o texto para os próximos motores. */
+async function complementarUnico(raw: string): Promise<void> {
+  if (!engine) return
+  try {
+    const r = await engine.request('unicos_complemento', { itens: [{ fonte: 'ctrlc', texto: raw }] })
+    if (r.aceitos.length === 0) return
+    const arq = EngineProcess.unicosComplemento
+    let atual: { itens: { fonte: string; texto: string; em?: string }[] } = { itens: [] }
+    try { atual = JSON.parse(readFileSync(arq, 'utf8')) } catch { /* primeiro */ }
+    if (!Array.isArray(atual.itens)) atual.itens = []
+    atual.itens.push({ fonte: 'ctrlc', texto: raw, em: new Date().toISOString() })
+    writeFileSync(arq, JSON.stringify(atual, null, 1))
+    log(`complemento de únicos: ${r.aceitos.map((a) => a.nome).join(', ')} (Ctrl+C)`)
+  } catch (err) { log(`complemento de únicos: ${(err as Error).message}`) }
+}
 const aliveFile = join(app.getPath('userData'), 'alive.json')
 if (!firstInstance) {
   // Outra cópia segura a trava. Se ela está viva, ela traz a janela para a frente e esta sai.
@@ -778,6 +795,11 @@ if (firstInstance) app.whenReady().then(() => {
   settings = new Settings(join(app.getPath('userData'), 'config.json'))
   EngineProcess.comoNoJogo = settings.get().comoNoJogo
   EngineProcess.danoNoAlvo = settings.get().danoNoAlvo
+  EngineProcess.potencial = settings.get().potencial
+  EngineProcess.buildInteira = settings.get().buildInteira
+  EngineProcess.inimigoAndando = settings.get().inimigoAndando
+  EngineProcess.rajada = settings.get().rajada
+  EngineProcess.unicosComplemento = join(app.getPath('userData'), 'unicos-complemento.json')
   setGameTermsLang(settings.get().gameTerms)
   applyMarkerMode()
   ipcMain.handle('app:openLogs', () => shell.openPath(join(app.getPath('userData'), 'logs')))
@@ -1408,6 +1430,13 @@ if (firstInstance) app.whenReady().then(() => {
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     try { return { ok: true, value: await engine.request('golpes', {}) } } catch (err) { return { ok: false, error: (err as Error).message } }
   })
+  // 0.1.91 (P3, desenho do Leandro 24/12): pacotes do grafo de condições, só leitura; aplicar é um clique na tela
+  ipcMain.handle('build:pacotesGrafo', async (_e, trk: unknown, minDano: unknown, minDefesa: unknown) => {
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    const tracks = (Array.isArray(trk) ? trk : []).filter((t) => t && typeof t.group === 'number' && typeof t.active === 'number').map((t) => ({ group: t.group as number, active: t.active as number }))
+    const num = (v: unknown) => (typeof v === 'number' && isFinite(v) ? v : undefined)
+    try { return { ok: true, value: await engine.request('pacotes_grafo', { tracks, condData: COND_TEXT, minDano: num(minDano), minDefesa: num(minDefesa) }) } } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
   ipcMain.handle('build:pacotes', async (_e, trk: unknown) => {
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     const tracks = (Array.isArray(trk) ? trk : []).filter((t) => t && typeof t.group === 'number' && typeof t.active === 'number').map((t) => ({ group: t.group as number, active: t.active as number }))
@@ -1520,6 +1549,79 @@ if (firstInstance) app.whenReady().then(() => {
       return { ok: true, value: summary }
     } catch (err) { return { ok: false, error: (err as Error).message } }
   })
+  // 0.1.91 (P1, Leandro 19/12): Potencial = ranking com as caixas de estado ligadas (o teto), piso ao lado
+  ipcMain.handle('build:setPotencial', async (_e, on: unknown): Promise<Result<BuildSummary>> => {
+    settings.set({ ...settings.get(), potencial: on === true })
+    EngineProcess.potencial = on === true
+    paralelo.reiniciarCmp()
+    compra.fechar()
+    paralelo.mudou()
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try {
+      const r = await engine.request('set_potencial', { on: on === true })
+      log(`potencial: ${on === true ? 'ligado' : 'desligado'}`)
+      await recalcRanked()
+      const summary = r.summary ?? (await engine.request('summary', {}))
+      mainWindow?.webContents.send('build:summary', summary)
+      return { ok: true, value: summary }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  // 0.1.91 (P2): Build inteira = soma das skills de dano que não dividem o tempo com a principal
+  ipcMain.handle('build:setBuildInteira', async (_e, on: unknown): Promise<Result<BuildSummary>> => {
+    settings.set({ ...settings.get(), buildInteira: on === true })
+    EngineProcess.buildInteira = on === true
+    paralelo.reiniciarCmp()
+    compra.fechar()
+    paralelo.mudou()
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try {
+      const r = await engine.request('set_build_inteira', { on: on === true })
+      log(`build inteira: ${on === true ? 'ligado' : 'desligado'}`)
+      await recalcRanked()
+      const summary = r.summary ?? (await engine.request('summary', {}))
+      mainWindow?.webContents.send('build:summary', summary)
+      return { ok: true, value: summary }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  // 0.1.91 (P7): inimigo andando (fora do padrão)
+  ipcMain.handle('build:setInimigoAndando', async (_e, on: unknown): Promise<Result<BuildSummary>> => {
+    settings.set({ ...settings.get(), inimigoAndando: on === true })
+    EngineProcess.inimigoAndando = on === true
+    paralelo.reiniciarCmp()
+    compra.fechar()
+    paralelo.mudou()
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try {
+      const r = await engine.request('set_inimigo_andando', { on: on === true })
+      log(`inimigo andando: ${on === true ? 'ligado' : 'desligado'}`)
+      await recalcRanked()
+      const summary = r.summary ?? (await engine.request('summary', {}))
+      mainWindow?.webContents.send('build:summary', summary)
+      return { ok: true, value: summary }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  // 0.1.91 (P4 regra 3): lançamentos por rajada (0 = máximo da gema)
+  ipcMain.handle('build:setRajada', async (_e, nv: unknown): Promise<Result<BuildSummary>> => {
+    const n = typeof nv === 'number' && nv >= 1 ? Math.floor(nv) : 0
+    settings.set({ ...settings.get(), rajada: n })
+    EngineProcess.rajada = n
+    paralelo.reiniciarCmp()
+    compra.fechar()
+    paralelo.mudou()
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try {
+      const r = await engine.request('set_rajada', { n: n || null })
+      log(`rajada: ${n || 'máximo'}`)
+      await recalcRanked()
+      const summary = r.summary ?? (await engine.request('summary', {}))
+      mainWindow?.webContents.send('build:summary', summary)
+      return { ok: true, value: summary }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  ipcMain.handle('build:potencialInfo', async (): Promise<Result<PotencialInfo>> => {
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try { return { ok: true, value: await engine.request('potencial_info', { data: COND_TEXT }) } } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
   ipcMain.handle('build:setConditionsHonest', async (_e, on: unknown) => {
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     settings.set({ ...settings.get(), conditionsHonest: on === true })
@@ -1609,6 +1711,11 @@ if (firstInstance) app.whenReady().then(() => {
   ipcMain.handle('montar:tirarGrupo', (_e, group: unknown) => tenta(async () => {
     if (typeof group !== 'number') throw new Error('grupo inválido')
     return montarFeito(await builds!.montar('gem_group_remove', { group }))
+  }))
+  // 0.1.91 (P3): pacote com único: o texto do PoB do único (dos dados do PoB) vai direto para a parte
+  ipcMain.handle('montar:equiparRaw', (_e, raw: unknown, slot: unknown) => tenta(async () => {
+    if (typeof raw !== 'string' || !raw.trim() || typeof slot !== 'string') throw new Error('item ou parte inválidos')
+    return montarFeito(await builds!.montar('equip', { raw, slot }))
   }))
   ipcMain.handle('montar:equipar', (_e, text: unknown, slot: unknown) => tenta(async () => {
     if (typeof text !== 'string' || !text.trim() || typeof slot !== 'string') throw new Error('cole o texto do item e escolha a parte do equipamento')

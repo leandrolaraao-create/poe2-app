@@ -2,6 +2,7 @@
 import { GAME_TERMS_LANGS, gameTermsLang } from '@shared/gameTerms'
 import { FOCOS } from '@shared/foco'
 import { gemPt } from '@shared/gemNames'
+import type { PotencialInfo } from '@shared/engine'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { lerLink, type LinkGuia } from '@shared/linkGuia'
 import SemPersonagem from './SemPersonagem.vue'
@@ -138,6 +139,38 @@ async function setDanoNoAlvo(on: boolean): Promise<void> {
   if (r.ok && build.value) build.value = { ...build.value, summary: r.value }
 }
 const danoPartesLista = computed(() => danoPartesView(build.value?.summary.danoPartes))
+// 0.1.91 (P1, Leandro 19/12): Potencial (teto, sem tempo ativo) e a cadeia de interações da build
+async function setPotencial(on: boolean): Promise<void> {
+  const r = await window.app.setPotencial(on)
+  settings.value = await window.app.getSettings()
+  if (r.ok && build.value) build.value = { ...build.value, summary: r.value }
+  potInfo.value = null
+}
+async function setRajada(n: number): Promise<void> {
+  const r = await window.app.setRajada(n)
+  settings.value = await window.app.getSettings()
+  if (r.ok && build.value) build.value = { ...build.value, summary: r.value }
+}
+async function setInimigoAndando(on: boolean): Promise<void> {
+  const r = await window.app.setInimigoAndando(on)
+  settings.value = await window.app.getSettings()
+  if (r.ok && build.value) build.value = { ...build.value, summary: r.value }
+}
+async function setBuildInteira(on: boolean): Promise<void> {
+  const r = await window.app.setBuildInteira(on)
+  settings.value = await window.app.getSettings()
+  if (r.ok && build.value) build.value = { ...build.value, summary: r.value }
+}
+const potInfo = ref<PotencialInfo | null>(null)
+const potErro = ref('')
+async function verInteracoes(): Promise<void> {
+  potErro.value = ''
+  const r = await window.app.potencialInfo()
+  if (r.ok) potInfo.value = r.value
+  else potErro.value = r.error
+}
+const potEstados = computed(() => (Array.isArray(potInfo.value?.estados) ? potInfo.value!.estados : []))
+const lista = <T,>(x: T[] | Record<string, never> | undefined): T[] => (Array.isArray(x) ? x : [])
 function openLogs(): void { void window.app.openLogs() }
 async function loadDiag(): Promise<void> { diag.value = await window.app.getDiagnostics() }
 // Leandro 13/12: exportar o estado. Lê cada campo de cada aba (também as escondidas) com o título da seção e o rótulo.
@@ -644,6 +677,7 @@ onMounted(async () => {
         <div class="kvs">
           <div class="kv"><span class="k">Dano/s</span><span class="v why" title="por que esse número?" @click="ask('CombinedDPS')">{{ formatStat(build.summary.stats, 'CombinedDPS') }}</span></div>
           <div class="kv"><span class="k">Vida</span><span class="v why" title="por que esse número?" @click="ask('Life')">{{ formatStat(build.summary.stats, 'Life') }}</span></div>
+          <div v-if="build.summary.mana" class="kv" title="Lançando a skill principal sem parar: mana ÷ (custo por segundo − regeneração), números do PoB. Frasco e mana ao matar não entram."><span class="k">Mana sem parar</span><span class="v">{{ build.summary.mana.sustenta ? 'sustenta' : (build.summary.mana.segundos ?? 0).toFixed(1) + ' s' }}</span></div>
           <div class="kv"><span class="k">Escudo</span><span class="v why" title="por que esse número?" @click="ask('EnergyShield')">{{ formatStat(build.summary.stats, 'EnergyShield') }}</span></div>
           <div class="kv"><span class="k">Mana</span><span class="v why" title="por que esse número?" @click="ask('Mana')">{{ formatStat(build.summary.stats, 'Mana') }}</span><span class="muted mini">livre {{ formatStat(build.summary.stats, 'ManaUnreserved') }}</span></div>
           <div class="kv" title="ManaRegenRecovery do PoB: o PoB não separa regeneração dentro e fora de combate"><span class="k">Regen. mana</span><span class="v why" title="por que esse número?" @click="ask('ManaRegenRecovery')">{{ formatStat(build.summary.stats, 'ManaRegenRecovery') }}/s</span></div>
@@ -681,6 +715,50 @@ onMounted(async () => {
         <input type="checkbox" :checked="settings?.danoNoAlvo !== false" @change="setDanoNoAlvo(($event.target as HTMLInputElement).checked)" />
         Dano no alvo (somar as partes da habilidade)
       </label>
+      <label class="mini comojogo" title="Ligado: a conta liga as caixas de estado que uma build pode sustentar (crítico há pouco, disparou skill há pouco, Arcane Surge, preso, chocado, armadura quebrada, matou há pouco fora de chefe...), pela própria caixa do PoB. É o teto: o app não sabe quanto tempo o estado fica ativo no jogo, então não inventa tempo. Caixa que você marcou ou desmarcou no PoB é respeitada. Desligado: o PoB como está (o piso). Vale para o app inteiro.">
+        <input type="checkbox" :checked="settings?.potencial !== false" @change="setPotencial(($event.target as HTMLInputElement).checked)" />
+        Potencial (ligar os estados que a build pode sustentar; o piso aparece ao lado)
+      </label>
+      <label class="mini comojogo" title="Ligado: o dano soma, com a skill principal, cada skill que não divide o seu tempo com ela: disparada (Cast on Crit, Cast on Elemental Ailment...), de lacaio, de totem e persistente. Cada uma calculada pelo PoB como principal. Skill de uso à mão aparece com o dano dela, fora da soma, porque o app não sabe quanto do seu tempo vai nela. Se você marcou 'incluir no DPS total' no PoB, valem as suas marcas. Vale para o app inteiro.">
+        <input type="checkbox" :checked="settings?.buildInteira !== false" @change="setBuildInteira(($event.target as HTMLInputElement).checked)" />
+        Build inteira (somar as skills disparadas, de lacaio e persistentes)
+      </label>
+      <label class="mini comojogo" title="Ligado: a conta supõe o inimigo andando (no PoB, o sangramento dá +100% com o alvo andando). Fora do padrão porque chefe parado é o caso comum. Caixa que você marcou no PoB é respeitada.">
+        <input type="checkbox" :checked="settings?.inimigoAndando === true" @change="setInimigoAndando(($event.target as HTMLInputElement).checked)" />
+        Inimigo andando (sangramento dobra)
+      </label>
+      <div v-if="build?.summary?.rajada" class="mini" title="Skill de segurar e soltar: cada projétil solto em sequência dá mais dano que o anterior (dado da gema; o PoB não aplica). Quantos você solta por rajada é escolha sua; 0 = o máximo da gema.">
+        Lançamentos por rajada: <input type="number" min="0" :max="build.summary.rajada.maximo" :value="settings?.rajada || 0" style="width: 4em" @change="setRajada(Number(($event.target as HTMLInputElement).value))" />
+        (máximo {{ build.summary.rajada.maximo }}; +{{ build.summary.rajada.bonusPorAnterior }}% por projétil anterior; média ×{{ build.summary.rajada.fator.toFixed(3) }})
+      </div>
+      <div v-if="build?.summary?.mediaPorSegundo && !build.summary.mediaPorSegundo.comoMedia && build.summary.mediaPorSegundo.usosPorSeg" class="mini" title="O jogo marca esta skill para mostrar o golpe médio. Como ela é usada de novo e de novo, sem recarga, o app conta dano por segundo, como as outras.">
+        {{ build.summary.mediaPorSegundo.nome }}: golpe médio {{ gameNum(Math.round(build.summary.mediaPorSegundo.golpe || 0)) }} × {{ build.summary.mediaPorSegundo.usosPorSeg.toFixed(2) }} usos/s, contado como dano por segundo
+      </div>
+      <div v-else-if="build?.summary?.mediaPorSegundo?.comoMedia" class="mini muted">Esta skill tem {{ build.summary.mediaPorSegundo.motivo }}: o dano mostrado é o de um golpe, não por segundo.</div>
+      <div v-if="build?.summary?.lacaio" class="mini">Dano dos lacaios: <b>{{ gameNum(Math.round(build.summary.lacaio.total)) }}/s</b> = {{ gameNum(Math.round(build.summary.lacaio.porLacaio)) }} por lacaio × {{ build.summary.lacaio.lacaios }} ativos (o teto: todos no alvo)</div>
+      <div v-if="build?.summary?.buildInteira" class="mini">Dano da build inteira: <b>{{ gameNum(Math.round(build.summary.buildInteira.total)) }}/s</b>
+        = <span v-for="(p, i) in build.summary.buildInteira.partes" :key="i"><template v-if="i > 0"> · </template><span :class="{ muted: !p.principal && !p.soma }" :title="p.motivo || ''">{{ p.nome }} {{ gameNum(Math.round(p.dps)) }}{{ !p.principal && !p.soma ? ' (fora da soma)' : '' }}</span></span>
+      </div>
+      <div class="mini">
+        <button class="mini" @click="verInteracoes">Ver interações da build</button>
+        <span v-if="potErro" class="muted"> {{ potErro }}</span>
+      </div>
+      <div v-if="potInfo" class="mini interacoes">
+        <div>Tudo ligado: <b>{{ potInfo.dpsTudoLigado !== undefined ? gameNum(Math.round(potInfo.dpsTudoLigado)) + '/s' : 'sem dado' }}</b> · piso (sem esses estados): <b>{{ potInfo.dpsPiso !== undefined ? gameNum(Math.round(potInfo.dpsPiso)) + '/s' : 'sem dado' }}</b>{{ potInfo.contraChefe ? ' · contra chefe: "matou há pouco" fica fora' : '' }}</div>
+        <div v-if="build?.summary?.empalamento">Empalamento (regra do glossário do jogo, já no total):
+          <b>{{ build.summary.empalamento.dps > 0 ? gameNum(Math.round(build.summary.empalamento.dps)) + '/s' : '0' }}</b>
+          <span v-if="build.summary.empalamento.dps > 0"> · {{ build.summary.empalamento.extracoesPorSeg?.toFixed(2) }} extrações/s
+            ({{ (build.summary.empalamento.produtores || []).map((p: any) => p.nome + ': ' + p.motivo).join('; ') }} → {{ (build.summary.empalamento.extratores || []).map((x: any) => x.nome).join(', ') }})</span>
+          <span v-else> · {{ build.summary.empalamento.motivo }}</span>
+        </div>
+        <div v-for="x in potEstados" :key="x.var" class="interacao">
+          <b>{{ x.rotulo }}</b>{{ x.caixaDaPessoa !== undefined ? (x.caixaDaPessoa ? ' (marcada por você)' : ' (desmarcada por você)') : '' }}:
+          <template v-if="lista(x.consumidores).length">depende disso: {{ lista(x.consumidores).map((c) => c.nome).join(', ') }}.</template>
+          <template v-else>nada na build depende disso.</template>
+          <template v-if="lista(x.fontes).length"> Fonte na build: {{ [...new Set(lista(x.fontes).map((f) => f.nome))].join(', ') }}.</template>
+          <template v-else> <span class="aviso">Sem fonte na build</span>: o número com Potencial conta, mas falta uma peça que produza isso.</template>
+        </div>
+      </div>
       <div v-if="danoPartesLista.length" class="mini muted">
         <div v-for="(p, i) in danoPartesLista" :key="'dpl' + i">{{ p.conta ? '✓' : '·' }} {{ p.rotulo }}: {{ p.valor === undefined ? 'sem dado' : gameNum(Math.round(p.valor)) + '/s' }} — {{ p.nota }}</div>
         <div v-if="danoPartesLista.filter((p) => p.conta).length > 1">O painel do jogo mostra só a parte 1 (conferido no Emaranhar: 138 = só as fissuras). As outras partes com ✓ o app soma a mais, por isso o número de cima passa o do jogo.</div>
@@ -793,4 +871,7 @@ strong, b { color: var(--ouro-claro); }
 .erro { color: var(--perda); }
 .stats th { text-align: left; padding-right: 1rem; }
 .comojogo { display: block; margin: 4px 0 8px; }
+.interacoes { margin: 4px 0 8px; }
+.interacao { margin: 2px 0; }
+.interacoes .aviso { color: var(--warn, #c9a227); }
 </style>
