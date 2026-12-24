@@ -499,6 +499,8 @@ export type ExplainStat = 'CombinedDPS' | 'Life' | 'EnergyShield' | 'Mana' | 'Sp
 /** 0.1.85: uma parte da skill (conjunto de stats do PoB) e o que o app fez com ela no dano no alvo */
 export interface DanoParte {
   indice: number
+  /** 0.1.91 (P4): limite de instâncias (máximo ao mesmo tempo / tempo de vida) */
+  limite?: { maximo: number; stat?: string; vida: number; usosPorSeg: number; porSeg: number }
   rotulo?: string
   /** principal | soma | condicao | repeticao | outros_alvos | alternativa | sem_dado */
   tipo: string

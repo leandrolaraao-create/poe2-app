@@ -1735,6 +1735,28 @@ local function statConst(ge, idx, nome)
 		for _, cs in ipairs(ss2.constantStats or {}) do if cs[1] == nome then return cs[2] end end
 	end
 end
+-- 0.1.91 (P4, regra 2: limite de instâncias, global): parte que só nasce de uma instância limitada (ex.: Aftershock
+-- do Earthquake: "Cannot create Jagged Ground if you already have the maximum number of active patches") não repete
+-- mais que máximo / tempo de vida. Máximo = stat "base_number_of_*_allowed" da própria gema no nível dela (dados do
+-- jogo); tempo = "base_skill_detonation_time" da parte (o golpe vem no fim) ou a duração que o PoB calcula para a parte.
+-- Totens, armadilhas, minas e maldições ficam fora: o PoB já tem a conta deles.
+local LIMITE_FORA = { totems = true, traps = true, remote_mines = true, curses = true }
+local function limiteDaParte(ge, idx, lv)
+	local function procura(ss)
+		for i, st in ipairs(ss and ss.stats or {}) do
+			local nome = st:match("^base_number_of_(.+)_allowed$")
+			if nome and not LIMITE_FORA[nome] and ss.levels and ss.levels[lv] and tonumber(ss.levels[lv][i]) then return tonumber(ss.levels[lv][i]), st end
+		end
+		for _, cs in ipairs(ss and ss.constantStats or {}) do
+			local nome = cs[1]:match("^base_number_of_(.+)_allowed$")
+			if nome and not LIMITE_FORA[nome] then return tonumber(cs[2]), cs[1] end
+		end
+	end
+	local ss = ge.statSets and ge.statSets[idx]
+	local m, st = procura(ss)
+	if not m then for _, s2 in ipairs(ge.statSets or {}) do m, st = procura(s2); if m then break end end end
+	return m, st
+end
 local estadosCache -- estados que a build aplica (grafo de condições), por pedido
 partesNoEnv = function(env, override)
 	local ms = env.player.mainSkill
@@ -1788,6 +1810,20 @@ partesNoEnv = function(env, override)
 						end
 					else
 						item.dps = numOk(o2.CombinedDPS) and o2.CombinedDPS or nil
+						-- P4 regra 2: limite de instâncias
+						local maxI, stI = limiteDaParte(ge, p.indice, ae.level)
+						if item.dps and maxI and maxI > 0 then
+							local det = tonumber(statConst(ge, p.indice, "base_skill_detonation_time"))
+							local vida = (det and det > 0) and det / 1000 or (numOk(o2.Duration) and o2.Duration or nil)
+							local usos = (numOk(o2.HitSpeed) and o2.HitSpeed) or (numOk(o2.Speed) and o2.Speed) or nil
+							if vida and usos then
+								local teto = maxI / vida
+								if teto < usos then
+									item.dps = item.dps * teto / usos
+									item.limite = { maximo = maxI, stat = stI, vida = vida, usosPorSeg = usos, porSeg = teto }
+								end
+							end
+						end
 					end
 				end
 				if item.dps then
