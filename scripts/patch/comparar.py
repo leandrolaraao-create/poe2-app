@@ -353,8 +353,16 @@ ligacoes = [liga(k, gB[k], "nova") for k in sorted(gB) if k not in gA and not te
 ligacoes += [liga(k, gA[k], "removida") for k in sorted(gA) if k not in gB and not tem(tB, k[2], gA[k]["texto"])]
 estados = {k: v for k, v in {**cA["estados"], **cB["estados"]}.items()}
 
+# para o app achar na build quem aplica e quem consome os estados que mudaram: nome da gema -> efeitos do grafo
+estadosLig = {l["estado"] for l in ligacoes}
+noGrafo = {e["chave"].split(":", 1)[1] for c in (cA, cB) for p in ("aplica", "consome") for e in c[p] if e["estado"] in estadosLig and e["chave"].startswith("skill:")}
+gemaIds = {}
+for g in nF["gemas"].values():
+    ids = [e for e in g["efeitos"] if e in noGrafo]
+    if ids: gemaIds[g["nome"]] = sorted(set(gemaIds.get(g["nome"], []) + ids))
+
 saida = {"de": ler(VELHA, "versao.json"), "para": ler(NOVA, "versao.json"), "skills": skills, "semTexto": semTexto, "nos": nos, "mods": mods,
-         "modsNovos": len(modsNovos), "bases": bases, "unicos": unicos, "glossario": glossario, "ligacoes": ligacoes, "estados": estados}
+         "modsNovos": len(modsNovos), "bases": bases, "unicos": unicos, "glossario": glossario, "ligacoes": ligacoes, "estados": {k: v for k, v in estados.items() if k in estadosLig}, "gemaIds": gemaIds}
 with open(SAIDA, "w", encoding="utf-8") as f:
     json.dump(saida, f, ensure_ascii=False, separators=(",", ":"))
     f.write("\n")
