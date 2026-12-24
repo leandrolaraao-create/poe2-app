@@ -33,3 +33,22 @@ describe.skipIf(!hasTestEngine())('P7: lacaios e inimigo andando', () => {
     expect(bleed(volta.stats)).toBeCloseTo(bleed(parado), 6)
   }, 300000)
 })
+
+// 0.1.91 (P6): Loyal Pack, "Summon 2 additional Infernal Hounds" (texto do nó; o PoB não lê). Lacaio persistente que
+// revive: invocados = ativos, então o limite de lacaios ativos da skill sobe 2.
+describe.skipIf(!hasTestEngine())('C2: Loyal Pack', () => {
+  const e = new EngineProcess(testEnginePaths(), 300000)
+  const req = ((c: string, p: object) => e.request(c as never, p as never)) as any
+  beforeAll(async () => { await e.start() }, 300000)
+  afterAll(() => e.stop())
+
+  it('pegar Loyal Pack: Infernal Hound passa de N para N + 2 lacaios e o dano sobe na mesma proporção', async () => {
+    await req('load_xml', { xml: readFileSync(resolve(__dirname, '../bench/builds/infernalist-lacaios-minionliger-poeninja.xml'), 'utf8') })
+    const s = await req('summary', {})
+    const r = await req('tree_alloc', { id: 10694 })
+    const d = r.summary ?? await req('summary', {})
+    expect(d.lacaio.lacaios).toBe(s.lacaio.lacaios + 2)
+    expect(d.lacaio.porLacaio).toBeCloseTo(s.lacaio.porLacaio, 6)
+    expect(d.stats.CombinedDPS).toBeCloseTo(s.stats.CombinedDPS * (s.lacaio.lacaios + 2) / s.lacaio.lacaios, 3)
+  }, 300000)
+})

@@ -103,12 +103,25 @@ do
 	-- Shredding Force: contra um alvo (chefe) só ele pode estar preso = 1 vez; contra vários = sem dado (conta 1).
 	forma("shredding-force", "^(%d+)%% increased critical damage bonus for each enemy you've pinned in the past 8 seconds$", "texto do nó; contador = 1 (chefe único)",
 		function(n) return { modLib.createMod("CritMultiplier", "INC", tonumber(n), "", 0, 0, { type = "ActorCondition", actor = "enemy", var = "Pinned" }) } end)
+	-- Loyal Pack (Infernalist): "Summon 2 additional Infernal Hounds". Forma: "summon N additional <X>s" sem "with <skill>",
+	-- quando existe a skill "Summon <X>" de lacaio persistente (que revive: o número invocado é o número ativo). Soma N ao
+	-- limite de lacaios ativos dessa skill. Com "with <skill>" (ex.: Summon Skeletons, que invoca por uso) = sem dado.
+	forma("lacaios-adicionais", "^summon (%d+) additional ([%a' ]-)s$", "texto da linha; limite = invocados (lacaio persistente)",
+		function(n, x)
+			local alvo = "summon " .. tostring(x)
+			for _, ge in pairs(data.skills or {}) do
+				if type(ge.name) == "string" and ge.name:lower() == alvo and ge.skillTypes and ge.skillTypes[SkillType.Persistent] and ge.skillTypes[SkillType.CreatesMinion] and not ge.support then
+					return { modLib.createMod("ActiveMinionLimit", "BASE", tonumber(n), "", 0, 0, { type = "SkillName", skillName = ge.name }) }
+				end
+			end
+		end)
 	function C2.ler(line)
 		local l = tostring(line or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
 		for _, f in ipairs(C2.formas) do
 			local caps = { l:match(f.padrao) }
 			if #caps > 0 then
-				local mods = f.fazer(caps[1] ~= l and caps[1] or nil)
+				local mods = f.fazer(unpack(caps[1] ~= l and caps or {}))
+				if not mods then return nil end
 				for _, m in ipairs(mods) do m.regraApp = "linha lida pelo app: " .. f.id .. " (fonte: " .. f.fonte .. ")" end
 				return mods, f
 			end
@@ -121,6 +134,29 @@ do
 		local mods = C2.ler(line)
 		if mods then return mods, nil end
 		return list, extra
+	end
+	-- Stats de buff que o PoB lista na gema (com os valores por nível, dados do jogo) e não mapeia. Forma global:
+	-- "<nome>_bleeding_effect_granted_+%" = aumento do efeito (magnitude) do sangramento enquanto o buff está ativo
+	-- (mesmo mod que o PoB usa para "active_skill_bleeding_effect_+%_final": AilmentMagnitude com Bleed).
+	-- Ex.: Herald of Blood 1.0 ("While active, Bleeding deals increased damage"), 7% no nível 1 a 26% no 20.
+	C2.statsGemas = {}
+	do
+		local FORMAS_STAT = {
+			{ "_bleeding_effect_granted_%+%%$", function(ge) return modLib.createMod("AilmentMagnitude", "INC", nil, ge.modSource, 0, KeywordFlag.Bleed, { type = "GlobalEffect", effectType = "Buff", effectName = ge.name }) end },
+		}
+		for _, ge in pairs(data.skills or {}) do
+			for _, ss in ipairs(ge.statSets or {}) do
+				for _, st in ipairs(ss.stats or {}) do
+					for _, f in ipairs(FORMAS_STAT) do
+						if st:match(f[1]) and ss.statMap and rawget(ss.statMap, st) == nil and not data.skillStatMap[st] then
+							rawset(ss.statMap, st, { f[2](ge) })
+							ge.hasGlobalEffect = true
+							C2.statsGemas[#C2.statsGemas + 1] = { skill = ge.name, stat = st }
+						end
+					end
+				end
+			end
+		end
 	end
 	-- árvores carregadas antes (a do arranque): nós com a forma e sem o mod recebem o mod na lista do nó
 	function C2.naArvore(tree)
@@ -415,7 +451,19 @@ local function lacaioNoEnv(env)
 	if type(o.CombinedDPS) == "number" and o.CombinedDPS > 0 then return end
 	local porUm = (type(mo.CombinedDPS) == "number" and mo.CombinedDPS > 0 and mo.CombinedDPS) or (type(mo.TotalDPS) == "number" and mo.TotalDPS > 0 and mo.TotalDPS) or nil
 	if not porUm or porUm ~= porUm or porUm == math.huge then return end
-	local n = (type(o.ActiveMinionLimit) == "number" and o.ActiveMinionLimit > 0) and o.ActiveMinionLimit or 1
+	local n = (type(o.ActiveMinionLimit) == "number" and o.ActiveMinionLimit > 0) and o.ActiveMinionLimit or nil
+	if not n then
+		-- lacaio sem limite no PoB (Infernal Hound): base = stat "number_of_*_allowed" da gema (dado do jogo) ou 1,
+		-- mais o "ActiveMinionLimit" somado na skill (ex.: Loyal Pack, lido pela C2)
+		local base = 1
+		local ge = ms.activeEffect and ms.activeEffect.grantedEffect
+		for _, ss in ipairs(ge and ge.statSets or {}) do
+			for _, cs in ipairs(ss.constantStats or {}) do
+				if cs[1]:match("^number_of_.+_allowed$") and tonumber(cs[2]) and tonumber(cs[2]) > 0 then base = tonumber(cs[2]) end
+			end
+		end
+		n = math.max(1, math.floor(base + (ms.skillModList and ms.skillModList:Sum("BASE", ms.skillCfg, "ActiveMinionLimit") or 0)))
+	end
 	o.CombinedDPSJogador = o.CombinedDPS
 	o.CombinedDPS = porUm * n
 	o.Lacaio = { porLacaio = porUm, lacaios = n, total = porUm * n, nome = ms.minion.minionData and ms.minion.minionData.name }
@@ -464,6 +512,54 @@ local function rajadaNoEnv(env)
 	o.Rajada = { porRajada = n, maximo = maxN, bonusPorAnterior = v, fator = fator, dps = extra, escolhido = Pot.rajada ~= nil }
 	o.CombinedDPS = o.CombinedDPS + extra
 end
+-- 0.1.91 (P7): skill que o PoB mostra como golpe médio (stat do jogo "base_skill_show_average_damage_instead_of_dps":
+-- Viper Strike, Sunder e outras). O PoB faz o CombinedDPS = dano médio de UM golpe, sem veneno/sangramento por segundo,
+-- e o app comparava isso com dano por segundo. Regra global: se a skill é usada à mão de novo e de novo (sem recarga,
+-- não disparada, não canalizada) e o PoB dá os usos por segundo, conta como dano por segundo (a mesma conta do PoB
+-- sem a marca). Com recarga, disparada ou canalizada = continua golpe médio (usos por segundo = sem dado).
+C2.Media = {}
+function C2.Media.noEnv(env)
+	local ms = env.player.mainSkill
+	local sd = ms and ms.skillData
+	if not (sd and sd.showAverage) then return end
+	local st = ms.skillTypes or {}
+	local ge = ms.activeEffect and ms.activeEffect.grantedEffect
+	local lv = ge and ge.levels and ms.activeEffect.level and ge.levels[ms.activeEffect.level]
+	local recarga = (lv and lv.cooldown) or sd.cooldown
+	-- só skill de dano usada à mão (ataque, ou feitiço de dano); buff, aura e persistente ficam como o PoB deixa
+	if not (st[SkillType.Attack] or (st[SkillType.Spell] and st[SkillType.Damage])) or st[SkillType.Buff] or st[SkillType.Persistent] or st[SkillType.OngoingSkill] then return end
+	if (recarga and recarga > 0) or st[SkillType.Triggered] or st[SkillType.Channel] or ms.skillFlags and ms.skillFlags.triggered then
+		C2.Media.ultimo = { comoMedia = true, motivo = (recarga and recarga > 0) and "recarga" or "disparada/canalizada" }
+		return
+	end
+	sd.showAverage = false
+	-- o PoB refaz o skillData a partir dos mods "SkillData" durante a conta: o último da lista vale. A lista de mods
+	-- e as marcas da skill ficam guardadas entre contas (a do PoB sozinho também): o mod sai e as marcas voltam depois.
+	local mod
+	if ms.skillModList then
+		mod = modLib.createMod("SkillData", "LIST", { key = "showAverage", value = false }, "app: golpe médio por segundo")
+		ms.skillModList:AddMod(mod)
+	end
+	local ss = ms.activeEffect and (env.mode == "CALCS" and ms.activeEffect.statSetCalcs or ms.activeEffect.statSet)
+	local fl = ss and ss.skillFlags
+	C2.Media.ultimo = { comoMedia = false, nome = ge and ge.name, ms = ms, mod = mod, flags = fl, antes = fl and { showAverage = fl.showAverage, notAverage = fl.notAverage } }
+end
+function C2.Media.depois(env)
+	local o = env.player.output
+	local u = C2.Media.ultimo
+	if u and u.mod and u.ms and u.ms.skillModList then
+		local l = u.ms.skillModList
+		for i = #l, 1, -1 do if l[i] == u.mod then table.remove(l, i) end end
+	end
+	if u and u.flags and u.antes then u.flags.showAverage, u.flags.notAverage = u.antes.showAverage, u.antes.notAverage end
+	if C2.Media.ultimo and C2.Media.ultimo.comoMedia == false then
+		local usos = (type(o.HitSpeed) == "number" and o.HitSpeed > 0 and o.HitSpeed) or (type(o.Speed) == "number" and o.Speed > 0 and o.Speed) or nil
+		o.MediaPorSegundo = { golpe = o.AverageDamage, usosPorSeg = usos, dps = o.CombinedDPS, nome = C2.Media.ultimo.nome }
+	elseif C2.Media.ultimo then
+		o.MediaPorSegundo = { comoMedia = true, motivo = C2.Media.ultimo.motivo }
+	end
+	C2.Media.ultimo = nil
+end
 local painelModo = false
 local function calcUmaVez(override)
 	C2.naArvore(build.spec and build.spec.tree)
@@ -476,8 +572,10 @@ local function calcUmaVez(override)
 		manaCheia(env)
 		Pot.noEnv(env)
 		Pot.andandoNoEnv(env)
+		C2.Media.noEnv(env)
 		env.override = override or {}
 		calcs.perform(env)
+		C2.Media.depois(env)
 		lacaioNoEnv(env)
 		aftershockNoEnv(env)
 		rajadaNoEnv(env)
@@ -958,6 +1056,8 @@ function commands.summary()
 		aftershock = env.player.output.Aftershock,
 		-- 0.1.91 (P4 regra 3): segurar e soltar (bônus por projétil anterior, lançamentos por rajada)
 		rajada = env.player.output.Rajada,
+		-- 0.1.91 (P7): golpe médio do PoB contado como dano por segundo (ou o motivo de seguir como golpe)
+		mediaPorSegundo = env.player.output.MediaPorSegundo,
 		-- 0.1.91 (P8): fora de stats (números do app, não do PoB; os testes app = PoB comparam stats)
 		mana = env.player.output.ManaCustoPorSeg and { segundos = env.player.output.SegundosDeMana, custoPorSeg = env.player.output.ManaCustoPorSeg, sustenta = env.player.output.ManaSustenta or nil } or nil,
 		inimigoAndando = Pot.andando and (build.configTab.input.conditionEnemyMoving == nil) or nil,
@@ -4597,6 +4697,73 @@ do
 	end
 end
 
+-- 0.1.91 (P0b parte 3): complemento de únicos que o PoB deste motor não tem. Só entra texto de item REAL: Ctrl+C do
+-- jogo ou texto de anúncio da API do trade oficial (fonte gravada junto). Nada escrito à mão. O PoB lê o texto do item
+-- (o mesmo leitor do "colar item" do PoB); os valores são os do item copiado (faixa = sem dado). Único que o PoB já
+-- tem fica com o do PoB (o do complemento sai da lista). Arquivos: engine/unicos-complemento.json (vai com o motor) e
+-- o da pessoa (POE2_UNICOS_COMPLEMENTO, guardado pelo app).
+do
+	local Comp = { nomes = {}, aceitos = {} }
+	local function nomesDoPoB()
+		local t = {}
+		for tipo, l in pairs(data.uniques) do
+			if tipo ~= "complemento" and type(l) == "table" then
+				for _, raw in pairs(l) do
+					local nome = type(raw) == "string" and raw:match("^%s*([^\n]-)%s*\n")
+					if nome then t[nome] = true end
+				end
+			end
+		end
+		return t
+	end
+	function Comp.adicionar(itens)
+		local pob = nomesDoPoB()
+		data.uniques.complemento = data.uniques.complemento or {}
+		local aceitos, recusados = {}, {}
+		for _, it in ipairs(itens or {}) do
+			local fonte = tostring(it.fonte or "")
+			local texto = tostring(it.texto or ""):gsub("\r\n", "\n")
+			local motivo
+			if fonte ~= "ctrlc" and fonte ~= "trade" then motivo = "fonte não aceita (só Ctrl+C do jogo ou anúncio do trade oficial)" end
+			local ok, item = false, nil
+			if not motivo then ok, item = pcall(function() return new("Item"):Item(texto) end) end
+			if not motivo and not (ok and item and item.base) then motivo = "o PoB não leu o texto do item" end
+			if not motivo and item.rarity ~= "UNIQUE" then motivo = "não é único" end
+			local nome = item and (item.title or item.name)
+			if not motivo and pob[nome] then motivo = "o PoB já tem este único (fica o do PoB)" end
+			if not motivo and Comp.nomes[nome] then motivo = "já está no complemento" end
+			if motivo then
+				recusados[#recusados + 1] = { nome = nome, motivo = motivo }
+			else
+				local raw = item:BuildRaw():gsub("^Rarity: [^\n]*\n", "")
+				data.uniques.complemento[#data.uniques.complemento + 1] = raw
+				Comp.nomes[nome] = fonte
+				aceitos[#aceitos + 1] = { nome = nome, base = item.baseName, fonte = fonte }
+				Comp.aceitos[#Comp.aceitos + 1] = aceitos[#aceitos]
+				if main and main.uniqueDB and main.uniqueDB.list then main.uniqueDB.list[nome] = new("Item"):Item("Rarity: UNIQUE\n" .. raw) end
+			end
+		end
+		for k in pairs(uniqCache) do uniqCache[k] = nil end
+		return aceitos, recusados
+	end
+	local function lerArquivo(caminho)
+		if not caminho or caminho == "" then return end
+		local f = io.open(caminho, "rb")
+		if not f then return end
+		local ok, raw = pcall(json.decode, f:read("*a"))
+		f:close()
+		if ok and type(raw) == "table" and type(raw.itens) == "table" then Comp.adicionar(raw.itens) end
+	end
+	local dir = (debug.getinfo(1, "S").source or ""):match("^@(.*[/\\])") or "./"
+	lerArquivo(dir .. "unicos-complemento.json")
+	lerArquivo(os.getenv("POE2_UNICOS_COMPLEMENTO"))
+	-- p.itens = { { fonte = "ctrlc"|"trade", texto } }: confere e aplica neste motor (o app grava o arquivo da pessoa)
+	function commands.unicos_complemento(p)
+		local aceitos, recusados = Comp.adicionar(p and p.itens)
+		return { aceitos = aceitos, recusados = recusados, total = Comp.aceitos }
+	end
+end
+
 -- E5b: quanto a restrição custa. Mede, contra a build de agora, cada único que a pessoa deixou de fora nas partes
 -- escolhidas (só informação: nada é trocado). Devolve os melhores pela nota.
 function commands.unique_custo(p)
@@ -6390,8 +6557,10 @@ local function explainEnv(p)
 		manaCheia(env)
 		Pot.noEnv(env)
 		Pot.andandoNoEnv(env)
+		C2.Media.noEnv(env)
 		env.override = override or {}
 		calcs.perform(env)
+		C2.Media.depois(env)
 		lacaioNoEnv(env)
 		aftershockNoEnv(env)
 		rajadaNoEnv(env)

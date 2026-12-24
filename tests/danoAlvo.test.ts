@@ -61,8 +61,10 @@ describe.skipIf(!hasTestEngine())('dano no alvo: partes da habilidade', () => {
     expect(after?.limite?.vida).toBe(4)
     expect(after?.limite?.porSeg).toBeCloseTo(0.5, 6)
     expect(after!.limite!.usosPorSeg).toBeGreaterThan(0.5)
-    expect(s.stats.CombinedDPS).toBeGreaterThan(750)
-    expect(s.stats.CombinedDPS).toBeLessThan(950)
+    // o PoB mostra o Aftershock como golpe médio; o app conta por segundo (P7) antes de aplicar o limite:
+    // 0,5 Aftershock/s × golpe + o sangramento dele, sobre o Impact (275/s)
+    expect(s.stats.CombinedDPS).toBeGreaterThan(950)
+    expect(s.stats.CombinedDPS).toBeLessThan(1100)
   }, 120000)
 
   // 0.1.91 (P4, regra 1): condição com taxa. Boneshatter: a onda de choque vem do atordoamento pesado; conta na fração

@@ -731,6 +731,10 @@ onMounted(async () => {
         Lançamentos por rajada: <input type="number" min="0" :max="build.summary.rajada.maximo" :value="settings?.rajada || 0" style="width: 4em" @change="setRajada(Number(($event.target as HTMLInputElement).value))" />
         (máximo {{ build.summary.rajada.maximo }}; +{{ build.summary.rajada.bonusPorAnterior }}% por projétil anterior; média ×{{ build.summary.rajada.fator.toFixed(3) }})
       </div>
+      <div v-if="build?.summary?.mediaPorSegundo && !build.summary.mediaPorSegundo.comoMedia && build.summary.mediaPorSegundo.usosPorSeg" class="mini" title="O jogo marca esta skill para mostrar o golpe médio. Como ela é usada de novo e de novo, sem recarga, o app conta dano por segundo, como as outras.">
+        {{ build.summary.mediaPorSegundo.nome }}: golpe médio {{ gameNum(Math.round(build.summary.mediaPorSegundo.golpe || 0)) }} × {{ build.summary.mediaPorSegundo.usosPorSeg.toFixed(2) }} usos/s, contado como dano por segundo
+      </div>
+      <div v-else-if="build?.summary?.mediaPorSegundo?.comoMedia" class="mini muted">Esta skill tem {{ build.summary.mediaPorSegundo.motivo }}: o dano mostrado é o de um golpe, não por segundo.</div>
       <div v-if="build?.summary?.lacaio" class="mini">Dano dos lacaios: <b>{{ gameNum(Math.round(build.summary.lacaio.total)) }}/s</b> = {{ gameNum(Math.round(build.summary.lacaio.porLacaio)) }} por lacaio × {{ build.summary.lacaio.lacaios }} ativos (o teto: todos no alvo)</div>
       <div v-if="build?.summary?.buildInteira" class="mini">Dano da build inteira: <b>{{ gameNum(Math.round(build.summary.buildInteira.total)) }}/s</b>
         = <span v-for="(p, i) in build.summary.buildInteira.partes" :key="i"><template v-if="i > 0"> · </template><span :class="{ muted: !p.principal && !p.soma }" :title="p.motivo || ''">{{ p.nome }} {{ gameNum(Math.round(p.dps)) }}{{ !p.principal && !p.soma ? ' (fora da soma)' : '' }}</span></span>
