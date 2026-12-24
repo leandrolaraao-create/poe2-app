@@ -6,6 +6,9 @@
 // Por isso a CHANCE de um mod aleatório é "sem dado": nunca é calculada nem suposta. O que é certo (essência, liga, lado do
 // presságio, menor nível) entra na conta; do resto sai só aritmética: quantos usos cabem no preço do item pronto.
 
+import type { CambioTabela } from './cambio'
+import type { Anuncio, FiltroTrade } from './tradeLink'
+
 export type Lado = 'P' | 'S'
 export interface ModCraft {
   id: string
@@ -19,7 +22,8 @@ export interface ModCraft {
   /** tag e 1 (nasce) ou 0; vale a 1ª tag que a base tem */
   w: [string, number][]
   t: string[]
-  h: string[]
+  /** ids do mod no trade oficial e a linha de cada um */
+  h: [string, string][]
 }
 export interface BaseCraft { n: [string, ...string[]]; c: string; t: string[]; d: number }
 export interface EssenciaCraft {
@@ -171,8 +175,11 @@ export interface CaminhoCraft {
   certos: PassoCaminho[]
   /** soma dos certos; undefined = falta preço de algum */
   custoCerto?: number
+  /** troca de um mod errado com o item cheio: Chaos Orb (tira 1 e põe 1) ou Annulment + Exalted, em exalted; vazio = sem preço */
+  trocas: { nome: string; custo: number }[]
   /** o que sobra para a sorte, um por mod desejado */
-  sorte: { mod: string; texto: string; uso: PassoCaminho[]; custoUso?: number; tipos: number }[]
+  sorte: { mod: string; texto: string; lado: Lado; moeda: PassoCaminho; /** tipos de mod que podem vir sem presságio (os dois lados) */ tipos: number
+    /** opcional: o presságio que prende o lado, o custo de um uso com ele e quantos tipos sobram */ pressagio: PassoCaminho; custoCom?: number; tiposCom: number }[]
   semPreco: string[]
 }
 
@@ -193,12 +200,15 @@ export function caminhos(c: Craft, a: AlvoCraft, nivel: NivelMoeda, preco: Preco
     }
     const familias = new Set(ganho?.f ?? [])
     const sorte = desejados.filter((m) => !ganho || !c.serve(ganho, m)).map((m) => {
-      const uso = [passo(c.moeda('exalted', nivelDe(c, 'exalted', nivel, [m]), a.ilvl).nome, 'põe 1 mod ao acaso'), passo(PRESSAGIO.exaltar[m.g], `garante que o mod seja ${LADO[m.g]}`)]
-      return { mod: m.id, texto: m.t.join(' / '), uso, custoUso: somar(uso), tipos: c.contar(b, a.ilvl, m.g, familias) }
+      const moeda = passo(c.moeda('exalted', nivelDe(c, 'exalted', nivel, [m]), a.ilvl).nome, 'põe 1 mod ao acaso')
+      const pressagio = passo(PRESSAGIO.exaltar[m.g], `garante que o mod seja ${LADO[m.g]}`)
+      return { mod: m.id, texto: m.t.join(' / '), lado: m.g, moeda, tipos: c.contar(b, a.ilvl, undefined, familias), pressagio, custoCom: somar([moeda, pressagio]), tiposCom: c.contar(b, a.ilvl, m.g, familias) }
     })
+    const chaos = preco('Chaos Orb'), anular = preco('Orb of Annulment'), ex = preco('Exalted Orb')
+    const trocas = [...(chaos !== undefined ? [{ nome: 'trocar com Chaos Orb', custo: chaos }] : []), ...(anular !== undefined && ex !== undefined ? [{ nome: 'Annulment + Exalted', custo: anular + ex }] : [])]
     return {
-      garantida: e?.id, titulo: e ? e.n[0] : 'Sem essência', certos, custoCerto: somar(certos), sorte,
-      semPreco: [...new Set([...certos, ...sorte.flatMap((s) => s.uso)].filter((p) => p.preco === undefined).map((p) => p.nome))]
+      garantida: e?.id, titulo: e ? e.n[0] : 'Sem essência', certos, custoCerto: somar(certos), trocas, sorte,
+      semPreco: [...new Set([...certos, ...sorte.flatMap((s) => [s.moeda, s.pressagio])].filter((p) => p.preco === undefined).map((p) => p.nome))]
     }
   }
   const out: CaminhoCraft[] = []
@@ -217,10 +227,12 @@ export function caminhos(c: Craft, a: AlvoCraft, nivel: NivelMoeda, preco: Preco
 export interface Comparacao {
   veredito: 'craft' | 'comprar' | 'depende' | 'sem-dado'
   texto: string
-  /** usos que cabem, por mod que depende da sorte */
-  usos?: { mod: string; texto: string; n: number }[]
+  /** teto de tentativas (1 mod ao acaso cada) que cabem no preço pronto, para todos os mods que faltam */
+  usos?: number
+  /** por mod: usos com o presságio do lado, deixando 1 uso simples para cada um dos outros */
+  usosCom?: { mod: string; n: number }[]
 }
-const n2 = (v: number) => v.toLocaleString('pt-BR', { maximumFractionDigits: v >= 100 ? 0 : v >= 10 ? 1 : 2 })
+export const numEx = (v: number): string => v.toLocaleString('pt-BR', { maximumFractionDigits: v >= 100 ? 0 : v >= 10 ? 1 : v >= 0.1 ? 2 : 4 })
 
 /** Craft ou trade: pronto = preço do item pronto e base = preço da base vazia, em exalted. */
 export function comparar(k: CaminhoCraft, pronto?: number, base?: number): Comparacao {
@@ -228,17 +240,57 @@ export function comparar(k: CaminhoCraft, pronto?: number, base?: number): Compa
   if (k.custoCerto === undefined) return { veredito: 'sem-dado', texto: `sem preço de ${k.semPreco.join(', ')} no câmbio da última hora` }
   const certo = k.custoCerto + (base ?? 0)
   const semBase = base === undefined ? ', sem contar a base' : ''
-  if (certo >= pronto) return { veredito: 'comprar', texto: `Compre pronto: só os passos certos já custam ${n2(certo)} ex${semBase}, e o item pronto sai por ${n2(pronto)} ex.` }
-  if (!k.sorte.length) return { veredito: 'craft', texto: `O craft sai mais barato: ${n2(certo)} ex${semBase}, contra ${n2(pronto)} ex do item pronto. Todos os passos são garantidos.` }
-  if (k.sorte.some((s) => s.custoUso === undefined)) return { veredito: 'sem-dado', texto: `sem preço de ${k.semPreco.join(', ')} no câmbio da última hora` }
+  if (certo >= pronto) return { veredito: 'comprar', texto: `Compre pronto: só os passos certos já custam ${numEx(certo)} ex${semBase}, e o item pronto sai por ${numEx(pronto)} ex.` }
+  if (!k.sorte.length) return { veredito: 'craft', texto: `O craft sai mais barato: ${numEx(certo)} ex${semBase}, contra ${numEx(pronto)} ex do item pronto. Todos os passos são garantidos.` }
+  if (k.sorte.some((s) => s.moeda.preco === undefined)) return { veredito: 'sem-dado', texto: `sem preço de ${k.semPreco.join(', ')} no câmbio da última hora` }
   const sobra = pronto - certo
-  const minimo = k.sorte.reduce((t, s) => t + s.custoUso!, 0)
-  if (minimo > sobra) return { veredito: 'comprar', texto: `Compre pronto: os passos certos custam ${n2(certo)} ex${semBase} e o que sobra até ${n2(pronto)} ex não paga nem 1 uso por mod que falta. Só compensaria se eles já viessem nos primeiros passos.` }
-  const usos = k.sorte.map((s) => ({ mod: s.mod, texto: s.texto, n: Math.floor((sobra - (minimo - s.custoUso!)) / s.custoUso! + 1e-9) }))
+  const minimo = k.sorte.reduce((t, s) => t + s.moeda.preco!, 0)
+  if (minimo > sobra) return { veredito: 'comprar', texto: `Compre pronto: os passos certos custam ${numEx(certo)} ex${semBase} e o que sobra até ${numEx(pronto)} ex não paga nem 1 uso por mod que falta. Só compensaria se eles já viessem nos primeiros passos.` }
+  // teto de tentativas: depois dos passos certos o raro tem 2 mods, então cabem 4 Exalted; daí em diante, a mais barata entre
+  // trocar um mod e recomeçar do zero. É um teto: a troca ao acaso também pode levar um mod bom.
+  const ex = Math.min(...k.sorte.map((s) => s.moeda.preco!))
+  const LIVRES = 4
+  const extra = [...k.trocas, { nome: 'recomeçar com outra base', custo: (certo + LIVRES * ex) / LIVRES }].reduce((a, b) => (b.custo < a.custo ? b : a))
+  const usos = sobra <= LIVRES * ex ? Math.floor(sobra / ex + 1e-9) : LIVRES + Math.floor((sobra - LIVRES * ex) / extra.custo + 1e-9)
+  const usosCom = k.sorte.filter((s) => s.custoCom !== undefined).map((s) => ({ mod: s.mod, n: Math.max(0, Math.floor((sobra - (minimo - s.moeda.preco!)) / s.custoCom! + 1e-9)) }))
   return {
-    veredito: 'depende', usos,
-    texto: `Depende da sorte: sobram ${n2(sobra)} ex depois dos passos certos${semBase}. O craft só sai mais barato se os mods vierem dentro dos usos abaixo, sem contar Annulment para limpar erro. A chance de cada um é sem dado.`
+    veredito: 'depende', usos, usosCom,
+    texto: `Depende da sorte: sobram ${numEx(sobra)} ex depois dos passos certos${semBase}. O craft só sai mais barato se ${k.sorte.length > 1 ? `os ${k.sorte.length} mods que faltam vierem` : 'o mod que falta vier'} em até ${usos.toLocaleString('pt-BR')} tentativa(s)${usos > LIVRES ? ` (${LIVRES} de ${k.sorte[0]!.moeda.nome} no mesmo item; depois, ${extra.nome}, a ${numEx(extra.custo)} ex cada)` : ` de ${k.sorte[0]!.moeda.nome}`}. A chance é sem dado.`
   }
+}
+
+/** preço em exalted pela tabela do câmbio oficial: par direto; sem ele, pelo divine ou chaos × a taxa deles em exalted */
+export function precoEmEx(t: CambioTabela | undefined): PrecoEx {
+  const porNome = new Map((t?.itens ?? []).map((p) => [p.nomeEn, p]))
+  const taxa = (r: 'divine' | 'chaos') => porNome.get(r === 'divine' ? 'Divine Orb' : 'Chaos Orb')?.taxas.exalted?.media
+  return (nome) => {
+    if (nome === 'Exalted Orb') return t ? 1 : undefined
+    const x = porNome.get(nome)?.taxas
+    if (x?.exalted) return x.exalted.media
+    for (const r of ['divine', 'chaos'] as const) { const k = taxa(r); if (x?.[r] && k) return x[r]!.media * k }
+    return undefined
+  }
+}
+const MOEDA_TRADE: Record<string, string> = { exalted: 'Exalted Orb', divine: 'Divine Orb', chaos: 'Chaos Orb' }
+/** o anúncio mais barato em exalted; pedido em outra moeda fica fora (sem conversão) */
+export function maisBarato(a: Anuncio[], preco: PrecoEx): number | undefined {
+  const v = a.map((x) => { const m = x.moeda ? MOEDA_TRADE[x.moeda] : undefined; const p = m ? preco(m) : undefined; return x.valor && p ? x.valor * p : undefined }).filter((x): x is number => x !== undefined)
+  return v.length ? Math.min(...v) : undefined
+}
+
+/** busca do item pronto: raro da mesma base com cada mod do alvo no mínimo do tier pedido */
+export function filtrosPronto(c: Craft, a: AlvoCraft, existe: (id: string) => boolean): { filtros: FiltroTrade[]; fora: string[] } {
+  const filtros: FiltroTrade[] = [], fora: string[] = []
+  for (const id of a.mods) for (const [h, linha] of c.mod(id)?.h ?? []) {
+    const ids = [`explicit.stat_${h}`, `crafted.stat_${h}`].filter(existe)
+    if (!ids.length) { fora.push(linha); continue }
+    // "Adds (2-3) to (4-5)": o trade usa a média dos dois números
+    const baixos = [...linha.matchAll(/\((-?[\d.]+)-(-?[\d.]+)\)|(\d+(?:\.\d+)?)/g)].map((m) => Number(m[1] ?? m[3]))
+    const dois = /^Adds /.test(linha) && baixos.length === 2
+    const min = /reduced|less/.test(linha) ? undefined : dois ? (baixos[0]! + baixos[1]!) / 2 : linha.includes('(') ? Number(/\((-?[\d.]+)-/.exec(linha)![1]) : undefined
+    filtros.push({ id: ids[0]!, texto: linha, ...(min !== undefined && min > 0 ? { min } : {}) })
+  }
+  return { filtros, fora }
 }
 
 // ---- Leitura do item (Ctrl+Alt+C) e próximo passo
@@ -320,6 +372,8 @@ export interface ConselhoCraft {
   linhas: string[]
   /** moeda e presságio do passo (nome em inglês) */
   usar?: string[]
+  /** presságio que ajuda mas não é preciso: a pessoa decide se vale o preço */
+  opcional?: string
 }
 
 /** O próximo passo para o item copiado. Só indica: quem usa a moeda é a pessoa. */
@@ -429,7 +483,8 @@ export function proximoPasso(c: Craft, plano: PlanoCraft, it: EstadoItem): Conse
     const l = lados.size === 1 ? [...lados][0]! : undefined
     const m = c.moeda('exalted', nv, ilvl)
     const pres = l && conta(outro(l)) < max ? PRESSAGIO.exaltar[l] : undefined
-    return usar([m.nome, ...(pres ? [pres] : [])], `falta ${livres.map((d) => d.t[0]).join(' ou ')}`, contagem(l), ...(m.min ? [`vem mod de nível ${m.min} ou mais (fora os tipos que só têm nível menor)`] : []))
+    const r = usar([m.nome], `falta ${livres.map((d) => d.t[0]).join(' ou ')}`, contagem(pres ? undefined : l), ...(pres ? [`opcional: com ${pres}, só vem ${LADO[l!]} (${c.contar(b, ilvl, l, familias)} tipos)`] : []), ...(m.min ? [`vem mod de nível ${m.min} ou mais (fora os tipos que só têm nível menor)`] : []))
+    return pres ? { ...r, opcional: pres } : r
   }
   const d = naturais[0]!
   const t = trava(d)

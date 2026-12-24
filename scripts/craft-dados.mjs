@@ -40,7 +40,7 @@ mods.forEach((m, i) => {
     aviso.push(`faixa do jogo no lugar da do PoB: ${m.Id} "${txt[0]}" -> "${novo}"`)
     txt = [novo]
   } else if (faltou.length && nums.length) aviso.push(`valor a conferir: ${m.Id} jogo ${valoresDe(m)} x "${arr(p.txt).join(' / ')}"`)
-  usados.set(i, { id: m.Id, n: nomes(m.Name, modsPt[i].Name), g: m.GenerationType === 1 ? 'P' : 'S', l: m.Level, f: m.Families.map((x) => fam[x].Id), w: nasce ? t.filter(([n]) => !n.startsWith('genesis_tree')) : [], t: txt, h: arr(p.hash) })
+  usados.set(i, { id: m.Id, n: nomes(m.Name, modsPt[i].Name), g: m.GenerationType === 1 ? 'P' : 'S', l: m.Level, f: m.Families.map((x) => fam[x].Id), w: nasce ? t.filter(([n]) => !n.startsWith('genesis_tree')) : [], t: txt, h: arr(p.hash).map(([h, l]) => [h, txt.length === 1 ? txt[0] : l]) })
 })
 if ([...pesos].some((v) => v !== 0 && v !== 1)) throw new Error('os arquivos do jogo agora têm pesos além de 0/1: rever a conta de chance (' + [...pesos] + ')')
 const tagsUsadas = new Set([...usados.values()].flatMap((m) => m.w.map(([n]) => n)))

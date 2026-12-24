@@ -7,8 +7,8 @@ local mods = {}
 for id, m in pairs(dofile(src .. "ModItem.lua")) do
 	local txt, hash = {}, {}
 	for i = 1, #m do txt[i] = m[i] end
-	for h in pairs(m.tradeHashes or {}) do hash[#hash + 1] = tostring(h) end
-	table.sort(hash)
+	for h, l in pairs(m.tradeHashes or {}) do hash[#hash + 1] = { tostring(h), l[1] or "" } end
+	table.sort(hash, function(a, b) return a[1] < b[1] end)
 	mods[id] = { tipo = m.type, nome = m.affix, nivel = m.level, grupo = m.group, chave = m.weightKey, peso = m.weightVal, txt = txt, hash = hash }
 end
 local bases = {}

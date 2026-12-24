@@ -180,6 +180,18 @@ O app monta o endereço da página de busca do site oficial (`/trade2/search/poe
 | Quando | Toda vez que o jogo tiver patch ou hotfix, e antes de cada versão do app. Depois de conferir, atualizar `estado.env` e as tabelas acima |
 | Pesquisa de cobertura | Quem lê o quê: `cobertura-motor/fontes-1.0/fontes-pecas.md` (peça → fonte → o que falta), refeita a cada PoB novo com os scripts da mesma pasta |
 
+## 17. Craft assistido (fase 17, desde 24/12/2026)
+
+| | |
+|---|---|
+| O que é | Mods que podem nascer em cada base e o nível de cada um; nível mínimo das moedas Greater e Perfect; o que cada essência e liga garante; o que cada moeda e presságio faz |
+| De onde | Arquivos oficiais do jogo, patch **1.0.1.2.2** (servidor de patch, `pathofexile-dat`): `Mods`, `ModFamily`, `Tags`, `Stats`, `BaseItemTypes`, `ItemClasses`, `CurrencyItems`, `TieredCurrency`, `Essences`, `EssenceMods`, `EssenceTargetItemCategories`, `KeywordPopups` (glossário: 1+1 no mágico, 3+3 no raro, 1 mod Crafted, Fractured não sai, Minimum Modifier Level). O texto dos mods e as tags das bases vêm do PoB (item 1) |
+| Onde | `data/craft/craft.json`, gerado por `scripts/craft-pob.lua` + `scripts/craft-dados.mjs` |
+| **O que NÃO existe** | O **peso** (frequência) de cada mod: em `SpawnWeight_Values` só há 0 e 1. Os pesos que circulam (Craft of Exile, poe2db) são estimativas da comunidade por recombinador e anúncios, sem amostra nem patch declarados; os próprios sites dizem que não vêm do jogo. Por isso a chance é "sem dado". O script para com erro se um patch trouxer pesos de verdade |
+| Conferência | Níveis e bases dos mods iguais aos do PoB `1871953`. A faixa de 22 mods mudou no jogo depois do PoB (`SpellDamage1-6`, `Fire/Cold/Lightning/ChaosDamagePercent1-4`): vale a do jogo |
+| Fora | Mods que só nascem pela tag do Genesis Tree; essências e ligas cujo mod não tem texto no PoB (Delirium, Sanguar, Bloodbound e uma parte da Adaptive Alloy); presságios sem negócio no câmbio da liga (Homogenising, Coronation) |
+| Atualizar | Exportar as tabelas do patch novo (en e pt) e rodar `luajit scripts/craft-pob.lua . > /tmp/pob.json && node scripts/craft-dados.mjs <pasta tables> /tmp/pob.json <patch>`; ler os avisos; `npx vitest run tests/fase17.test.ts` |
+
 ## O que o app NÃO usa (decidido)
 
 POESESSID, poe.ninja, poe.re (AGPL), poe2db, Client.txt, leitura da tela e leitura da memória do jogo.
