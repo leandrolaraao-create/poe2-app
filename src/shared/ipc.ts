@@ -402,6 +402,11 @@ export interface AppApi {
   /** fase 4a: golpes do alvo aguentados, por tipo de dano */
   golpes(): Promise<Result<Golpes>>
   /** simplificação 24/12: dano, área e propagação da habilidade e os suportes medidos nessas saídas */
+  /** fase 5: calibração com o jogo */
+  calibracaoMedir(group?: number, active?: number): Promise<Result<import('./calibracao').CalibracaoRaw>>
+  calibracaoLista(): Promise<Result<import('./calibracao').MedidaCal[]>>
+  calibracaoSalvar(m: import('./calibracao').MedidaNova): Promise<Result<import('./calibracao').MedidaCal[]>>
+  calibracaoApagar(id: string): Promise<Result<import('./calibracao').MedidaCal[]>>
   propagacao(tracks: { group: number; active: number }[], opt?: { pesoDano?: number; slots?: number; travados?: boolean }): Promise<Result<import('./propagacao').DapResult>>
   /** U3: arquivos de build mais novos na pasta padrão do PoB (PoE2) */
   pobRecentes(): Promise<{ pasta: string; existe: boolean; arquivos: { nome: string; caminho: string; quando: string }[] }>

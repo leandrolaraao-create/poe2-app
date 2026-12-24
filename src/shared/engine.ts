@@ -270,6 +270,8 @@ export interface EngineCommands {
   /** fase 15e: peças-chave (teste de remoção de cada peça e de pares candidatos) */
   set_focus: { params: { key: string }; result: { key: string } }
   set_como_jogo: { params: { on: boolean }; result: { on: boolean; summary?: BuildSummary } }
+  /** fase 5: números dos painéis do jogo e o teste de cada suspeita (só leitura) */
+  calibracao: { params: { group?: number; active?: number; seconds?: number }; result: import('./calibracao').CalibracaoRaw }
   set_dano_alvo: { params: { on: boolean }; result: { on: boolean; summary?: BuildSummary } }
   /** simplificação 24/12: dano, área e propagação da skill X e os suportes que cabem nela, medidos nessas saídas (só leitura) */
   propagacao: { params: { tracks: { group: number; active: number }[]; pesoDano?: number; slots?: number; travados?: boolean; supportLevel?: number; seconds?: number }; result: import('./propagacao').DapResult }

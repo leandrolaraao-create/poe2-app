@@ -1,6 +1,6 @@
-// Passos 5 e 6 de "Criar build" (simplificação 24/12): requisitos que faltam e conferência com o painel do jogo.
+// Passo 5 de "Criar build" (simplificação 24/12): requisitos que faltam. O passo 6 (conferir no jogo) é a calibração (calibracao.ts).
 // Só saídas do PoB (summary.stats). Resistência: limite comum do jogo 75% (o PoB devolve MissingXResist = o que falta).
-import type { BuildSummary, Stats } from './engine'
+import type { Stats } from './engine'
 
 export interface Requisito { chave: string; nome: string; tem?: number; precisa?: number; falta: number; unidade: string; como: string }
 
@@ -31,25 +31,4 @@ export function requisitos(s: Stats): Requisito[] {
   const custo = n(st.ManaCost), livre = n(st.ManaUnreserved)
   if (custo !== undefined && livre !== undefined && custo > livre) out.push({ chave: 'Mana', nome: 'Mana livre para usar a habilidade', tem: livre, precisa: custo, falta: custo - livre, unidade: '', como: 'mais mana (item ou nó) ou um suporte que não aumente o custo' })
   return out
-}
-
-export interface LinhaConferir { chave: string; nome: string; onde: string; app?: number; unidade?: string; seDiferente: string }
-
-export function conferir(b: BuildSummary): LinhaConferir[] {
-  const st = b.stats as Record<string, number | undefined>
-  const itens = 'confira se os itens equipados são os mesmos'
-  return [
-    { chave: 'Life', nome: 'Vida', onde: 'topo do painel', app: n(st.Life), seDiferente: itens },
-    { chave: 'EnergyShield', nome: 'Escudo de energia', onde: 'topo do painel', app: n(st.EnergyShield), seDiferente: itens },
-    { chave: 'Mana', nome: 'Mana', onde: 'topo do painel', app: n(st.Mana), seDiferente: itens },
-    { chave: 'Spirit', nome: 'Espírito (Spirit)', onde: 'topo do painel', app: n(st.Spirit), seDiferente: 'confira auras e itens com espírito' },
-    { chave: 'Str', nome: 'Força', onde: 'atributos', app: n(st.Str), seDiferente: 'confira os nós de atributo da árvore' },
-    { chave: 'Dex', nome: 'Destreza', onde: 'atributos', app: n(st.Dex), seDiferente: 'confira os nós de atributo da árvore' },
-    { chave: 'Int', nome: 'Inteligência', onde: 'atributos', app: n(st.Int), seDiferente: 'confira os nós de atributo da árvore' },
-    { chave: 'FireResist', nome: 'Resistência a fogo', onde: 'aba Resistências', app: n(st.FireResist), unidade: '%', seDiferente: 'confira o ato escolhido na lateral (penalidade) e os itens' },
-    { chave: 'ColdResist', nome: 'Resistência a frio', onde: 'aba Resistências', app: n(st.ColdResist), unidade: '%', seDiferente: 'confira o ato escolhido na lateral (penalidade) e os itens' },
-    { chave: 'LightningResist', nome: 'Resistência a raio', onde: 'aba Resistências', app: n(st.LightningResist), unidade: '%', seDiferente: 'confira o ato escolhido na lateral (penalidade) e os itens' },
-    { chave: 'CombinedDPS', nome: `Dano por segundo${b.mainSkill?.name ? ` de ${b.mainSkill.name}` : ''}`, onde: 'painel da habilidade (passe o mouse na gema)', app: n(st.CombinedDPS),
-      seDiferente: 'ligue "Como no painel do jogo" na lateral; se continuar diferente, confira suportes e nível das gemas' }
-  ]
 }

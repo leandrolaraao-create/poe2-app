@@ -1154,7 +1154,25 @@ local function numOuNil(v) if type(v) == "number" and v == v and v ~= math.huge 
 -- (o PoB guarda <Tipo>EffMult), com o crítico na média; dano por segundo = o de golpe do PoB na mesma proporção.
 local TIPOS_DANO = { "Physical", "Lightning", "Cold", "Fire", "Chaos" }
 local function painelJogo(o)
-	if type(o.AverageHit) ~= "number" or o.AverageHit <= 0 then return nil end
+	if type(o.AverageHit) ~= "number" then
+		-- 0.1.101: em ataque o PoB guarda o golpe por mão (MainHand/OffHand) e só o dano por segundo no total; antes o
+		-- app não achava golpe nenhum em ataque. Duas mãos: golpe médio das duas, dano por segundo na proporção do PoB.
+		-- O crítico é o de antes da chance de acertar (o painel não conta o inimigo).
+		local golpe, n, soma, somaPob = 0, 0, 0, 0
+		for _, h in ipairs({ o.MainHand or {}, o.OffHand or {} }) do
+			if type(h.AverageHit) == "number" and h.AverageHit > 0 then
+				local ph = painelJogo(setmetatable({ CritChance = h.PreEffectiveCritChance }, { __index = h }))
+				if ph then
+					golpe, n = golpe + ph.golpe, n + 1
+					if ph.dps then soma, somaPob = soma + ph.dps, somaPob + h.TotalDPS end
+				end
+			end
+		end
+		if n == 0 then return nil end
+		local total = numOuNil(o.TotalDPS)
+		return { golpe = golpe / n, dps = total and total > 0 and somaPob > 0 and total * soma / somaPob or nil, maos = n }
+	end
+	if o.AverageHit <= 0 then return nil end
 	local hit = 0
 	for _, t in ipairs(TIPOS_DANO) do
 		local m = o[t .. "EffMult"]
@@ -6784,6 +6802,235 @@ function commands.propagacao(p)
 	return res
 end
 
+-- =============================================================================================
+-- Fase 5 (calibração com o jogo, pedido do Leandro 24/12): os números que o painel do personagem e o painel da
+-- habilidade mostram, como o PoB calcula, e um teste de cada suspeita: o que muda nesses números se uma caixa da
+-- Configuração estiver diferente, se a penalidade de resistência for a de outro ato, se a gema tiver outro nível, se
+-- o jogo mostrar outra parte da habilidade ou não contar a chance de acertar. Tudo sai do PoB recalculado; o app não
+-- inventa correção. A comparação com o que a pessoa digitou fica no app (src/shared/calibracao.ts). Só leitura:
+-- cada troca é desfeita. Regra global: as suspeitas são as mesmas para toda habilidade.
+-- (dentro de uma função: o escopo principal está no limite de 200 locais do LuaJIT)
+;(function()
+	local PERSONAGEM = { "Life", "EnergyShield", "Mana", "Spirit", "Str", "Dex", "Int", "Armour", "Evasion",
+		"FireResist", "ColdResist", "LightningResist", "ChaosResist" }
+	local PENALIDADES = { 0, -10, -20, -30, -40, -50, -60 }
+
+	-- faixa "Dano total mín - máx" do painel: sem o inimigo (mesma regra de painelJogo)
+	local function faixa(o)
+		local mn, mx = 0, 0
+		for _, t in ipairs(TIPOS_DANO) do
+			local m = o[t .. "EffMult"]
+			if type(m) ~= "number" or m <= 0 then m = 1 end
+			mn = mn + (numOuNil(o[t .. "Min"]) or 0) / m
+			mx = mx + (numOuNil(o[t .. "Max"]) or 0) / m
+		end
+		if mx > 0 then return mn, mx end
+	end
+
+	local res
+	local function medir(gi)
+		local env = calcUmaVez({ mainSocketGroup = gi })
+		local ms = env.player.mainSkill
+		if ms and ms.skillModList and ms.skillModList:Sum("BASE", ms.skillCfg, "DamageGainAsRandom", "PhysicalDamageGainAsRandom") > 0 then
+			painelModo = true
+			local ok, e2 = pcall(calcUmaVez, { mainSocketGroup = gi })
+			painelModo = false
+			if ok and e2 then env = e2 end
+		end
+		local o = env.player.output
+		local v = {}
+		for _, k in ipairs(PERSONAGEM) do v[k] = numOuNil(o[k]) end
+		if ms and not ms.disableReason then
+			local p = painelJogo(o)
+			-- ataque: o PoB guarda o golpe por mão (com duas armas, a faixa é a da mão principal)
+			local mao = type(o.AverageHit) ~= "number" and ((o.MainHand and o.MainHand.AverageHit and o.MainHand) or (o.OffHand and o.OffHand.AverageHit and o.OffHand)) or o
+			v.golpeMin, v.golpeMax = faixa(mao)
+			res.maos = p and p.maos
+			v.dps = p and numOuNil(p.dps) or nil
+			local usos = numOuNil(o.HitSpeed) or numOuNil(o.Speed)
+			v.usos = usos and usos > 0 and usos or nil
+			-- a chance de crítico do painel não passa pela chance de acertar o inimigo
+			v.critico = v.golpeMax and (numOuNil(o.PreEffectiveCritChance) or numOuNil(o.CritChance)) or nil
+			v.custoMana = numOuNil(o.ManaCost)
+			v.recarga = numOuNil(o.Cooldown)
+		end
+		return v, env
+	end
+
+	local function difere(a, b)
+		local d, algum = {}, false
+		for k, x in pairs(b) do
+			local y = a[k]
+			if y == nil or math.abs(x - y) > math.max(1e-6, math.abs(y) * 1e-6) then d[k] = x; algum = true end
+		end
+		if algum then return d end
+	end
+
+	local function naoLidas(env, g)
+		local out = {}
+		for _, slot in ipairs(equipmentSlots()) do
+			local item = build.itemsTab.items[slot.selItemId]
+			if item then for _, l in ipairs(unsupportedLines(item)) do out[#out + 1] = { tipo = "item", onde = item.name, slot = slot.slotName, linha = l } end end
+		end
+		for _, node in pairs(build.spec.allocNodes) do
+			for i, m in ipairs(node.mods or {}) do
+				if not m.combined and (m.extra or not m.list) and node.sd and node.sd[i] then
+					out[#out + 1] = { tipo = "no", onde = node.dn, id = node.id, linha = node.sd[i] }
+				end
+			end
+		end
+		for _, gem in ipairs(g.gemList or {}) do
+			local ge = gem.grantedEffect or (gem.gemData and gem.gemData.grantedEffect)
+			if gem.enabled ~= false and ge then
+				for _, s in ipairs(statsSemMapa({ grantedEffect = ge })) do out[#out + 1] = { tipo = "gema", onde = gemName(gem), linha = type(s) == "table" and (s.stat or s[1]) or tostring(s) } end
+			end
+		end
+		table.sort(out, function(x, y)
+			if x.tipo ~= y.tipo then return x.tipo < y.tipo end
+			if x.onde ~= y.onde then return tostring(x.onde) < tostring(y.onde) end
+			return x.linha < y.linha
+		end)
+		return out
+	end
+
+	function commands.calibracao(p)
+		requireBuild()
+		local gi = tonumber(p.group) or build.mainSocketGroup
+		local g = build.skillsTab.socketGroupList[gi]
+		assert(g, "escolha a habilidade")
+		local input = build.configTab.input
+		local limite = os.clock() + (tonumber(p.seconds) or 25)
+		local comoAntes, potAntes, ativaAntes = comoNoJogo, Pot.on, g.mainActiveSkill
+		local andandoAntes = Pot.andando
+		res = { group = gi, hipoteses = {} }
+
+		-- roda f com a troca feita e desfaz, mesmo se o PoB der erro
+		local function testar(h, por, tirar)
+			if os.clock() > limite then res.parcial = true; return end
+			local ok, v = pcall(function() por(); return (medir(gi)) end)
+			local okT, errT = pcall(tirar)
+			if not okT then error(errT, 0) end
+			if ok then
+				local d = difere(res.valores, v)
+				if d then h.valores = d; res.hipoteses[#res.hipoteses + 1] = h end
+			end
+		end
+		local function comConfig(h, var, valor)
+			local antes = input[var]
+			testar(h, function() input[var] = valor; build.configTab:BuildModList() end,
+				function() input[var] = antes; build.configTab:BuildModList() end)
+		end
+
+		local ok, err = pcall(function()
+			-- o ponto de partida é o painel do jogo: estágios no máximo, mana cheia, sem as caixas do Potencial
+			comoNoJogo, Pot.on, Pot.andando = true, false, false
+			if tonumber(p.active) then g.mainActiveSkill = tonumber(p.active) end
+			local env
+			res.valores, env = medir(gi)
+			local ms = env.player.mainSkill
+			local info = mainSkillInfo(env) or {}
+			res.skill, res.desligada = info.name, info.disableReason
+			res.manaCheia = manaCheiaAplicada
+			res.estagios = estagiosAvisos(env)
+			res.penalidade = tonumber(env.configInput.resistancePenalty) or -60
+			res.naoLidas = naoLidas(env, g)
+
+			-- 1) condições da Configuração do PoB (só as caixas que ele mostra para esta build)
+			local okL, lista = pcall(require, "Modules.ConfigOptions")
+			for _, v in ipairs(okL and type(lista) == "table" and lista or {}) do
+				local ctrl = v.var and v.type == "check" and build.configTab.varControls and build.configTab.varControls[v.var]
+				local okS, visivel = false, false
+				if ctrl and ctrl.IsShown then okS, visivel = pcall(ctrl.IsShown, ctrl) end
+				if okS and visivel then
+					local ligada = input[v.var]
+					-- a mana cheia pode ter sido ligada pelo app: a troca é desligar
+					if v.var == "conditionFullMana" and manaCheiaAplicada then ligada = true end
+					if ligada == nil then ligada = v.defaultState == true end
+					comConfig({ tipo = "caixa", var = v.var, rotulo = cleanLine(v.label or v.var), ligar = not ligada }, v.var, not ligada)
+				end
+			end
+			-- 1b) recompensas de missão: o PoB marca todas; personagem no meio da história ainda não tem as dos atos seguintes
+			local missoes = {}
+			for _, v in ipairs(okL and type(lista) == "table" and lista or {}) do
+				local ato = v.var and v.type == "check" and tonumber(v.var:match("^questAct (%d+)"))
+				if v.var and v.type == "check" and (ato or v.var:match("^questInterlude")) then
+					local on = input[v.var]
+					if on == nil then on = v.defaultState == true end
+					if on then missoes[#missoes + 1] = { var = v.var, ato = ato or 5 } end
+				end
+			end
+			for ate = 0, 4 do
+				local fora, antes = {}, {}
+				for _, m in ipairs(missoes) do if m.ato > ate then fora[#fora + 1] = m.var; antes[m.var] = input[m.var] end end
+				if #fora > 1 then
+					testar({ tipo = "missoes", valor = ate, quantas = #fora }, function()
+						for _, var in ipairs(fora) do input[var] = false end
+						build.configTab:BuildModList()
+					end, function()
+						for _, var in ipairs(fora) do input[var] = antes[var] end
+						build.configTab:BuildModList()
+					end)
+				end
+			end
+			-- 2) penalidade de resistência de outro ato
+			for _, pen in ipairs(PENALIDADES) do
+				if pen ~= res.penalidade then comConfig({ tipo = "penalidade", valor = pen }, "resistancePenalty", pen) end
+			end
+			-- 3) habilidade com o mínimo de estágios
+			if #res.estagios > 0 then
+				testar({ tipo = "estagios" }, function()
+					comoNoJogo = false
+					for src in pairs(estagioAuto) do src.skillStageCount = nil; src.skillStageCountCalcs = nil end
+				end, function() comoNoJogo = true end)
+			end
+			local ae = ms and ms.activeEffect
+			local ge, inst = ae and ae.grantedEffect, ae and ae.srcInstance
+			-- 4) o painel do jogo mostrando outra parte da habilidade
+			if ge and inst and ge.statSets and #ge.statSets > 1 then
+				local antes = inst.statSet
+				local atual = type(antes) == "table" and antes[ge.id] or 1
+				for idx, set in ipairs(ge.statSets) do
+					if idx ~= atual then
+						testar({ tipo = "parte", indice = idx, rotulo = set.label }, function()
+							local novo = {}
+							for k, x in pairs(type(antes) == "table" and antes or {}) do novo[k] = x end
+							novo[ge.id] = idx
+							inst.statSet = novo
+						end, function() inst.statSet = antes end)
+					end
+				end
+			end
+			-- 5) nível da gema diferente do importado
+			if inst and inst.level and not g.source and inst.gemData then
+				local antes = inst.level
+				for _, d in ipairs({ -2, -1, 1, 2 }) do
+					if antes + d >= 1 then
+						testar({ tipo = "nivel", valor = antes + d, de = antes }, function()
+							inst.level = antes + d; build.skillsTab:ProcessSocketGroup(g)
+						end, function() inst.level = antes; build.skillsTab:ProcessSocketGroup(g) end)
+					end
+				end
+			end
+			-- 6) o painel sem a chance de acertar (o PoB põe a precisão contra o inimigo no dano por segundo)
+			local hc = numOuNil(env.player.output.HitChance)
+			if hc and hc > 0 and hc < 100 and res.valores.dps then
+				res.hipoteses[#res.hipoteses + 1] = { tipo = "acerto", valor = hc, valores = { dps = res.valores.dps / (hc / 100) } }
+			end
+		end)
+		comoNoJogo, Pot.on, Pot.andando = comoAntes, potAntes, andandoAntes
+		if not comoAntes then
+			for src in pairs(estagioAuto) do src.skillStageCount = nil; src.skillStageCountCalcs = nil end
+			for k in pairs(estagioAuto) do estagioAuto[k] = nil end
+		end
+		g.mainActiveSkill = ativaAntes
+		build.configTab:BuildModList()
+		build.buildFlag = true
+		runCallback("OnFrame")
+		if not ok then error(err, 0) end
+		return res
+	end
+end)()
+
 local function encode(t)
 	return json.encode(t, { exception = function() return "null" end })
 end
@@ -6795,6 +7042,8 @@ end
 
 reply({ id = 0, ok = true, result = { event = "ready", pobVersion = readPobVersion(), bootSeconds = bootSeconds } })
 
+-- dentro de uma função: o escopo principal está no limite de 200 locais do LuaJIT
+;(function()
 for line in io.stdin:lines() do
 	if line:match("%S") then
 		local req, _, err = json.decode(line)
@@ -6822,3 +7071,4 @@ for line in io.stdin:lines() do
 		end
 	end
 end
+end)()

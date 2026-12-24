@@ -35,6 +35,7 @@ import type { ExplainStat } from '@shared/engine'
 import { provide } from 'vue'
 import Pacotes from './Pacotes.vue'
 import Propagacao from './Propagacao.vue'
+import Calibracao from './Calibracao.vue'
 import CriarPassos from './CriarPassos.vue'
 import PrimeiraVez from './PrimeiraVez.vue'
 import Varredura from './Varredura.vue'
@@ -58,7 +59,7 @@ const savedMsg = ref('')
 const avisoPatch = ref('')
 const itemText = ref('')
 const diag = ref<Diagnostics>()
-type Tab = 'inicio' | 'guiado' | 'personagem' | 'danodefesa' | 'itens' | 'gemas' | 'atributos' | 'otimizador' | 'montar' | 'arvore' | 'condicoes' | 'criterios' | 'config' | 'diag' | 'precos' | 'historico' | 'patch' | 'craft' | 'filtro'
+type Tab = 'inicio' | 'guiado' | 'personagem' | 'danodefesa' | 'itens' | 'gemas' | 'atributos' | 'otimizador' | 'montar' | 'arvore' | 'condicoes' | 'criterios' | 'config' | 'diag' | 'precos' | 'historico' | 'patch' | 'craft' | 'filtro' | 'calibracao'
 // Usabilidade (Leandro 17/12, "que leigos usem o app"): três caminhos na frente (avaliar itens, criar build, seguir um guia)
 // e as ferramentas finas num grupo "Avançado" que só abre quando a pessoa pede. Nenhuma aba saiu; só mudaram de lugar.
 type Grupo = 'principal' | 'avancado' | 'sistema'
@@ -68,7 +69,7 @@ const TABS: { id: Tab; label: string; icon: string; grupo: Grupo }[] = [
   { id: 'precos', label: 'Preços', icon: '💰', grupo: 'principal' }, { id: 'historico', label: 'Evolução', icon: '📈', grupo: 'principal' }, { id: 'filtro', label: 'Filtro de loot', icon: '🧲', grupo: 'principal' },
   { id: 'danodefesa', label: 'Dano e defesa', icon: '⚔', grupo: 'avancado' }, { id: 'gemas', label: 'Gemas', icon: '💎', grupo: 'avancado' }, { id: 'atributos', label: 'Atributos', icon: '📊', grupo: 'avancado' },
   { id: 'otimizador', label: 'Otimizador', icon: '🧭', grupo: 'avancado' }, { id: 'montar', label: 'Montar build', icon: '🛠', grupo: 'avancado' }, { id: 'arvore', label: 'Árvore', icon: '✦', grupo: 'avancado' },
-  { id: 'craft', label: 'Craft', icon: '🔨', grupo: 'avancado' }, { id: 'condicoes', label: 'Condições', icon: '🔗', grupo: 'avancado' }, { id: 'patch', label: 'Patch do jogo', icon: '🩹', grupo: 'avancado' }, { id: 'criterios', label: 'Critérios', icon: '⚖', grupo: 'avancado' },
+  { id: 'craft', label: 'Craft', icon: '🔨', grupo: 'avancado' }, { id: 'condicoes', label: 'Condições', icon: '🔗', grupo: 'avancado' }, { id: 'calibracao', label: 'Calibração', icon: '🎯', grupo: 'avancado' }, { id: 'patch', label: 'Patch do jogo', icon: '🩹', grupo: 'avancado' }, { id: 'criterios', label: 'Critérios', icon: '⚖', grupo: 'avancado' },
   { id: 'config', label: 'Configurações', icon: '⚙', grupo: 'sistema' }, { id: 'diag', label: 'Diagnóstico', icon: '🩺', grupo: 'sistema' }
 ]
 const tab = ref<Tab>('inicio')
@@ -429,7 +430,7 @@ onMounted(async () => {
         <Paralelo compacto @abrir="irParaGuia" />
       </div>
       <div v-show="tab === 'guiado'" class="pane" data-aba="guiado">
-        <CriarPassos :summary="build?.summary" :level="build?.summary.level" :source="build ? formatSource(build.source) : undefined" :skills="skillOptions" @build="(r) => applyImport({ ok: true, value: r })" @ir="(t) => (tab = t as Tab)" />
+        <CriarPassos :summary="build?.summary" :level="build?.summary.level" :source="build ? formatSource(build.source) : undefined" :skills="skillOptions" :main-sel="mainSel" :aberto="tab === 'guiado'" @build="(r) => applyImport({ ok: true, value: r })" @ir="(t) => (tab = t as Tab)" @penalidade="(v) => onPenalty(String(v))" />
       </div>
       <div v-show="tab === 'personagem'" class="pane" data-aba="personagem">
     <section>
@@ -585,6 +586,9 @@ onMounted(async () => {
       <div v-show="tab === 'danodefesa'" class="pane" data-aba="danodefesa">
         <SemPersonagem v-if="!build" @ir="(t) => (tab = t as Tab)" />
         <DanoDefesa v-else :summary="build.summary" :escolhido="settings?.enemyType ?? null" :busy="alvoBusy" :pob-version="status.pobVersion" @alvo="onAlvo" />
+      </div>
+      <div v-show="tab === 'calibracao'" class="pane" data-aba="calibracao">
+        <Calibracao :ativo="tab === 'calibracao'" :summary="build?.summary" :skills="skillOptions" :main-sel="mainSel" @penalidade="(v) => onPenalty(String(v))" />
       </div>
       <div v-show="tab === 'condicoes'" class="pane" data-aba="condicoes">
         <SemPersonagem v-if="!build" @ir="(t) => (tab = t as Tab)" />
@@ -743,7 +747,7 @@ onMounted(async () => {
           <div class="kv"><span class="k">Resist.</span><span class="v"><span class="fogo why" title="por que esse número?" @click="ask('FireResist')">{{ formatStat(build.summary.stats, 'FireResist') }}</span> / <span class="frio why" title="por que esse número?" @click="ask('ColdResist')">{{ formatStat(build.summary.stats, 'ColdResist') }}</span> / <span class="raio why" title="por que esse número?" @click="ask('LightningResist')">{{ formatStat(build.summary.stats, 'LightningResist') }}</span> / <span class="caos why" title="por que esse número?" @click="ask('ChaosResist')">{{ formatStat(build.summary.stats, 'ChaosResist') }}</span></span></div>
           <div class="kv" title="quantos golpes do alvo escolhido você aguenta, todos os tipos juntos (conta do PoB); por tipo na aba Dano e defesa"><span class="k">Golpes</span><span class="v why" title="por que esse número?" @click="ask('TotalNumberOfHits')">{{ formatStat(build.summary.stats, 'TotalNumberOfHits') }}</span><span class="muted mini">do alvo ({{ alvoNome(build.summary.alvo?.tipo).toLowerCase() }})</span></div>
         </div>
-        <div class="muted mini">Confira com o painel de personagem do jogo. Clique num número para ver a conta.</div>
+        <div class="muted mini"><a href="#" @click.prevent="tab = 'calibracao'">Confira com o painel do jogo</a>. Clique num número para ver a conta.</div>
         <p v-if="avisoPatch" class="aviso-patch">🩹 {{ avisoPatch }} <a href="#" @click.prevent="tab = 'patch'">Ver o que mudou</a></p>
       <div class="lbl">Habilidade principal</div>
       <label class="sel">

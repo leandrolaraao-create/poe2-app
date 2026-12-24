@@ -7,13 +7,14 @@ import type { BuildSummary } from '@shared/engine'
 import type { ImportResult } from '@shared/ipc'
 import type { SkillRef } from '@shared/ascRank'
 import { gameNum } from '@shared/numFormat'
-import { conferir, requisitos, type LinhaConferir } from '@shared/criarPassos'
+import { requisitos } from '@shared/criarPassos'
 import Guiado from './Guiado.vue'
+import Calibracao from './Calibracao.vue'
 import Propagacao from './Propagacao.vue'
 import TreeMapa from './TreeMapa.vue'
 
-const props = defineProps<{ summary?: BuildSummary; level?: number; source?: string; skills: SkillRef[] }>()
-const emit = defineEmits<{ (e: 'build', r: ImportResult): void; (e: 'ir', tab: string): void }>()
+const props = defineProps<{ summary?: BuildSummary; level?: number; source?: string; skills: SkillRef[]; mainSel?: string; aberto?: boolean }>()
+const emit = defineEmits<{ (e: 'build', r: ImportResult): void; (e: 'ir', tab: string): void; (e: 'penalidade', v: number): void }>()
 
 const PASSOS = ['Classe e habilidade', 'Suportes', 'Árvore e ascensão', 'Itens', 'Requisitos', 'Conferir no jogo'] as const
 const passo = ref(Math.min(5, Math.max(0, Number(localStorage.getItem('criarPasso') ?? 0) || 0)))
@@ -24,18 +25,6 @@ const feito = (i: number) => i === 0 && temBuild.value && !!props.summary?.mainS
 
 const reqs = computed(() => (props.summary ? requisitos(props.summary.stats) : []))
 const faltas = computed(() => reqs.value.filter((r) => r.falta > 0))
-const linhas = computed<LinhaConferir[]>(() => (props.summary ? conferir(props.summary) : []))
-const jogo = ref<Record<string, string>>({})
-const comparar = (l: LinhaConferir): { txt: string; cls: string } => {
-  const raw = (jogo.value[l.chave] ?? '').replace(/\./g, '').replace(',', '.').replace('%', '').trim()
-  if (!raw) return { txt: '', cls: '' }
-  const v = Number(raw)
-  if (!Number.isFinite(v)) return { txt: 'número?', cls: 'perda' }
-  if (l.app === undefined) return { txt: 'o app não tem esse número', cls: 'muted' }
-  const tol = Math.max(1, Math.abs(l.app) * 0.02)
-  if (Math.abs(v - l.app) <= tol) return { txt: '✓ bate', cls: 'ganho' }
-  return { txt: `≠ diferença de ${gameNum(v - l.app)}: ${l.seDiferente}`, cls: 'perda' }
-}
 </script>
 
 <template>
@@ -99,19 +88,8 @@ const comparar = (l: LinhaConferir): { txt: string; cls: string } => {
     </section>
 
     <section v-show="passo === 5">
-      <h3>Conferir no jogo</h3>
-      <p>Abra o painel do personagem no jogo (tecla C) e digite o que ele mostra. Se bater, a build do app é a mesma do jogo.</p>
-      <p v-if="!temBuild" class="muted">Sem build ainda.</p>
-      <table v-else class="res">
-        <tr><th>Onde olhar no jogo</th><th>O app diz</th><th>O jogo mostra</th><th></th></tr>
-        <tr v-for="l in linhas" :key="l.chave">
-          <td>{{ l.nome }} <span class="muted mini">({{ l.onde }})</span></td>
-          <td>{{ l.app === undefined ? 'sem dado' : gameNum(l.app) + (l.unidade ?? '') }}</td>
-          <td><input v-model="jogo[l.chave]" class="num" inputmode="decimal" /></td>
-          <td :class="comparar(l).cls" class="mini">{{ comparar(l).txt }}</td>
-        </tr>
-      </table>
-      <p class="muted mini">O dano é o "como no painel do jogo" (liga a chave na lateral para comparar). Diferença pequena, até 2%, conta como igual.</p>
+      <Calibracao passo :ativo="aberto === true && passo === 5" :summary="summary" :skills="skills" :main-sel="mainSel" @penalidade="(v) => emit('penalidade', v)" />
+      <button class="link" @click="emit('ir', 'calibracao')">Medidas guardadas e fila de regras (aba Calibração)</button>
     </section>
 
     <p class="nav">
@@ -130,7 +108,6 @@ const comparar = (l: LinhaConferir): { txt: string; cls: string } => {
 .link { background: none; border: none; color: var(--frio); text-decoration: underline; padding: 0 4px; cursor: pointer; }
 .res td, .res th { padding: 4px 10px 4px 0; text-align: left; }
 .falta td:first-child { color: var(--perda); }
-.num { width: 6rem; }
 .ganho { color: var(--ganho); }
 .perda { color: var(--perda); }
 .nav { display: flex; justify-content: space-between; max-width: 760px; margin-top: 16px; }

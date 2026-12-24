@@ -1,3 +1,4 @@
+import { Calibracoes } from './build/Calibracoes'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, screen, shell, globalShortcut } from 'electron'
 import { readFile, writeFile } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
@@ -1634,6 +1635,21 @@ if (firstInstance) app.whenReady().then(() => {
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     try { return { ok: true, value: await engine.request('golpes', {}) } } catch (err) { return { ok: false, error: (err as Error).message } }
   })
+  // fase 5: calibração com o jogo. A pessoa digita os números; aqui só saem os do PoB e as medidas guardadas no PC.
+  const calibracoes = new Calibracoes(join(app.getPath('userData'), 'calibracoes.json'), () => ({ versaoApp: app.getVersion(), versaoPob: engineStatus.pobVersion }))
+  ipcMain.handle('calibracao:medir', async (_e, group: unknown, active: unknown) => {
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try {
+      const t0 = Date.now()
+      const r = await engine.request('calibracao', { ...(typeof group === 'number' ? { group } : {}), ...(typeof active === 'number' ? { active } : {}) })
+      log(`calibração: ${Array.isArray(r.hipoteses) ? r.hipoteses.length : 0} suspeitas em ${Date.now() - t0} ms${r.parcial ? ' (parcial)' : ''}`)
+      return { ok: true, value: r }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  const calGuardar = (fn: () => unknown) => { try { return { ok: true, value: fn() } } catch (err) { return { ok: false, error: (err as Error).message } } }
+  ipcMain.handle('calibracao:lista', () => calGuardar(() => calibracoes.lista()))
+  ipcMain.handle('calibracao:salvar', (_e, m: unknown) => calGuardar(() => calibracoes.salvar(m)))
+  ipcMain.handle('calibracao:apagar', (_e, id: unknown) => calGuardar(() => calibracoes.apagar(id)))
   // simplificação 24/12: dano, área e propagação (só leitura, no motor da build, como os pacotes)
   ipcMain.handle('build:propagacao', async (_e, trk: unknown, opt: unknown) => {
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
