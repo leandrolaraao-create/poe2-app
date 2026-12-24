@@ -90,7 +90,7 @@ overlay.teclasDe = () => {
   const t: { nome: string; tecla: string }[] = []
   if (st.copyKeys.ctrlC) t.push({ nome: 'avaliar item', tecla: 'Ctrl+C' })
   else if (st.copyKeys.ctrlAltC) t.push({ nome: 'avaliar item', tecla: 'Ctrl+Alt+C' })
-  for (const [k, nome] of [[st.panelKey, 'mostrar/esconder'], [st.equipKey, 'acabei de equipar'], [st.editKey, 'mover e rolar'], [st.refreshKey, 'atualizar personagem'], [st.clearKey, 'limpar números']] as const) {
+  for (const [k, nome] of [[st.panelKey, 'mostrar/esconder'], [st.equipKey, 'acabei de equipar'], [st.editKey, 'mover e rolar'], [st.refreshKey, 'atualizar personagem'], [st.clearKey, 'limpar números'], [st.bauKey, 'preços do baú']] as const) {
     if (k) t.push({ nome, tecla: hotKeyLabel(k) })
   }
   return t

@@ -47,7 +47,7 @@ export class HistoricoApp {
   private banco(): Historico { return (this.db ??= new Historico(this.d.arquivo())) }
   private ctx(): Omit<FotoContexto, 'alvo' | 'penalidade'> {
     const s = this.d.settings()
-    return { pob: this.d.pob(), comoNoJogo: s.comoNoJogo, danoNoAlvo: s.danoNoAlvo, honesta: s.conditionsHonest, ligarSozinho: s.conditionsAuto }
+    return { pob: this.d.pob(), comoNoJogo: s.comoNoJogo, danoNoAlvo: s.danoNoAlvo, potencial: s.potencial, buildInteira: s.buildInteira, inimigoAndando: s.inimigoAndando, rajada: s.rajada, honesta: s.conditionsHonest, ligarSozinho: s.conditionsAuto }
   }
 
   /** depois de cada importação */

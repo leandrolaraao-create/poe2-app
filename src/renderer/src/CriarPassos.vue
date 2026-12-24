@@ -12,6 +12,7 @@ import Guiado from './Guiado.vue'
 import Calibracao from './Calibracao.vue'
 import Propagacao from './Propagacao.vue'
 import TreeMapa from './TreeMapa.vue'
+import TresCaminhos from './TresCaminhos.vue'
 
 const props = defineProps<{ summary?: BuildSummary; level?: number; source?: string; skills: SkillRef[]; mainSel?: string; aberto?: boolean }>()
 const emit = defineEmits<{ (e: 'build', r: ImportResult): void; (e: 'ir', tab: string): void; (e: 'penalidade', v: number): void }>()
@@ -38,6 +39,7 @@ const faltas = computed(() => reqs.value.filter((r) => r.falta > 0))
 
     <section v-show="passo === 0">
       <Guiado :has-build="temBuild" :level="level" :source="source" @build="(r) => emit('build', r)" @avancado="emit('ir', 'montar')" />
+      <TresCaminhos v-if="temBuild && skills.length" :skills="skills" :summary="summary" @build="(r) => emit('build', r)" @proximo="passo = 1" />
     </section>
 
     <section v-show="passo === 1">

@@ -679,6 +679,12 @@ do
 		table.sort(tipos)
 		return v, ge and ge.name or ("grupo " .. gi), table.concat(tipos, ","), ms.skillFlags
 	end
+	-- soma só o que não divide o seu tempo com a principal: skill disparada, de lacaio, de totem, persistente.
+	-- Skill de uso à mão aparece com o dano dela, fora da soma (quanto tempo vai nela = ritmo, sem dado).
+	local function ehPropria(tipos, flags)
+		return (tipos:find("Triggered", 1, true) or tipos:find("Persistent", 1, true) or tipos:find("OngoingSkill", 1, true) or tipos:find("CreatesMinion", 1, true)
+			or (flags and (flags.minion or flags.totem or flags.trap or flags.mine or flags.ballista))) and true or false
+	end
 	-- grupos de dano (fora a principal), refeitos só quando as gemas mudam
 	local function gruposDeDano(override, principal)
 		local sig = assinatura() .. "|" .. tostring(principal)
@@ -688,7 +694,10 @@ do
 		for gi, g in ipairs(build.skillsTab.socketGroupList) do
 			if g.enabled ~= false and #(g.gemList or {}) > 0 and (gi == principal or not soMarcados or g.includeInFullDPS) then
 				for idx = 1, ativasDoGrupo(gi) do
-					if (gi ~= principal or idx ~= (g.mainActiveSkill or 1)) and dpsGrupo(override, gi, idx) then lista[#lista + 1] = { gi, idx } end
+					if gi ~= principal or idx ~= (g.mainActiveSkill or 1) then
+						local v, _, tipos, flags = dpsGrupo(override, gi, idx)
+						if v then lista[#lista + 1] = { gi, idx, ehPropria(tipos, flags) } end
+					end
 				end
 			end
 		end
@@ -713,12 +722,12 @@ do
 			local total = base
 			for _, par in ipairs(lista) do
 				local gi = par[1]
-				local v, nome, tipos, flags = dpsGrupo(override, gi, par[2])
+				-- a de uso à mão não muda o total: só é calculada quando a tela mostra as partes (resumo). Nas comparações de
+				-- item, árvore e gema ela era uma conta inteira do PoB jogada fora a cada candidato.
+				local v, nome, tipos, flags
+				if par[3] or Inteira.detalhe then v, nome, tipos, flags = dpsGrupo(override, gi, par[2]) end
 				if v then
-					-- soma só o que não divide o seu tempo com a principal: skill disparada, de lacaio, de totem, persistente.
-					-- Skill de uso à mão aparece com o dano dela, fora da soma (quanto tempo vai nela = ritmo, sem dado).
-					local proprio = tipos:find("Triggered", 1, true) or tipos:find("Persistent", 1, true) or tipos:find("OngoingSkill", 1, true) or tipos:find("CreatesMinion", 1, true)
-						or (flags and (flags.minion or flags.totem or flags.trap or flags.mine or flags.ballista))
+					local proprio = ehPropria(tipos, flags)
 					partes[#partes + 1] = { grupo = gi, nome = nome, dps = v, soma = proprio and true or false,
 						motivo = proprio and nil or "uso à mão: divide o seu tempo com a principal (fora da soma)" }
 					if proprio then total = total + v end
@@ -906,7 +915,10 @@ end
 
 function commands.summary()
 	requireBuild()
-	local env = runCalc()
+	Inteira.detalhe = true
+	local okEnv, env = pcall(runCalc)
+	Inteira.detalhe = false
+	if not okEnv then error(env, 0) end
 	return {
 		className = build.spec and build.spec.curClassName,
 		ascendancy = build.spec and build.spec.curAscendClassName,
@@ -6661,6 +6673,8 @@ function commands.compare_lista(p)
 	return res
 end
 
+-- (bloco do ... end: o Lua aceita no máximo 200 locais no arquivo principal)
+do
 -- Simplificação para leigos (24/12): tela "Dano, área e propagação". Só leitura: os números da habilidade X que o PoB
 -- já calcula (dano por segundo, raio da área, projéteis, encadear, perfurar, bifurcar) e cada suporte que cabe nela
 -- medido nessas mesmas saídas: no encaixe livre ou, sem encaixe livre, no lugar de cada suporte atual (fica a troca de
@@ -6803,6 +6817,7 @@ function commands.propagacao(p)
 		end
 	end
 	return res
+end
 end
 
 -- =============================================================================================
