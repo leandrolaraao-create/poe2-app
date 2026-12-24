@@ -1886,6 +1886,7 @@ local function limiteDaParte(ge, idx, lv)
 	if not m then for _, s2 in ipairs(ge.statSets or {}) do m, st = procura(s2); if m then break end end end
 	return m, st
 end
+local ACUMULO_ESTADO = { heavy_stun = "HeavyStunBuildupAvg", freeze = "FreezeBuildupAvg", electrocute = "ElectrocuteBuildupAvg", pin = "PinBuildupAvg" }
 local estadosCache -- estados que a build aplica (grafo de condições), por pedido
 partesNoEnv = function(env, override)
 	local ms = env.player.mainSkill
@@ -1959,6 +1960,24 @@ partesNoEnv = function(env, override)
 					if p.tipo == "condicao" then
 						local ativo = estadoAtivo(p.estado)
 						item.estadoAtivo = ativo
+						-- 0.1.91 (P4, regra 1: condição com taxa). Estado que vem de acúmulo (atordoamento pesado, congelar,
+						-- eletrocutar, prender): o PoB dá o acúmulo por golpe em % do limiar do inimigo (a vida/nível do
+						-- inimigo da Configuração). Golpes por estado = 100 / acúmulo; a parte conta nessa fração dos golpes.
+						local chaveAc = ACUMULO_ESTADO[p.estado]
+						local ac = chaveAc and tonumber(o[chaveAc])
+						if ativo and chaveAc and p.modo ~= "substitui" and item.dps then
+							if ac and ac > 0 then
+								local fr = math.min(1, ac / 100)
+								item.taxa = { acumuloPorGolpe = ac, golpesPorEstado = 100 / ac, fracao = fr, pob = chaveAc }
+								-- glossário (HeavyStun): "It will also be harder to Heavy Stun them again for a short time
+								-- afterwards", sem número: a fração é o teto
+								if p.estado == "heavy_stun" then item.taxa.teto = "depois de um atordoamento pesado o jogo dificulta o próximo por pouco tempo (glossário, sem número)" end
+								item.dps = item.dps * fr
+							else
+								item.taxa = { acumuloPorGolpe = 0, fracao = 0, pob = chaveAc }
+								item.dps = 0
+							end
+						end
 						if ativo then
 							if p.modo == "substitui" then
 								if not substituiu or item.dps > substituiu then substituiu = item.dps end

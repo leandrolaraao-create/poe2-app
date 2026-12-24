@@ -506,6 +506,8 @@ export type ExplainStat = 'CombinedDPS' | 'Life' | 'EnergyShield' | 'Mana' | 'Sp
 export interface DanoParte {
   indice: number
   /** 0.1.91 (P4): limite de instâncias (máximo ao mesmo tempo / tempo de vida) */
+  /** 0.1.91 (P4 regra 1): estado de acúmulo: fração dos golpes que gera o estado */
+  taxa?: { acumuloPorGolpe: number; golpesPorEstado?: number; fracao: number; pob: string; teto?: string }
   limite?: { maximo: number; stat?: string; vida: number; usosPorSeg: number; porSeg: number }
   rotulo?: string
   /** principal | soma | condicao | repeticao | outros_alvos | alternativa | sem_dado */
