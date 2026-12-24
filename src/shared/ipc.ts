@@ -398,6 +398,13 @@ export interface AppApi {
   compraBuscar(o: { slot: string; nivelDoPersonagem: boolean; atributosDoPersonagem: boolean; unicos: boolean; max: number }): Promise<Result<import('./compraAlvo').CompraResultado>>
   /** fase 11: de onde saem os pesos agora (guia em paralelo ou referência); ausente = sem referência */
   compraReferencia(): Promise<{ nome: string; guia: boolean } | undefined>
+  /** fase 13: filtro de loot pela build importada ou pela referência */
+  filtroGerar(o: { de: 'minha' | 'referencia'; mods: boolean; minMods: number; esconder: import('./filtroLoot').Esconder; importar?: string }): Promise<Result<import('./filtroLoot').FiltroResultado & { nome: string; nivel?: number; ms: number }>>
+  filtroCancelar(): Promise<void>
+  filtroCopiar(texto: string): Promise<void>
+  /** abre a janela de salvar; salvo vazio = a pessoa desistiu */
+  filtroSalvar(texto: string, nome: string): Promise<Result<{ salvo: string }>>
+  onFiltroProgresso(cb: (p: import('./modRank').ModRankProgress) => void): void
   /** login opcional no site do trade: estado, entrar (janela do site oficial), sair (apaga a sessão) */
   tradeLoginEstado(): Promise<{ logado: boolean; expirou: boolean }>
   tradeEntrar(): Promise<{ logado: boolean; expirou: boolean }>
