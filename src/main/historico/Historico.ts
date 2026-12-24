@@ -16,6 +16,12 @@ const VERSAO = 1
 export interface FotoNova { personagem: string; tipo: FotoTipo; origem: string; summary: BuildSummary; medida: FotoMedida; conteudo: FotoConteudo; xml: string }
 export type Chapa = Pick<FotoNova, 'summary' | 'medida' | 'conteudo'> & { xmlAgora: string }
 
+/** só as peças da build (itens, joias, gemas, árvore), sem os números */
+export async function lerConteudo(e: EngineProcess): Promise<FotoConteudo> {
+  const [equip, gemas, arvore, x] = await Promise.all([e.request('equipped', {}), e.request('gem_groups', {}), e.request('tree_state', {}), e.request('export_xml', {})])
+  return conteudoDe(equip, gemas, arvore, x.xml)
+}
+
 /** Lê do motor tudo o que a foto guarda. Os pedidos vão juntos: o motor responde em fila, então nada muda no meio. */
 export async function fotografar(e: EngineProcess, ctx: Omit<FotoContexto, 'alvo' | 'penalidade'>): Promise<Chapa> {
   const [summary, skills, equip, gemas, arvore, x] = await Promise.all([
@@ -110,6 +116,13 @@ export class Historico {
     const r = this.db.prepare('SELECT conteudo FROM fotos WHERE id = ?').get(id) as { conteudo: string } | undefined
     if (!r) throw new Error('esta foto não está mais no histórico')
     return JSON.parse(r.conteudo) as FotoConteudo
+  }
+
+  /** a última foto (sem os alvos) cujos números do dia foram medidos com outra versão do PoB */
+  ultimaDeOutroPob(personagem: string, pob: string): { id: number; criada: string; medida: FotoMedida } | undefined {
+    const l = this.db.prepare("SELECT id, criada, medida_importacao AS medida FROM fotos WHERE personagem = ? AND tipo <> 'alvo' ORDER BY id DESC").all(personagem) as { id: number; criada: string; medida: string }[]
+    for (const x of l) { const medida = JSON.parse(x.medida) as FotoMedida; if (medida.contexto.pob && medida.contexto.pob !== pob) return { id: x.id, criada: x.criada, medida } }
+    return undefined
   }
 
   xml(id: number): string {

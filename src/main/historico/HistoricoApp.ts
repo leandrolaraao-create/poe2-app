@@ -1,9 +1,16 @@
 // Fase 8: liga o histórico ao app. Uma falha aqui nunca derruba a importação: o app registra no log e avisa na aba.
 import type { AppSettings, BuildSource, ImportResult } from '@shared/ipc'
-import { compararFotos, mesmasContas, type DiffFotos, type FotoContexto, type FotoPersonagem, type HistoricoLista, type Nomes } from '@shared/historico'
+import type { StatKey } from '@shared/engine'
+import { compararFotos, diferencasContas, dpsDe, mesmasContas, type DiffFotos, type FotoContexto, type FotoPersonagem, type HistoricoLista, type Nomes } from '@shared/historico'
+import { quebraEntre, type ImpactoMotor } from '@shared/patch'
 import { EngineProcess, type EnginePaths } from '../engine/EngineProcess'
 import { encodePobCode } from '../build/pobCode'
 import { fotografar, Historico, personagemDe, type Chapa } from './Historico'
+
+const NUMEROS: [string, StatKey][] = [
+  ['Vida', 'Life'], ['Escudo de energia', 'EnergyShield'], ['Mana', 'Mana'], ['Vida efetiva', 'TotalEHP'], ['Golpes que você aguenta', 'TotalNumberOfHits'],
+  ['Resistência a fogo', 'FireResist'], ['Resistência a gelo', 'ColdResist'], ['Resistência a raio', 'LightningResist'], ['Resistência a caos', 'ChaosResist']
+]
 
 export interface HistoricoDeps {
   arquivo: () => string
@@ -33,6 +40,7 @@ export class HistoricoApp {
   private atual?: FotoPersonagem
   private erro?: string
   private medindo = false
+  private motorPronto?: { k: string; r: ImpactoMotor }
 
   constructor(private readonly d: HistoricoDeps) {}
 
@@ -130,6 +138,34 @@ export class HistoricoApp {
       this.d.mudou()
       return { feitas: fotos.length - falhas, falhas }
     } finally { this.medindo = false }
+  }
+
+  /**
+   * Fase 14: a mesma build, antes e depois de trocar a versão do motor. Usa a última foto medida com outra versão do PoB e
+   * mede de novo com a de agora; os números do dia continuam guardados. undefined = nenhuma foto de outra versão.
+   */
+  async impactoMotor(): Promise<ImpactoMotor | undefined> {
+    const pob = this.d.pob()
+    if (!pob || !this.atual) return undefined
+    const f = this.banco().ultimaDeOutroPob(this.atual.chave, pob)
+    if (!f) return undefined
+    const base = { de: f.medida.contexto.pob, para: pob, quando: f.criada }
+    const quebra = quebraEntre(base.de!, pob)
+    if (quebra) return { ...base, linhas: [], aviso: quebra }
+    const k = JSON.stringify([f.id, pob, this.d.settings()])
+    if (this.motorPronto?.k === k) return this.motorPronto.r
+    const nova = await this.noMotor(async (w) => { await this.carregar(w, this.banco().xml(f.id)); return (await fotografar(w, this.ctx())).medida })
+    const outras = diferencasContas(f.medida.contexto, nova.contexto).filter((x) => x !== 'versão do PoB')
+    // com outra diferença nas contas não dá para dizer que foi o motor: melhor nenhum número
+    const r: ImpactoMotor = outras.length ? { ...base, linhas: [], aviso: `além da versão do PoB, mudou: ${outras.join(', ')}. Volte essas escolhas para como estavam no dia da foto e tente de novo` } : {
+      ...base,
+      linhas: [
+        ...f.medida.habilidades.map((h) => ({ nome: `Dano por segundo: ${this.d.nomes.gema(h.nome)}`, antes: h.dps, depois: dpsDe(nova, h.nome) })),
+        ...NUMEROS.map(([nome, s]) => ({ nome, antes: f.medida.stats[s], depois: nova.stats[s] }))
+      ].filter((l) => l.antes !== undefined || l.depois !== undefined)
+    }
+    this.motorPronto = { k, r }
+    return r
   }
 
   /** motor separado: a build do app não muda */
