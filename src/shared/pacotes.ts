@@ -1,5 +1,5 @@
 /** 0.1.91 (P3): pacote do grafo (quem produz um estado + quem consome), até 3 peças */
-export interface PacoteGrafoPeca { tipo: 'no' | 'suporte' | 'gema'; id: number | string; nome: string; nivel?: number; custo?: number; motivo?: string; suportesDepois?: { id: string; level?: number }[] }
+export interface PacoteGrafoPeca { tipo: 'no' | 'suporte' | 'gema' | 'unico'; slot?: string; raw?: string; sai?: string; id: number | string; nome: string; nivel?: number; custo?: number; motivo?: string; suportesDepois?: { id: string; level?: number }[] }
 export interface PacoteGrafoMedida { dps?: number; defesa?: number; spiritLivre?: number; manaLivre?: number }
 export interface PacoteGrafo {
   estado: string; var: string; rotulo: string; pecas: PacoteGrafoPeca[]; pontos: number; encaixes: number

@@ -41,4 +41,16 @@ describe.skipIf(!hasTestEngine())('Pacotes do grafo (P3)', () => {
     expect(r.pacotes.length).toBe(0)
     expect(r.cortados.defesa).toBeGreaterThan(0)
   }, 600000)
+
+  it('únicos entram (um por pacote, no lugar do item da parte); sem trava aparecem', async () => {
+    const r = await req('pacotes_grafo', { condData, minDano: 0, minDefesa: 0, maxCards: 60 })
+    const comUnico = r.pacotes.filter((c: any) => c.pecas.some((p: any) => p.tipo === 'unico'))
+    expect(comUnico.length).toBeGreaterThan(0)
+    for (const c of comUnico) {
+      expect(c.pecas.filter((p: any) => p.tipo === 'unico').length).toBe(1)
+      const u = c.pecas.find((p: any) => p.tipo === 'unico')
+      expect(u.slot).toBeTruthy()
+      expect(u.raw).toContain('Rarity: UNIQUE')
+    }
+  }, 600000)
 })

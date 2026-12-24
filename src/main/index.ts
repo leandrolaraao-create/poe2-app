@@ -1675,6 +1675,11 @@ if (firstInstance) app.whenReady().then(() => {
     if (typeof group !== 'number') throw new Error('grupo inválido')
     return montarFeito(await builds!.montar('gem_group_remove', { group }))
   }))
+  // 0.1.91 (P3): pacote com único: o texto do PoB do único (dos dados do PoB) vai direto para a parte
+  ipcMain.handle('montar:equiparRaw', (_e, raw: unknown, slot: unknown) => tenta(async () => {
+    if (typeof raw !== 'string' || !raw.trim() || typeof slot !== 'string') throw new Error('item ou parte inválidos')
+    return montarFeito(await builds!.montar('equip', { raw, slot }))
+  }))
   ipcMain.handle('montar:equipar', (_e, text: unknown, slot: unknown) => tenta(async () => {
     if (typeof text !== 'string' || !text.trim() || typeof slot !== 'string') throw new Error('cole o texto do item e escolha a parte do equipamento')
     if (!evaluator) throw new Error('motor não está pronto')

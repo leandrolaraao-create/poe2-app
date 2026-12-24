@@ -4896,7 +4896,7 @@ end
 -- ligada (o pacote traz a fonte, então o estado é real) contra a build de agora sem Potencial (o piso). Ao lado, o
 -- número com tudo ligado. Ordem: ganho por custo (pontos da árvore + encaixes de gema). Trava padrão: dano e
 -- sobrevivência ≥ 100% da build de agora (metas p.minDano / p.minDefesa, em %). Pacote cortado pela trava é contado.
--- Únicos e itens raros ficam fora nesta versão (únicos: próxima; raros: item automático). Só leitura.
+-- Únicos entram (um por pacote, no lugar do item da parte); raros ficam para o item automático. Só leitura.
 do
 	local function custoDe(pecas, spec)
 		local nos, enc = {}, 0
@@ -4995,11 +4995,39 @@ do
 					end
 				end
 			end
+			-- únicos (Leandro 24/12: entram; raros não): todos os únicos dos dados do PoB que cabem numa parte do personagem
+			-- (regra do próprio PoB) e no nível dele, faixas no meio. Consome: mods que usam a caixa. Produz: linha do
+			-- único que o grafo diz que aplica o estado. Um único por pacote; ele entra no lugar do item da parte.
+			if p.unicos ~= false then
+				local okU, lista = pcall(uniquesComFaixa, 0.5)
+				for _, t in ipairs(okU and lista or {}) do
+					local slotOk
+					for _, sl in ipairs(equipmentSlots()) do
+						local n = sl.slotName
+						if not n:match("Flask") and not n:match("Charm") and uniqueCabe(t, n, charLevel) then slotOk = n; break end
+					end
+					if slotOk then
+						local pc = { tipo = "unico", id = t.name, nome = t.name, slot = slotOk, item = t }
+						local mods = t.modList or (t.slotModList and t.slotModList[1]) or {}
+						for _, d in ipairs(Pot.dependeDe(mods)) do addTo(cons, d.var, pc) end
+						for _, line in ipairs(linhasDoItem(t)) do
+							for _, a2 in ipairs(condData.aplPorChave["item:" .. normText(line)] or {}) do
+								for _, var in ipairs(varsDoEstado(a2.estado)) do
+									addTo(prod, var, { tipo = "unico", id = t.name, nome = t.name, slot = slotOk, item = t, motivo = a2.texto })
+								end
+							end
+						end
+					end
+				end
+			end
 			-- 2) medir
 			local function aplicar(pecas)
 				local add, novos, supAdd = nil, {}, 0
+				local rep
 				for _, pc in ipairs(pecas) do
-					if pc.tipo == "no" then
+					if pc.tipo == "unico" then
+						rep = pc
+					elseif pc.tipo == "no" then
 						add = add or {}
 						for _, n in ipairs(spec.nodes[pc.id].path or {}) do add[(n.isAttribute and n.options) and attrCopy(n, spec.attributeIndex or 1) or n] = true end
 					elseif pc.tipo == "suporte" then
@@ -5013,7 +5041,9 @@ do
 					end
 				end
 				if supAdd > 0 then build.skillsTab:ProcessSocketGroup(gX) end
-				return add and { addNodes = add } or nil, function()
+				local ov = add and { addNodes = add } or nil
+				if rep then ov = ov or {}; ov.repSlotName = rep.slot; ov.repItem = rep.item end
+				return ov, function()
 					for _ = 1, supAdd do table.remove(gX.gemList) end
 					if supAdd > 0 then build.skillsTab:ProcessSocketGroup(gX) end
 					for i = #groups, 1, -1 do for _, g in ipairs(novos) do if groups[i] == g then table.remove(groups, i) end end end
@@ -5062,13 +5092,13 @@ do
 				end
 				for _, pecas in ipairs(combos) do
 					if medidas >= maxMedidas then break end
-					local nSup = 0
-					for _, pc in ipairs(pecas) do if pc.tipo == "suporte" then nSup = nSup + 1 end end
+					local nSup, nUni = 0, 0
+					for _, pc in ipairs(pecas) do if pc.tipo == "suporte" then nSup = nSup + 1 elseif pc.tipo == "unico" then nUni = nUni + 1 end end
 					local chave = {}
 					for _, pc in ipairs(pecas) do chave[#chave + 1] = pc.tipo .. ":" .. tostring(pc.id) end
 					table.sort(chave)
 					local k = table.concat(chave, "+")
-					if #atuais + nSup <= 5 and not vistos[k] then
+					if #atuais + nSup <= 5 and nUni <= 1 and not vistos[k] then
 						vistos[k] = true
 						local real = medir(pecas, var, false)
 						if real and real.dps then
@@ -5080,7 +5110,12 @@ do
 								local custo = math.max(1, pts + enc)
 								local lista = {}
 								for _, pc in ipairs(pecas) do
-									local x = { tipo = pc.tipo, id = pc.id, nome = pc.nome, nivel = pc.nivel, custo = pc.custo, motivo = pc.motivo }
+									local x = { tipo = pc.tipo, id = pc.id, nome = pc.nome, nivel = pc.nivel, custo = pc.custo, motivo = pc.motivo, slot = pc.slot }
+									if pc.tipo == "unico" then
+										x.raw = pc.item:BuildRaw()
+										local cur = itemNaParte(pc.slot)
+										x.sai = cur and cur.name or nil
+									end
 									if pc.tipo == "suporte" then
 										local sups = {}
 										for _, a in ipairs(atuais) do sups[#sups + 1] = a end

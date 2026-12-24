@@ -300,6 +300,8 @@ export interface AppApi {
   montarConverterArvore(): Promise<Result<ImportResult>>
   montarGemas(): Promise<Result<import('./montar').GemGroups>>
   montarGrupo(group: number | null, gems: import('./montar').GemEdit[]): Promise<Result<ImportResult>>
+  /** 0.1.91 (P3): equipa um único pelo texto do PoB (pacote do grafo) */
+  montarEquiparRaw(raw: string, slot: string): Promise<Result<ImportResult>>
   montarTirarGrupo(group: number): Promise<Result<ImportResult>>
   montarEquipar(text: string, slot: string): Promise<Result<ImportResult>>
   montarArmaBase(types: string[], level: number): Promise<Result<{ name: string; build: ImportResult }>>

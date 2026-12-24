@@ -64,7 +64,7 @@ const grafo = ref<PacotesGrafoResult>()
 const minDano = ref(100)
 const minDefesa = ref(100)
 const grafoLista = computed<PacoteGrafo[]>(() => (grafo.value && Array.isArray(grafo.value.pacotes) ? grafo.value.pacotes : []))
-const nomeG = (p: PacoteGrafoPeca) => p.tipo === 'no' ? `${nodePt(p.id as number, p.nome) ?? p.nome} (árvore, ${p.custo} ponto(s) com o caminho)` : p.tipo === 'suporte' ? `${gemPt(p.nome) ?? p.nome} (suporte na skill X)` : `${gemPt(p.nome) ?? p.nome} (skill nova, num grupo)`
+const nomeG = (p: PacoteGrafoPeca) => p.tipo === 'no' ? `${nodePt(p.id as number, p.nome) ?? p.nome} (árvore, ${p.custo} ponto(s) com o caminho)` : p.tipo === 'unico' ? `${p.nome} (único, na parte ${p.slot}${p.sai ? ', no lugar de ' + p.sai : ''})` : p.tipo === 'suporte' ? `${gemPt(p.nome) ?? p.nome} (suporte na skill X)` : `${gemPt(p.nome) ?? p.nome} (skill nova, num grupo)`
 async function runGrafo(): Promise<void> {
   busy.value = true
   error.value = ''
@@ -82,19 +82,21 @@ async function aplicarGrafo(c: PacoteGrafo): Promise<void> {
   try {
     for (const x of c.pecas) {
       let r
-      if (x.tipo === 'no') r = await window.app.montarPegar(x.id as number)
+      if (x.tipo === 'unico') r = await window.app.montarEquiparRaw(x.raw ?? '', x.slot ?? '')
+      else if (x.tipo === 'no') r = await window.app.montarPegar(x.id as number)
       else if (x.tipo === 'gema') r = await window.app.montarGrupo(null, [{ id: x.id as string, level: x.nivel ?? 1, quality: 0 }])
       else r = await window.app.aplicarAutoItens({ group: props.skills[0]!.group, supports: x.suportesDepois ?? [{ id: x.id as string, level: x.nivel }] })
       if (!r.ok) { error.value = `${x.nome}: ${r.error}`; break }
       ultimo = r.value
       if (x.tipo === 'no') travas.nos.push({ id: x.id as number, nome: nodePt(x.id as number, x.nome) ?? x.nome })
+      else if (x.tipo === 'unico') travas.slots.push({ slot: x.slot ?? '', nome: x.nome })
       else travas.gemas!.push({ id: x.id as string, nome: gemPt(x.nome) ?? x.nome })
     }
   } finally { busy.value = false }
   if (ultimo) emit('build', ultimo)
-  if (travas.nos.length || travas.gemas!.length) {
+  if (travas.nos.length || travas.gemas!.length || travas.slots.length) {
     emit('travas', travas)
-    feito.value = `Aplicado e travado: ${[...travas.nos, ...travas.gemas!].map((t) => t.nome).join(' + ')}. Rode as funções automáticas para tapar os buracos.`
+    feito.value = `Aplicado e travado: ${[...travas.nos, ...travas.gemas!].map((t) => t.nome).concat(travas.slots.map((t) => t.nome)).join(' + ')}. Rode as funções automáticas para tapar os buracos.`
     grafo.value = undefined
   }
 }
@@ -113,7 +115,7 @@ async function aplicarGrafo(c: PacoteGrafo): Promise<void> {
     <p v-if="error" class="erro">{{ error }}</p>
     <p v-if="feito" class="ganho">{{ feito }}</p>
     <h3>Pacotes do grafo (quem produz um estado + quem consome)</h3>
-    <p class="muted mini">Até 3 peças: uma que produz o estado (skill, suporte ou nó) e uma ou duas que usam esse estado. Cada pacote é medido no PoB sem a chave Potencial, com o estado ligado porque o pacote traz a fonte. Ao lado, o número com tudo ligado. Ordem: ganho por ponto ou encaixe. Únicos e raros ficam fora nesta versão.</p>
+    <p class="muted mini">Até 3 peças: uma que produz o estado (skill, suporte ou nó) e uma ou duas que usam esse estado. Cada pacote é medido no PoB sem a chave Potencial, com o estado ligado porque o pacote traz a fonte. Ao lado, o número com tudo ligado. Ordem: ganho por ponto ou encaixe. Entra no máximo um único por pacote, no lugar do item da parte; raros ficam para o item automático.</p>
     <label class="mini">Dano mínimo <input v-model.number="minDano" type="number" min="0" max="1000" style="width: 4em" />%</label>
     <label class="mini"> Sobrevivência mínima <input v-model.number="minDefesa" type="number" min="0" max="1000" style="width: 4em" />%</label>
     <button :disabled="busy || !skills.length" @click="runGrafo">{{ busy ? 'Calculando…' : 'Procurar pacotes do grafo' }}</button>
