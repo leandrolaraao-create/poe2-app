@@ -40,7 +40,7 @@ import { EngineProcess } from './engine/EngineProcess'
 import { resolveEnginePaths } from './engine/paths'
 import { EngineUpdater } from './engine/EngineUpdater'
 import pobAprovado from '../../engine/pob-aprovado.json'
-import { existsSync, readFileSync, readdirSync, statSync, unlinkSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { BuildService } from './build/BuildService'
 import { Paralelo } from './build/Paralelo'
 import { linhasParalelo } from '@shared/paralelo'
@@ -527,6 +527,7 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
     base: out.pobRaw && identificado ? { estado: 'pendente' } : { estado: 'sem-dado', motivo: 'item não comparado' },
     preco: vaiConsultar ? { estado: 'pendente' } : !record.trade ? { estado: 'sem-dado', motivo: 'sem busca no trade para este item' } : { estado: 'desligado' }
   })
+  if (out.pobRaw && /^(Rarity|Raridade): (Unique|Única|Únic[oa])\s*$/m.test(text)) void complementarUnico(out.pobRaw)
   // fase 6c: uma consulta ao trade por tecla (só a tecla no jogo; no app, o botão do item)
   if (tradeLinhas?.text === text) tradeLinhas = undefined
   if (vaiConsultar) void consultarTrade(record, text)
@@ -920,6 +921,22 @@ async function startOverlay(): Promise<void> {
 
 // Uma cópia do app por vez: abrir de novo só traz a janela que já está aberta para a frente.
 const firstInstance = app.requestSingleInstanceLock()
+/** 0.1.91 (P0b parte 3): único copiado no jogo (Ctrl+C real) que o PoB não tem entra no complemento: o otimizador passa
+ * a enxergá-lo. O motor confere (só único, só se o PoB não tiver); o app guarda o texto para os próximos motores. */
+async function complementarUnico(raw: string): Promise<void> {
+  if (!engine) return
+  try {
+    const r = await engine.request('unicos_complemento', { itens: [{ fonte: 'ctrlc', texto: raw }] })
+    if (r.aceitos.length === 0) return
+    const arq = EngineProcess.unicosComplemento
+    let atual: { itens: { fonte: string; texto: string; em?: string }[] } = { itens: [] }
+    try { atual = JSON.parse(readFileSync(arq, 'utf8')) } catch { /* primeiro */ }
+    if (!Array.isArray(atual.itens)) atual.itens = []
+    atual.itens.push({ fonte: 'ctrlc', texto: raw, em: new Date().toISOString() })
+    writeFileSync(arq, JSON.stringify(atual, null, 1))
+    log(`complemento de únicos: ${r.aceitos.map((a) => a.nome).join(', ')} (Ctrl+C)`)
+  } catch (err) { log(`complemento de únicos: ${(err as Error).message}`) }
+}
 const aliveFile = join(app.getPath('userData'), 'alive.json')
 if (!firstInstance) {
   // Outra cópia segura a trava. Se ela está viva, ela traz a janela para a frente e esta sai.
@@ -966,6 +983,7 @@ if (firstInstance) app.whenReady().then(() => {
   EngineProcess.buildInteira = settings.get().buildInteira
   EngineProcess.inimigoAndando = settings.get().inimigoAndando
   EngineProcess.rajada = settings.get().rajada
+  EngineProcess.unicosComplemento = join(app.getPath('userData'), 'unicos-complemento.json')
   setGameTermsLang(settings.get().gameTerms)
   applyMarkerMode()
   ipcMain.handle('app:openLogs', () => shell.openPath(join(app.getPath('userData'), 'logs')))

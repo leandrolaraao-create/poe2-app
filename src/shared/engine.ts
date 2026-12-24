@@ -89,6 +89,9 @@ export interface BuildSummary {
   inimigoAndando?: boolean
   /** 0.1.91 (P4 regra 3): segurar e soltar */
   rajada?: { porRajada: number; maximo: number; bonusPorAnterior: number; fator: number; dps: number; escolhido?: boolean }
+  /** 0.1.91 (P7): skill que o PoB mostra como golpe médio. Usada à mão sem recarga = dano por segundo (golpe × usos/s);
+   * com recarga, disparada ou canalizada segue como golpe (comoMedia + motivo). */
+  mediaPorSegundo?: { golpe?: number; usosPorSeg?: number; dps?: number; nome?: string; comoMedia?: boolean; motivo?: string }
   /** 0.1.91 (P8): segundos de mana lançando sem parar */
   mana?: { segundos?: number; custoPorSeg: number; sustenta?: boolean }
   buildInteira?: { total: number; principal: number; soMarcados?: boolean; partes: { grupo: number; nome: string; dps: number; principal?: boolean; soma?: boolean; motivo?: string }[] }
@@ -276,6 +279,8 @@ export interface EngineCommands {
   /** simplificação 24/12: dano, área e propagação da skill X e os suportes que cabem nela, medidos nessas saídas (só leitura) */
   propagacao: { params: { tracks: { group: number; active: number }[]; pesoDano?: number; slots?: number; travados?: boolean; supportLevel?: number; seconds?: number }; result: import('./propagacao').DapResult }
   set_rajada: { params: { n: number | null }; result: { n?: number; summary?: BuildSummary } }
+  /** 0.1.91 (P0b parte 3): complemento de únicos que o PoB não tem, só com texto de item real (Ctrl+C ou anúncio do trade) */
+  unicos_complemento: { params: { itens: { fonte: 'ctrlc' | 'trade'; texto: string }[] }; result: { aceitos: { nome: string; base?: string; fonte: string }[]; recusados: { nome?: string; motivo: string }[]; total: { nome: string; base?: string; fonte: string }[] } }
   set_inimigo_andando: { params: { on: boolean }; result: { on: boolean; summary?: BuildSummary } }
   set_build_inteira: { params: { on: boolean }; result: { on: boolean; summary?: BuildSummary } }
   set_potencial: { params: { on: boolean }; result: { on: boolean; summary?: BuildSummary } }
