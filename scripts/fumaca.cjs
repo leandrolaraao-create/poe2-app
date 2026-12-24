@@ -102,7 +102,7 @@ function passo(nome, ok, detalhe) {
   passo('janela do overlay existe', !!ov)
 
   // todas as abas abrem sem erro
-  const abas = ['Início', 'Criar build', 'Preços', 'Configurações', 'Diagnóstico']
+  const abas = ['Início', 'Criar build', 'Preços', 'Evolução', 'Configurações', 'Diagnóstico']
   for (const a of abas) {
     const n = erros.length
     await w.locator('nav.tabs button', { hasText: a }).first().click()

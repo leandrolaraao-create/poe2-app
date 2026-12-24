@@ -57,6 +57,7 @@ import { Cambio } from './precos/Cambio'
 import { TradeApi } from './precos/TradeApi'
 import { CompraAlvo } from './precos/CompraAlvo'
 import { TradeLogin } from './precos/TradeLogin'
+import { HistoricoApp } from './historico/HistoricoApp'
 import { idade, textoAnuncios, type TradeResultado } from '@shared/tradeLink'
 import type { BuscaDoItem } from './precos/buscaItem'
 import { acharPorNome, nomeEPilha, textoHora, textoTaxas, type CambioNomes } from '@shared/cambio'
@@ -201,6 +202,26 @@ const compra = new CompraAlvo({
   cambio: () => (settings.get().cambioLigado ? cambioInit()?.tabela(ligaAtual()) : undefined),
   liga: () => ligaAtual(),
   progresso: (p) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('compra:progresso', p) },
+  log: (m) => log(m)
+})
+// Fase 8: histórico de builds (uma foto por importação, num arquivo local)
+const historico = new HistoricoApp({
+  arquivo: () => join(app.getPath('userData'), 'historico.sqlite'),
+  paths: () => enginePaths,
+  principal: () => (buildLoaded ? engine : undefined),
+  origem: () => (buildLoaded ? builds?.currentSource : undefined),
+  importado: () => builds?.importedXml,
+  referencia: () => paralelo.guiaAtual() ?? (refXml ? { xml: refXml, nome: 'build de referência' } : undefined),
+  settings: () => settings.get(),
+  pob: () => engineStatus.pobVersion,
+  condicoes: (w, st) => condWorker(w, st),
+  nomes: {
+    gema: (en) => gemPt(en) ?? en,
+    no: (n) => nodePt(n.id, n.nome) ?? `${n.nome} (en)`,
+    linha: (en) => (gameTermsEn() ? en : evaluator?.dict.toPt(en) ?? `${en} (en)`)
+  },
+  mudou: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('historico:mudou') },
+  progresso: (p) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('historico:progresso', p) },
   log: (m) => log(m)
 })
 const tradeRegistros: EvaluationRecord[] = []
@@ -571,12 +592,13 @@ async function loadPobFile(file: string, keepRanking: boolean): Promise<ImportRe
   if (!/<PathOfBuilding/.test(xml)) throw new Error('esse arquivo não é uma build do Path of Building')
   const r = await builds.importPobFile(xml, file)
   log(`build importada (arquivo do PoB${keepRanking ? ', atualização' : ''})`)
-  if (!keepRanking) return afterImport(r)
+  if (!keepRanking) { const novo = await afterImport(r); await historico.importou(novo); return novo }
   buildLoaded = true
   let out = await applyAppConfig(r)
   const cs = await applyConditions(true)
   if (cs) out = { ...out, summary: cs }
   await refreshOverlaySkills()
+  await historico.importou(out)
   await recalcRanked()
   paralelo.mudou()
   return out
@@ -1253,7 +1275,9 @@ if (firstInstance) app.whenReady().then(() => {
     try {
       const r = await builds.importPlannerXml(refXml, refArquivo.file, refArquivo.level)
       log(`build da pessoa = arquivo .build (nível ${refArquivo.level})`)
-      return { ok: true, value: await afterImport(r) }
+      const novo = await afterImport(r)
+      await historico.importou(novo)
+      return { ok: true, value: novo }
     } catch (err) { return { ok: false, error: (err as Error).message } }
   })
   // 0.1.80: seguir o guia aberto em paralelo com o personagem (a build do app não muda). Sem personagem, o guia vira a
@@ -1754,13 +1778,30 @@ if (firstInstance) app.whenReady().then(() => {
     if (typeof id !== 'number' || typeof attr !== 'number') throw new Error('nó ou atributo inválido')
     return montarFeito(await builds!.montar('tree_attr', { id, attr }))
   }))
+  // ---- Fase 8: histórico de builds
+  const hist = async <T>(fn: () => T | Promise<T>): Promise<Result<T>> => {
+    try { return { ok: true, value: await fn() } } catch (err) { return { ok: false, error: (err as Error).message } }
+  }
+  const idFoto = (v: unknown): number => { if (typeof v !== 'number') throw new Error('foto inválida'); return v }
+  ipcMain.handle('historico:lista', () => hist(() => historico.lista()))
+  ipcMain.handle('historico:comparar', (_e, a: unknown, b: unknown) => hist(() => historico.comparar(idFoto(a), idFoto(b))))
+  ipcMain.handle('historico:guardar', (_e, tipo: unknown, de: unknown, personagem: unknown) => hist(() => historico.guardar({
+    tipo: tipo === 'alvo' ? 'alvo' : 'manual', de: de === 'referencia' ? 'referencia' : 'agora', personagem: typeof personagem === 'string' ? personagem : undefined
+  })))
+  ipcMain.handle('historico:anotar', (_e, id: unknown, nota: unknown) => hist(() => historico.anotar(idFoto(id), typeof nota === 'string' ? nota : '')))
+  ipcMain.handle('historico:apagar', (_e, id: unknown) => hist(() => historico.apagar(idFoto(id))))
+  ipcMain.handle('historico:copiar', (_e, id: unknown) => hist(() => clipboard.writeText(historico.codigo(idFoto(id)))))
+  ipcMain.handle('historico:medir', (_e, chave: unknown) => hist(() => historico.medirDeNovo(String(chave))))
+  ipcMain.handle('historico:voltarMedidas', (_e, chave: unknown) => hist(() => historico.voltarMedidas(String(chave))))
   ipcMain.handle('build:importPobCode', async (_e, code: unknown): Promise<Result<ImportResult>> => {
     if (!builds) return { ok: false, error: engineStatus.message ?? 'motor não está pronto' }
     if (typeof code !== 'string') return { ok: false, error: 'código inválido' }
     try {
       const r = await builds.importPobCode(code)
       log('build importada (código do PoB)')
-      return { ok: true, value: await afterImport(r) }
+      const novo = await afterImport(r)
+      await historico.importou(novo)
+      return { ok: true, value: novo }
     } catch (err) {
       return { ok: false, error: (err as Error).message }
     }
@@ -1827,6 +1868,7 @@ app.on('before-quit', () => {
   if (firstInstance) try { unlinkSync(aliveFile) } catch { /* já não existe */ }
   paralelo.fechar()
   compra.fechar()
+  historico.fechar()
   void engine?.stop()
 })
 

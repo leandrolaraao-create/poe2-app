@@ -280,6 +280,20 @@ export interface AppApi {
   /** relê o arquivo da build já escolhido */
   refreshPobFile(): Promise<Result<ImportResult>>
   getSkills(): Promise<Result<SkillList>>
+  /** fase 8: histórico de builds */
+  historicoLista(): Promise<Result<import('./historico').HistoricoLista>>
+  historicoComparar(a: number, b: number): Promise<Result<import('./historico').DiffFotos>>
+  /** guarda a build de agora (foto a pedido) ou a build-alvo (a de agora ou a referência carregada) */
+  historicoGuardar(tipo: 'manual' | 'alvo', de: 'agora' | 'referencia', personagem?: string): Promise<Result<number>>
+  historicoAnotar(id: number, nota: string): Promise<Result<void>>
+  historicoApagar(id: number): Promise<Result<void>>
+  /** código do PoB da foto na área de transferência */
+  historicoCopiar(id: number): Promise<Result<void>>
+  /** mede de novo todas as fotos do personagem com as contas de agora (motor separado) */
+  historicoMedir(chave: string): Promise<Result<{ feitas: number; falhas: number }>>
+  historicoVoltarMedidas(chave: string): Promise<Result<void>>
+  onHistoricoMudou(cb: () => void): void
+  onHistoricoProgresso(cb: (p: { feitas: number; total: number }) => void): void
   /** ranking de skills e suportes (só gemas da build; calculado pelo PoB) */
   supportRanking(): Promise<Result<import('./supportRanking').SupportView>>
   /** ranking de gemas pelo nível do personagem (motor separado) */
