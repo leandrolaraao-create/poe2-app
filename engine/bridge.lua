@@ -86,6 +86,78 @@ do
 	regrasApp[#regrasApp + 1] = regra
 end
 
+
+-- 0.1.91 (P6, camada C2 por FORMA DE LINHA, nunca por item): linhas que o PoB não lê. O leitor de linhas do PoB
+-- (modLib.parseMod) ganha estas formas; vale para árvore, itens e únicos ao mesmo tempo. Cada forma se aposenta
+-- sozinha quando o PoB passa a ler a linha (o leitor original é tentado primeiro). Fonte de cada uma escrita ao lado.
+local C2 = { formas = {} }
+do
+	local function forma(id, padrao, fonte, fazer) C2.formas[#C2.formas + 1] = { id = id, padrao = padrao, fonte = fonte, fazer = fazer } end
+	local function slam() return { type = "SkillType", skillType = SkillType.Slam } end
+	-- Aftershock (glossário KeywordPopups 1.0 "Surpassing chance": acima de 100% garante um e o resto é chance de outro).
+	-- O PoB gera AftershockChance e não usa; a conta: golpes por uso = 1 + chance/100, sem teto (ver aftershockNoEnv).
+	forma("aftershock-surpassing", "^(%d+)%% surpassing chance for slam skills you use yourself to cause an aftershock$", "glossário Surpassing + notas 1.0",
+		function(n) return { modLib.createMod("AftershockChance", "BASE", tonumber(n), "", 0, 0, slam()) } end)
+	forma("aftershock-adicional", "^slam skills you use yourself cause an additional aftershock$", "texto da linha (1 Aftershock a mais = 100%)",
+		function() return { modLib.createMod("AftershockChance", "BASE", 100, "", 0, 0, slam()) } end)
+	-- Shredding Force: contra um alvo (chefe) só ele pode estar preso = 1 vez; contra vários = sem dado (conta 1).
+	forma("shredding-force", "^(%d+)%% increased critical damage bonus for each enemy you've pinned in the past 8 seconds$", "texto do nó; contador = 1 (chefe único)",
+		function(n) return { modLib.createMod("CritMultiplier", "INC", tonumber(n), "", 0, 0, { type = "ActorCondition", actor = "enemy", var = "Pinned" }) } end)
+	function C2.ler(line)
+		local l = tostring(line or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+		for _, f in ipairs(C2.formas) do
+			local caps = { l:match(f.padrao) }
+			if #caps > 0 then
+				local mods = f.fazer(caps[1] ~= l and caps[1] or nil)
+				for _, m in ipairs(mods) do m.regraApp = "linha lida pelo app: " .. f.id .. " (fonte: " .. f.fonte .. ")" end
+				return mods, f
+			end
+		end
+	end
+	local orig = modLib.parseMod
+	modLib.parseMod = function(line, ...)
+		local list, extra = orig(line, ...)
+		if list and not extra then return list, extra end
+		local mods = C2.ler(line)
+		if mods then return mods, nil end
+		return list, extra
+	end
+	-- árvores carregadas antes (a do arranque): nós com a forma e sem o mod recebem o mod na lista do nó
+	function C2.naArvore(tree)
+		if not tree or tree.c2App then return end
+		tree.c2App = true
+		for _, node in pairs(tree.nodes or {}) do
+			for i, line in ipairs(node.sd or {}) do
+				local mods = C2.ler(line)
+				if mods and node.modList and not (node.mods and node.mods[i] and node.mods[i].list and #node.mods[i].list > 0 and not node.mods[i].extra) then
+					for _, m in ipairs(mods) do
+						local c = copyTable(m)
+						c.source = "Tree:" .. tostring(node.id)
+						node.modList:AddMod(c)
+					end
+					if node.mods then node.mods[i] = { list = mods } end
+				end
+			end
+		end
+	end
+end
+-- Aftershock (glossário KeywordPopups "Aftershocks": "If not otherwise specified, the Aftershock will deal the same damage
+-- as the initial impact, in the same area. Only Attack damage can cause Aftershocks."; "Surpassing Chance": 1 por 100%
+-- e o resto é chance de mais um). Média = chance / 100 golpes a mais por uso, sem teto. Só a skill principal, Slam de
+-- ataque. Doenças (sangramento/ignição) dos golpes a mais ficam fora (conservador).
+local function aftershockNoEnv(env)
+	local ms = env.player.mainSkill
+	if not (ms and ms.skillTypes and ms.skillTypes[SkillType.Slam] and ms.skillTypes[SkillType.Attack] and ms.skillModList) then return end
+	local ch = ms.skillModList:Sum("BASE", ms.skillCfg, "AftershockChance") or 0
+	local o = env.player.output
+	if ch <= 0 or type(o.TotalDPS) ~= "number" or o.TotalDPS <= 0 or type(o.CombinedDPS) ~= "number" then return end
+	-- o PoB multiplica o dano por segundo pelo abate (CullMultiplier) e pela reserva (ReservationDpsMultiplier)
+	local mult = (type(o.CullMultiplier) == "number" and o.CullMultiplier > 0 and o.CullMultiplier or 1) * (type(o.ReservationDpsMultiplier) == "number" and o.ReservationDpsMultiplier or 1)
+	local extra = o.TotalDPS * ch / 100 * mult
+	o.Aftershock = { chance = ch, golpesPorUso = 1 + ch / 100, dps = extra, multiplicador = mult }
+	o.CombinedDPS = o.CombinedDPS + extra
+end
+
 local function readPobVersion()
 	for _, path in ipairs({ "../manifest.xml", "manifest.xml" }) do
 		local f = io.open(path, "rb")
@@ -350,6 +422,7 @@ local function lacaioNoEnv(env)
 end
 local painelModo = false
 local function calcUmaVez(override)
+	C2.naArvore(build.spec and build.spec.tree)
 	local calcs = build.calcsTab.calcs
 	local env
 	for _ = 1, 2 do
@@ -362,6 +435,7 @@ local function calcUmaVez(override)
 		env.override = override or {}
 		calcs.perform(env)
 		lacaioNoEnv(env)
+		aftershockNoEnv(env)
 		if estagiosCheios(env) == 0 then break end
 	end
 	return env
@@ -833,6 +907,8 @@ function commands.summary()
 		buildInteira = env.player.output.BuildInteira,
 		-- 0.1.91 (P7): dano da skill de lacaio (por lacaio × lacaios ativos)
 		lacaio = env.player.output.Lacaio,
+		-- 0.1.91 (P6): Aftershock (Surpassing chance) que o PoB gera e não usa
+		aftershock = env.player.output.Aftershock,
 		inimigoAndando = Pot.andando and (build.configTab.input.conditionEnemyMoving == nil) or nil,
 		-- 0.1.91 (P1): chave Potencial e as caixas que o app ligou nesta conta
 		potencial = Pot.on,
@@ -6210,6 +6286,7 @@ local function explainEnv(p)
 		env.override = override or {}
 		calcs.perform(env)
 		lacaioNoEnv(env)
+		aftershockNoEnv(env)
 		if estagiosCheios(env) == 0 then break end
 	end
 	return env
