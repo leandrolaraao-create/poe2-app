@@ -6640,6 +6640,8 @@ function commands.compare_lista(p)
 	return res
 end
 
+-- (bloco do ... end: o Lua aceita no máximo 200 locais no arquivo principal)
+do
 -- Simplificação para leigos (24/12): tela "Dano, área e propagação". Só leitura: os números da habilidade X que o PoB
 -- já calcula (dano por segundo, raio da área, projéteis, encadear, perfurar, bifurcar) e cada suporte que cabe nela
 -- medido nessas mesmas saídas: no encaixe livre ou, sem encaixe livre, no lugar de cada suporte atual (fica a troca de
@@ -6782,6 +6784,7 @@ function commands.propagacao(p)
 		end
 	end
 	return res
+end
 end
 
 local function encode(t)

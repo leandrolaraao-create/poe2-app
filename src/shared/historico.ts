@@ -13,6 +13,11 @@ export interface FotoContexto {
   penalidade?: number
   comoNoJogo: boolean
   danoNoAlvo: boolean
+  /** chaves da 0.1.91; ausentes em foto medida antes delas */
+  potencial?: boolean
+  buildInteira?: boolean
+  inimigoAndando?: boolean
+  rajada?: number
   honesta: boolean
   ligarSozinho: boolean
 }
@@ -154,6 +159,10 @@ export function diferencasContas(a: FotoContexto, b: FotoContexto): string[] {
   if (a.penalidade !== b.penalidade) d.push('penalidade de resistência')
   if (a.comoNoJogo !== b.comoNoJogo) d.push('"Como no painel do jogo"')
   if (a.danoNoAlvo !== b.danoNoAlvo) d.push('"Dano no alvo"')
+  if (a.potencial !== b.potencial) d.push('"Potencial"')
+  if (a.buildInteira !== b.buildInteira) d.push('"Build inteira"')
+  if (a.inimigoAndando !== b.inimigoAndando) d.push('"Inimigo andando"')
+  if (a.rajada !== b.rajada) d.push('lançamentos por rajada')
   if (a.honesta !== b.honesta || a.ligarSozinho !== b.ligarSozinho) d.push('Configuração (aba Condições)')
   return d
 }
