@@ -420,6 +420,11 @@ export interface AppApi {
   paraleloEstado(): Promise<import('./paralelo').ParaleloEstado>
   /** fase 6a: tabela do câmbio oficial (atualizar = busca de novo se a hora virou) */
   cambio(atualizar?: boolean): Promise<CambioTela>
+  /** fase 17: craft assistido (dados do jogo; plano que o overlay acompanha; preço do item pronto, um clique = uma consulta) */
+  craftDados(): Promise<Result<import('./craft').CraftDados>>
+  craftPlano(): Promise<import('./craft').PlanoCraft | undefined>
+  craftSeguir(p?: import('./craft').PlanoCraft): Promise<Result<void>>
+  craftPronto(a: import('./craft').AlvoCraft): Promise<Result<import('./tradeLink').TradeResultado & { fora: string[] }>>
   /** fase 6b: abre a busca no site oficial do trade no navegador */
   abrirTrade(url: string): Promise<boolean>
   /** fase 6c: consulta o trade para um item avaliado (um clique = uma consulta) */

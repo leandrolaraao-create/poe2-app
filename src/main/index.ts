@@ -60,6 +60,7 @@ import { TradeLogin } from './precos/TradeLogin'
 import { HistoricoApp } from './historico/HistoricoApp'
 import { PatchApp } from './patch/PatchApp'
 import type { Nomes } from '@shared/historico'
+import { CraftApp } from './precos/CraftApp'
 import { idade, textoAnuncios, type TradeResultado } from '@shared/tradeLink'
 import type { BuscaDoItem } from './precos/buscaItem'
 import { acharPorNome, nomeEPilha, textoHora, textoTaxas, type CambioNomes } from '@shared/cambio'
@@ -211,6 +212,16 @@ const nomesTela: Nomes = {
   no: (n) => nodePt(n.id, n.nome) ?? `${n.nome} (en)`,
   linha: (en) => (gameTermsEn() ? en : evaluator?.dict.toPt(en) ?? `${en} (en)`)
 }
+// Fase 17: craft assistido (só indica o passo; quem usa a moeda é a pessoa)
+const craft = new CraftApp({
+  dados: () => join(dataRoot(), 'craft', 'craft.json'),
+  statsTrade: () => join(dataRoot(), 'trade2', 'stats-en.json'),
+  arquivo: () => join(app.getPath('userData'), 'craft-plano.json'),
+  liga: ligaAtual,
+  trade: () => (tradeApi ??= new TradeApi(`poe2-app/${app.getVersion()}`, fetch, Date.now, tradeLogin)),
+  cambio: () => (settings.get().cambioLigado ? cambioInit()?.tabela(ligaAtual()) : undefined),
+  log: (m) => log(m)
+})
 // Fase 8: histórico de builds (uma foto por importação, num arquivo local)
 const historico = new HistoricoApp({
   arquivo: () => join(app.getPath('userData'), 'historico.sqlite'),
@@ -368,6 +379,11 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
       return record
     }
   } catch (err) { log(`câmbio: ${(err as Error).message}`) }
+  // fase 17: a base do craft em andamento mostra o próximo passo no lugar da comparação (só a tecla no jogo)
+  if (cursor) try {
+    const passo = craft.passo(text)
+    if (passo) { showAndRemember(text, passo); return undefined }
+  } catch (err) { log(`craft: ${(err as Error).message}`) }
   if (!evaluator) return
   { evaluator.liga = ligaAtual(); evaluator.tradeFracao = settings.get().tradeMinPct / 100 }
   if (!buildLoaded) {
@@ -929,6 +945,14 @@ if (firstInstance) app.whenReady().then(() => {
     const liga = ligaAtual()
     return { ok: e.ok, erro: ligado ? e.erro : 'câmbio desligado nas Configurações', ligado, liga, ligas: e.ligas, buscadoEm: e.buscadoEm, tabela: c.tabela(liga) }
   })
+  // Fase 17: craft assistido
+  const comCraft = async <T>(fn: () => T | Promise<T>): Promise<Result<T>> => {
+    try { return { ok: true, value: await fn() } } catch (err) { return { ok: false, error: (err as Error).message } }
+  }
+  ipcMain.handle('craft:dados', () => comCraft(() => craft.craft().dados))
+  ipcMain.handle('craft:plano', () => craft.plano())
+  ipcMain.handle('craft:seguir', (_e, p: unknown) => comCraft(() => craft.seguir(p)))
+  ipcMain.handle('craft:pronto', (_e, a: unknown) => comCraft(() => craft.pronto(a)))
   // Fase 6c: botão "Consultar preços" no item avaliado (um clique = uma consulta)
   ipcMain.handle('trade:consultar', async (_e, at: unknown): Promise<TradeResultado> => {
     const rec = tradeRegistros.find((r) => r.at === at)

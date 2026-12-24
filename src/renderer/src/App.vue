@@ -40,6 +40,8 @@ import Varredura from './Varredura.vue'
 import Precos from './Precos.vue'
 import Historico from './Historico.vue'
 import Patch from './Patch.vue'
+import Craft from './Craft.vue'
+import type { AlvoCraft } from '@shared/craft'
 import { motivoPt } from '@shared/motivoPt'
 
 const status = ref<EngineStatus>({ state: 'parado' })
@@ -54,7 +56,7 @@ const savedMsg = ref('')
 const avisoPatch = ref('')
 const itemText = ref('')
 const diag = ref<Diagnostics>()
-type Tab = 'inicio' | 'guiado' | 'personagem' | 'danodefesa' | 'itens' | 'gemas' | 'atributos' | 'otimizador' | 'montar' | 'arvore' | 'condicoes' | 'criterios' | 'config' | 'diag' | 'precos' | 'historico' | 'patch'
+type Tab = 'inicio' | 'guiado' | 'personagem' | 'danodefesa' | 'itens' | 'gemas' | 'atributos' | 'otimizador' | 'montar' | 'arvore' | 'condicoes' | 'criterios' | 'config' | 'diag' | 'precos' | 'historico' | 'patch' | 'craft'
 // Usabilidade (Leandro 17/12, "que leigos usem o app"): três caminhos na frente (avaliar itens, criar build, seguir um guia)
 // e as ferramentas finas num grupo "Avançado" que só abre quando a pessoa pede. Nenhuma aba saiu; só mudaram de lugar.
 type Grupo = 'principal' | 'avancado' | 'sistema'
@@ -64,10 +66,13 @@ const TABS: { id: Tab; label: string; icon: string; grupo: Grupo }[] = [
   { id: 'precos', label: 'Preços', icon: '💰', grupo: 'principal' }, { id: 'historico', label: 'Evolução', icon: '📈', grupo: 'principal' },
   { id: 'danodefesa', label: 'Dano e defesa', icon: '⚔', grupo: 'avancado' }, { id: 'gemas', label: 'Gemas', icon: '💎', grupo: 'avancado' }, { id: 'atributos', label: 'Atributos', icon: '📊', grupo: 'avancado' },
   { id: 'otimizador', label: 'Otimizador', icon: '🧭', grupo: 'avancado' }, { id: 'montar', label: 'Montar build', icon: '🛠', grupo: 'avancado' }, { id: 'arvore', label: 'Árvore', icon: '✦', grupo: 'avancado' },
-  { id: 'condicoes', label: 'Condições', icon: '🔗', grupo: 'avancado' }, { id: 'patch', label: 'Patch do jogo', icon: '🩹', grupo: 'avancado' }, { id: 'criterios', label: 'Critérios', icon: '⚖', grupo: 'avancado' },
+  { id: 'craft', label: 'Craft', icon: '🔨', grupo: 'avancado' }, { id: 'condicoes', label: 'Condições', icon: '🔗', grupo: 'avancado' }, { id: 'patch', label: 'Patch do jogo', icon: '🩹', grupo: 'avancado' }, { id: 'criterios', label: 'Critérios', icon: '⚖', grupo: 'avancado' },
   { id: 'config', label: 'Configurações', icon: '⚙', grupo: 'sistema' }, { id: 'diag', label: 'Diagnóstico', icon: '🩺', grupo: 'sistema' }
 ]
 const tab = ref<Tab>('inicio')
+// fase 17: um molde de item (Montar build) vira o alvo do craft
+const craftPedido = ref<AlvoCraft>()
+provide('levarAoCraft', (a: AlvoCraft) => { craftPedido.value = { ...a }; tab.value = 'craft' })
 const abaNome = (id: Tab): string => TABS.find((t) => t.id === id)?.label ?? id
 /** U3: o assistente da primeira vez some depois de usado ou pulado */
 const assistenteFeito = ref(localStorage.getItem('assistenteFeito') === '1')
@@ -598,6 +603,9 @@ onMounted(async () => {
       <SlotCriteria v-model="settings.rankOrderBySlot" :slots="charSlots" :general="settings.rankOrder" />
       <p class="muted">As mudanças são salvas sozinhas. <span class="ganho">{{ savedMsg }}</span></p>
     </section>
+      </div>
+      <div v-show="tab === 'craft'" class="pane" data-aba="craft">
+        <Craft :pedido="craftPedido" />
       </div>
       <div v-show="tab === 'precos'" class="pane" data-aba="precos">
         <Precos :settings="settings" @salvar="saveSettings" />
