@@ -364,6 +364,8 @@ export interface AppApi {
   golpes(): Promise<Result<Golpes>>
   /** E5a: pacotes (escalonador + conversor) para as skills escolhidas */
   pacotes(tracks: { group: number; active: number }[]): Promise<Result<import('./pacotes').PacotesResult>>
+  /** 0.1.91 (P3): pacotes do grafo (produz + consome), trava mínima de dano e sobrevivência em % (padrão 100/100) */
+  pacotesGrafo(tracks: { group: number; active: number }[], minDano?: number, minDefesa?: number): Promise<Result<import('./pacotes').PacotesGrafoResult>>
   /** varredura por mecânica: únicos até o nível e nós da árvore que tocam as mecânicas da skill X, medidos no PoB */
   varredura(tracks: { group: number; active: number }[], level?: number): Promise<Result<import('./varredura').VarreduraResult>>
   /** E5b: nomes dos únicos que o app pode sugerir (para a lista de proibidos) */

@@ -4724,6 +4724,245 @@ function commands.pacotes(p)
 end
 
 -- =============================================================================================
+-- 0.1.91 (P3, desenho respondido pelo Leandro em 24/12): pacotes do grafo de condições. Para cada estado da lista do
+-- Potencial (crítico há pouco, disparou, Arcane Surge, preso, chocado, armadura quebrada...), junta QUEM PRODUZ
+-- (skill, suporte, nó notável/chave) com QUEM CONSOME (suporte, nó) em pacotes de até 3 peças (1 produtor + 1 ou 2
+-- consumidores). Cada pacote é medido no PoB de verdade: sem a chave Potencial, com as peças e com a caixa do estado
+-- ligada (o pacote traz a fonte, então o estado é real) contra a build de agora sem Potencial (o piso). Ao lado, o
+-- número com tudo ligado. Ordem: ganho por custo (pontos da árvore + encaixes de gema). Trava padrão: dano e
+-- sobrevivência ≥ 100% da build de agora (metas p.minDano / p.minDefesa, em %). Pacote cortado pela trava é contado.
+-- Únicos e itens raros ficam fora nesta versão (únicos: próxima; raros: item automático). Só leitura.
+do
+	local function custoDe(pecas, spec)
+		local nos, enc = {}, 0
+		for _, pc in ipairs(pecas) do
+			if pc.tipo == "no" then for _, n in ipairs(spec.nodes[pc.id].path or {}) do nos[n.id] = true end
+			else enc = enc + 1 end
+		end
+		local pts = 0
+		for _ in pairs(nos) do pts = pts + 1 end
+		return pts, enc
+	end
+	function commands.pacotes_grafo(p)
+		requireBuild()
+		if p and (p.condData or p.dataPath) then loadCondData({ data = p.condData, dataPath = p.dataPath }) end
+		assert(condData, "falta o grafo de condições (condData)")
+		local tracks = validTracks(p)
+		if not tracks[1] and build.mainSocketGroup then
+			local g = build.skillsTab.socketGroupList[build.mainSocketGroup]
+			if g then tracks = { { group = build.mainSocketGroup, active = g.mainActiveSkill or 1 } } end
+		end
+		local X = tracks[1]
+		assert(X, "escolha a skill X")
+		local minDano = tonumber(p.minDano) or 100
+		local minDefesa = tonumber(p.minDefesa) or 100
+		local porEstado = math.floor(tonumber(p.porEstado) or 4)
+		local maxMedidas = math.floor(tonumber(p.maxMedidas) or 400)
+		local spec = build.spec
+		local asc = spec.curAscendClassName
+		local charLevel = build.characterLevel or 1
+		local groups = build.skillsTab.socketGroupList
+		local input = build.configTab.input
+		local potAntes = Pot.on
+		local medidas = 0
+		local ok, res = pcall(function()
+			Pot.on = false
+			local base = calcComX(tracks)
+			local bOut = base.player.output
+			local bD, bF = dpsOf(base), defesaDe(bOut)
+			Pot.on = true
+			local okT, baseT = pcall(calcComX, tracks)
+			Pot.on = false
+			local bDT = okT and dpsOf(baseT) or nil
+			local ms = base.player.mainSkill
+			local attrs = { Str = bOut.Str, Dex = bOut.Dex, Int = bOut.Int }
+			local caixas = Pot.caixas()
+			local porVar = {}
+			for _, c in ipairs(caixas) do porVar[c.var] = c end
+			-- estados que a build já produz (aí o pacote só precisa do consumidor; é a peça avulsa de sempre)
+			local fontesJa = Pot.fontes(base)
+			-- suportes que já estão no grupo da X
+			local gX = groups[X.group]
+			local atuais, temSup = {}, {}
+			for _, gem in ipairs(gX.gemList or {}) do
+				if isSupport(gem) and gem.enabled ~= false then atuais[#atuais + 1] = { id = gem.gemId, level = gem.level }; temSup[gem.gemId or ""] = true end
+			end
+			local presentes = {}
+			for _, g in ipairs(groups) do for _, gem in ipairs(g.gemList or {}) do if gem.gemId then presentes[gem.gemId] = true end end end
+			-- 1) candidatos por estado
+			local prod, cons = {}, {}
+			local function addTo(t, var, pc) t[var] = t[var] or {}; t[var][#t[var] + 1] = pc end
+			local function varsDoEstado(estado)
+				local out = {}
+				for _, c in ipairs(caixas) do if c.estado == estado then out[#out + 1] = c.var end end
+				return out
+			end
+			-- consumidores: nós notáveis/chaves ao alcance e suportes que cabem na X, cujos mods usam a caixa
+			for id, node in pairs(spec.nodes) do
+				if treeNodeOk(node, asc) and not node.alloc and node.path and node.pathDist and (node.type == "Keystone" or node.type == "Notable" or node.isNotable) then
+					for _, d in ipairs(Pot.dependeDe(modsDoNo(spec, node))) do
+						addTo(cons, d.var, { tipo = "no", id = id, nome = node.dn or node.name, custo = node.pathDist })
+					end
+					for _, a in ipairs(condData.aplPorChave["no:" .. tostring(id)] or {}) do
+						for _, var in ipairs(varsDoEstado(a.estado)) do addTo(prod, var, { tipo = "no", id = id, nome = node.dn or node.name, custo = node.pathDist, motivo = a.texto }) end
+					end
+				end
+			end
+			local supLevel = math.min(5, maxSkillGemLevel(charLevel))
+			for id, gd in pairs(data.gems) do
+				local ge = gd.grantedEffect
+				if ge and not ge.hidden and gd.name and (gd.Tier or 0) >= 1 and not presentes[id] then
+					local info = gemInfo(id, gd, charLevel, attrs, supLevel)
+					if info.usable then
+						if ge.support then
+							if ms and #atuais < 5 and calcLib.canGrantedEffectSupportActiveSkill(ge, ms) then
+								local pc = { tipo = "suporte", id = id, nome = gd.name, nivel = info.level }
+								for _, d in ipairs(Pot.dependeDe(modsDaGema(gd))) do addTo(cons, d.var, pc) end
+								for _, a in ipairs(condData.aplPorChave["skill:" .. tostring(ge.id)] or {}) do
+									for _, var in ipairs(varsDoEstado(a.estado)) do addTo(prod, var, { tipo = "suporte", id = id, nome = gd.name, nivel = info.level, motivo = a.texto }) end
+								end
+							end
+						else
+							for _, a in ipairs(condData.aplPorChave["skill:" .. tostring(ge.id)] or {}) do
+								for _, var in ipairs(varsDoEstado(a.estado)) do addTo(prod, var, { tipo = "gema", id = id, nome = gd.name, nivel = info.level, motivo = a.texto }) end
+							end
+						end
+					end
+				end
+			end
+			-- 2) medir
+			local function aplicar(pecas)
+				local add, novos, supAdd = nil, {}, 0
+				for _, pc in ipairs(pecas) do
+					if pc.tipo == "no" then
+						add = add or {}
+						for _, n in ipairs(spec.nodes[pc.id].path or {}) do add[(n.isAttribute and n.options) and attrCopy(n, spec.attributeIndex or 1) or n] = true end
+					elseif pc.tipo == "suporte" then
+						gX.gemList[#gX.gemList + 1] = buffGemOf(pc.id, data.gems[pc.id], pc.nivel)
+						supAdd = supAdd + 1
+					else
+						local g = { enabled = true, label = "", gemList = { buffGemOf(pc.id, data.gems[pc.id], pc.nivel) }, mainActiveSkill = 1, mainActiveSkillCalcs = 1 }
+						groups[#groups + 1] = g
+						build.skillsTab:ProcessSocketGroup(g)
+						novos[#novos + 1] = g
+					end
+				end
+				if supAdd > 0 then build.skillsTab:ProcessSocketGroup(gX) end
+				return add and { addNodes = add } or nil, function()
+					for _ = 1, supAdd do table.remove(gX.gemList) end
+					if supAdd > 0 then build.skillsTab:ProcessSocketGroup(gX) end
+					for i = #groups, 1, -1 do for _, g in ipairs(novos) do if groups[i] == g then table.remove(groups, i) end end end
+				end
+			end
+			local function medir(pecas, var, tudo)
+				medidas = medidas + 1
+				local ov, desfaz = aplicar(pecas)
+				local old = input[var]
+				if var and old == nil then input[var] = true; build.configTab:BuildModList() end
+				Pot.on = tudo and true or false
+				local okM, env = pcall(calcComX, tracks, ov)
+				Pot.on = false
+				if var and old == nil then input[var] = nil; build.configTab:BuildModList() end
+				desfaz()
+				if not okM then return nil end
+				local o = env.player.output
+				return { dps = pctOf(tudo and bDT or bD, dpsOf(env)), defesa = pctOf(bF, defesaDe(o)), spiritLivre = finito(o.SpiritUnreserved), manaLivre = finito(o.ManaUnreserved) }
+			end
+			local cards, cortados, vistos = {}, { dano = 0, defesa = 0 }, {}
+			local vars = {}
+			for var in pairs(cons) do if porVar[var] and prod[var] and not (fontesJa[porVar[var].estado]) then vars[#vars + 1] = var end end
+			table.sort(vars)
+			for _, var in ipairs(vars) do
+				-- poda: os consumidores que mais rendem sozinhos com o estado ligado (o teto da peça)
+				local cs = {}
+				for _, c in ipairs(cons[var]) do
+					if medidas >= maxMedidas then break end
+					c.teto = medir({ c }, var, false)
+					if c.teto and c.teto.dps and c.teto.dps > 0 then cs[#cs + 1] = c end
+				end
+				table.sort(cs, function(a, b) return a.teto.dps > b.teto.dps or (a.teto.dps == b.teto.dps and tostring(a.id) < tostring(b.id)) end)
+				while #cs > porEstado do table.remove(cs) end
+				local ps = {}
+				for _, x in ipairs(prod[var]) do ps[#ps + 1] = x end
+				table.sort(ps, function(a, b) return (a.custo or 1) < (b.custo or 1) or ((a.custo or 1) == (b.custo or 1) and tostring(a.id) < tostring(b.id)) end)
+				while #ps > porEstado do table.remove(ps) end
+				local combos = {}
+				for _, pr in ipairs(ps) do
+					for i, c in ipairs(cs) do
+						if not (pr.tipo == c.tipo and pr.id == c.id) then
+							combos[#combos + 1] = { pr, c }
+							for j = i + 1, #cs do if not (pr.tipo == cs[j].tipo and pr.id == cs[j].id) then combos[#combos + 1] = { pr, c, cs[j] } end end
+						end
+					end
+				end
+				for _, pecas in ipairs(combos) do
+					if medidas >= maxMedidas then break end
+					local nSup = 0
+					for _, pc in ipairs(pecas) do if pc.tipo == "suporte" then nSup = nSup + 1 end end
+					local chave = {}
+					for _, pc in ipairs(pecas) do chave[#chave + 1] = pc.tipo .. ":" .. tostring(pc.id) end
+					table.sort(chave)
+					local k = table.concat(chave, "+")
+					if #atuais + nSup <= 5 and not vistos[k] then
+						vistos[k] = true
+						local real = medir(pecas, var, false)
+						if real and real.dps then
+							if (100 + real.dps) < minDano then cortados.dano = cortados.dano + 1
+							elseif real.defesa and (100 + real.defesa) < minDefesa then cortados.defesa = cortados.defesa + 1
+							elseif real.dps > 0 then
+								local tudo = medir(pecas, var, true)
+								local pts, enc = custoDe(pecas, spec)
+								local custo = math.max(1, pts + enc)
+								local lista = {}
+								for _, pc in ipairs(pecas) do
+									local x = { tipo = pc.tipo, id = pc.id, nome = pc.nome, nivel = pc.nivel, custo = pc.custo, motivo = pc.motivo }
+									if pc.tipo == "suporte" then
+										local sups = {}
+										for _, a in ipairs(atuais) do sups[#sups + 1] = a end
+										sups[#sups + 1] = { id = pc.id, level = pc.nivel }
+										x.suportesDepois = sups
+									end
+									lista[#lista + 1] = x
+								end
+								cards[#cards + 1] = { estado = porVar[var].estado, var = var, rotulo = porVar[var].rotulo, pecas = lista,
+									pontos = pts, encaixes = enc, real = real, tudoLigado = tudo, porCusto = real.dps / custo }
+							end
+						end
+					end
+				end
+			end
+			table.sort(cards, function(a, b) return a.porCusto > b.porCusto or (a.porCusto == b.porCusto and a.real.dps > b.real.dps) end)
+			-- mesmo estado e mesmos consumidores com outro produtor: um cartão só, os outros produtores viram alternativas
+			local porChave, unicos = {}, {}
+			for _, c in ipairs(cards) do
+				local ks = {}
+				for i = 2, #c.pecas do ks[#ks + 1] = c.pecas[i].tipo .. ":" .. tostring(c.pecas[i].id) end
+				table.sort(ks)
+				local k = c.var .. "|" .. table.concat(ks, "+")
+				if porChave[k] then
+					local alt = porChave[k].alternativas
+					if #alt < 6 then alt[#alt + 1] = { tipo = c.pecas[1].tipo, id = c.pecas[1].id, nome = c.pecas[1].nome, dps = c.real.dps } end
+				else
+					c.alternativas = {}
+					porChave[k] = c
+					unicos[#unicos + 1] = c
+				end
+			end
+			cards = unicos
+			local maxCards = math.floor(tonumber(p.maxCards) or 12)
+			while #cards > maxCards do table.remove(cards) end
+			return { skill = ms and ms.activeEffect and ms.activeEffect.grantedEffect.name, pacotes = cards, cortados = cortados,
+				minDano = minDano, minDefesa = minDefesa, medidas = medidas, limiteMedidas = medidas >= maxMedidas or nil,
+				estadosOlhados = #vars }
+		end)
+		Pot.on = potAntes
+		build.configTab:BuildModList()
+		if not ok then error(res, 0) end
+		return res
+	end
+end
+
+-- =============================================================================================
 -- Varredura por mecânica (Leandro 18/12/2026, regra "fale comigo antes de pensar"): a partir das TAGs e mecânicas da
 -- skill X, todos os únicos com nível exigido até o da etapa e os nós da árvore que tocam qualquer uma delas, em 4 tipos:
 --   1 = mais dano da mecânica (dano, efeito/magnitude, penetração, contra inimigo com o estado);
