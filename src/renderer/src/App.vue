@@ -65,10 +65,11 @@ type Grupo = 'principal' | 'avancado' | 'sistema'
 const TABS: { id: Tab; label: string; icon: string; grupo: Grupo }[] = [
   { id: 'inicio', label: 'Início', icon: '🏠', grupo: 'principal' }, { id: 'personagem', label: 'Meu personagem', icon: '👤', grupo: 'principal' },
   { id: 'itens', label: 'Avaliar itens', icon: '🛡', grupo: 'principal' }, { id: 'guiado', label: 'Criar build', icon: '🧙', grupo: 'principal' },
-  { id: 'precos', label: 'Preços', icon: '💰', grupo: 'principal' }, { id: 'historico', label: 'Evolução', icon: '📈', grupo: 'principal' }, { id: 'filtro', label: 'Filtro de loot', icon: '🧲', grupo: 'principal' },
+  { id: 'precos', label: 'Preços', icon: '💰', grupo: 'principal' },
   { id: 'danodefesa', label: 'Dano e defesa', icon: '⚔', grupo: 'avancado' }, { id: 'gemas', label: 'Gemas', icon: '💎', grupo: 'avancado' }, { id: 'atributos', label: 'Atributos', icon: '📊', grupo: 'avancado' },
   { id: 'otimizador', label: 'Otimizador', icon: '🧭', grupo: 'avancado' }, { id: 'montar', label: 'Montar build', icon: '🛠', grupo: 'avancado' }, { id: 'arvore', label: 'Árvore', icon: '✦', grupo: 'avancado' },
   { id: 'craft', label: 'Craft', icon: '🔨', grupo: 'avancado' }, { id: 'condicoes', label: 'Condições', icon: '🔗', grupo: 'avancado' }, { id: 'patch', label: 'Patch do jogo', icon: '🩹', grupo: 'avancado' }, { id: 'criterios', label: 'Critérios', icon: '⚖', grupo: 'avancado' },
+  { id: 'historico', label: 'Evolução', icon: '📈', grupo: 'avancado' }, { id: 'filtro', label: 'Filtro de loot', icon: '🧲', grupo: 'avancado' },
   { id: 'config', label: 'Configurações', icon: '⚙', grupo: 'sistema' }, { id: 'diag', label: 'Diagnóstico', icon: '🩺', grupo: 'sistema' }
 ]
 const tab = ref<Tab>('inicio')
