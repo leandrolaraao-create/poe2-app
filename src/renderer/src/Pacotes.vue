@@ -6,7 +6,7 @@ import type { SkillRef } from '@shared/ascRank'
 import { pctTxt } from '@shared/nota'
 import { nodePt } from '@shared/nodeNames'
 import { gemPt } from '@shared/gemNames'
-import { buracos, ehSinergia, listaPacotes, listaPapeis, type Pacote, type PacotePeca, type PacotesResult } from '@shared/pacotes'
+import { buracos, ehSinergia, listaPacotes, listaPapeis, type Pacote, type PacotePeca, type PacotesResult, type PacoteGrafo, type PacoteGrafoPeca, type PacotesGrafoResult } from '@shared/pacotes'
 import type { ImportResult } from '@shared/ipc'
 import type { Travas } from './PecasChave.vue'
 
@@ -58,6 +58,48 @@ async function aplicarPacote(p: Pacote): Promise<void> {
     result.value = undefined
   }
 }
+// 0.1.91 (P3, desenho do Leandro 24/12): pacotes do grafo. Até 3 peças (quem produz o estado + quem consome), trava
+// padrão dano e sobrevivência ≥ 100% da build de agora, ordem por ganho por ponto/encaixe, um cartão por pacote.
+const grafo = ref<PacotesGrafoResult>()
+const minDano = ref(100)
+const minDefesa = ref(100)
+const grafoLista = computed<PacoteGrafo[]>(() => (grafo.value && Array.isArray(grafo.value.pacotes) ? grafo.value.pacotes : []))
+const nomeG = (p: PacoteGrafoPeca) => p.tipo === 'no' ? `${nodePt(p.id as number, p.nome) ?? p.nome} (árvore, ${p.custo} ponto(s) com o caminho)` : p.tipo === 'unico' ? `${p.nome} (único, na parte ${p.slot}${p.sai ? ', no lugar de ' + p.sai : ''})` : p.tipo === 'suporte' ? `${gemPt(p.nome) ?? p.nome} (suporte na skill X)` : `${gemPt(p.nome) ?? p.nome} (skill nova, num grupo)`
+async function runGrafo(): Promise<void> {
+  busy.value = true
+  error.value = ''
+  const r = await window.app.pacotesGrafo(props.skills.slice(0, 1).map((s) => ({ group: s.group, active: s.active })), minDano.value, minDefesa.value)
+  busy.value = false
+  if (!r.ok) { error.value = r.error; return }
+  grafo.value = r.value
+}
+async function aplicarGrafo(c: PacoteGrafo): Promise<void> {
+  busy.value = true
+  error.value = ''
+  feito.value = ''
+  const travas: Travas = { nos: [], slots: [], suportes: [], gemas: [] }
+  let ultimo: ImportResult | undefined
+  try {
+    for (const x of c.pecas) {
+      let r
+      if (x.tipo === 'unico') r = await window.app.montarEquiparRaw(x.raw ?? '', x.slot ?? '')
+      else if (x.tipo === 'no') r = await window.app.montarPegar(x.id as number)
+      else if (x.tipo === 'gema') r = await window.app.montarGrupo(null, [{ id: x.id as string, level: x.nivel ?? 1, quality: 0 }])
+      else r = await window.app.aplicarAutoItens({ group: props.skills[0]!.group, supports: x.suportesDepois ?? [{ id: x.id as string, level: x.nivel }] })
+      if (!r.ok) { error.value = `${x.nome}: ${r.error}`; break }
+      ultimo = r.value
+      if (x.tipo === 'no') travas.nos.push({ id: x.id as number, nome: nodePt(x.id as number, x.nome) ?? x.nome })
+      else if (x.tipo === 'unico') travas.slots.push({ slot: x.slot ?? '', nome: x.nome })
+      else travas.gemas!.push({ id: x.id as string, nome: gemPt(x.nome) ?? x.nome })
+    }
+  } finally { busy.value = false }
+  if (ultimo) emit('build', ultimo)
+  if (travas.nos.length || travas.gemas!.length || travas.slots.length) {
+    emit('travas', travas)
+    feito.value = `Aplicado e travado: ${[...travas.nos, ...travas.gemas!].map((t) => t.nome).concat(travas.slots.map((t) => t.nome)).join(' + ')}. Rode as funções automáticas para tapar os buracos.`
+    grafo.value = undefined
+  }
+}
 </script>
 
 <template>
@@ -72,6 +114,23 @@ async function aplicarPacote(p: Pacote): Promise<void> {
     <span v-if="skills.length" class="muted mini"> skill X: {{ gemPt(skills[0]!.name) ?? skills[0]!.name }}</span>
     <p v-if="error" class="erro">{{ error }}</p>
     <p v-if="feito" class="ganho">{{ feito }}</p>
+    <h3>Pacotes do grafo (quem produz um estado + quem consome)</h3>
+    <p class="muted mini">Até 3 peças: uma que produz o estado (skill, suporte ou nó) e uma ou duas que usam esse estado. Cada pacote é medido no PoB sem a chave Potencial, com o estado ligado porque o pacote traz a fonte. Ao lado, o número com tudo ligado. Ordem: ganho por ponto ou encaixe. Entra no máximo um único por pacote, no lugar do item da parte; raros ficam para o item automático.</p>
+    <label class="mini">Dano mínimo <input v-model.number="minDano" type="number" min="0" max="1000" style="width: 4em" />%</label>
+    <label class="mini"> Sobrevivência mínima <input v-model.number="minDefesa" type="number" min="0" max="1000" style="width: 4em" />%</label>
+    <button :disabled="busy || !skills.length" @click="runGrafo">{{ busy ? 'Calculando…' : 'Procurar pacotes do grafo' }}</button>
+    <template v-if="grafo">
+      <p v-if="!grafoLista.length" class="muted">Nenhum pacote passou da trava ({{ grafo.minDano }}% de dano, {{ grafo.minDefesa }}% de sobrevivência). Estados olhados: {{ grafo.estadosOlhados }}.</p>
+      <p v-if="grafo.cortados.defesa || grafo.cortados.dano" class="aviso mini">Cortados pela trava: {{ grafo.cortados.defesa }} por sobrevivência, {{ grafo.cortados.dano }} por dano. Baixe a trava para ver os que trocam defesa por dano.</p>
+      <p v-if="grafo.limiteMedidas" class="muted mini">Parou no limite de {{ grafo.medidas }} medidas: pode haver outros pacotes.</p>
+      <div v-for="(c, i) in grafoLista" :key="'g' + i" class="cartao">
+        <div><b>{{ c.rotulo }}</b> <span class="muted mini">depende de: {{ c.rotulo }} (o pacote traz a fonte)</span></div>
+        <div v-for="(x, j) in c.pecas" :key="j" class="mini">{{ j === 0 ? 'produz' : 'usa' }}: {{ nomeG(x) }}</div>
+        <div class="mini">Dano real: <span :class="cls(c.real.dps)">{{ pp(c.real.dps) }}</span> · sobrevivência: <span :class="cls(c.real.defesa)">{{ pp(c.real.defesa) }}</span> · com tudo ligado: <span :class="cls(c.tudoLigado?.dps)">{{ pp(c.tudoLigado?.dps) }}</span> · custo: {{ c.pontos }} ponto(s), {{ c.encaixes }} encaixe(s)</div>
+        <div v-if="Array.isArray(c.alternativas) && c.alternativas.length" class="muted mini">outras peças que produzem o mesmo: {{ c.alternativas.map((a) => gemPt(a.nome) ?? a.nome).join(', ') }}</div>
+        <button v-if="props.aplicar" :disabled="busy" @click="aplicarGrafo(c)">Aplicar e travar</button>
+      </div>
+    </template>
     <template v-if="result">
       <h3>Pacotes</h3>
       <p v-if="!pacotes.length" class="muted">Nenhum pacote: nenhum conversor ao alcance transforma outro recurso no recurso que os escalonadores desta skill usam. Não é erro: é comum em nível baixo ou quando a skill não escala com recurso. As peças sozinhas aparecem abaixo e as funções automáticas já testam cada uma.</p>

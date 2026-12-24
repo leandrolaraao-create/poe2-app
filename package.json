@@ -16,7 +16,8 @@
     "engine:setup": "bash scripts/setup-engine.sh",
     "engine:win": "bash scripts/build-luajit-exe.sh && node scripts/stage-engine.mjs",
     "dist:win": "electron-vite build && electron-builder --win",
-    "banco": "vitest run --config bench/vitest.config.ts"
+    "banco": "vitest run --config bench/vitest.config.ts bench/banco-provas.bench-test.ts",
+    "cobertura": "vitest run --config bench/vitest.config.ts bench/cobertura.bench-test.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

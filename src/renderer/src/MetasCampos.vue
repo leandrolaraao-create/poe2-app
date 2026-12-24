@@ -9,14 +9,14 @@ const props = defineProps<{ busy?: boolean; skillNome?: string; /** a função n
 const metas = defineModel<TreeMetas>({ required: true })
 
 const RES: { k: ResKey; pt: string }[] = [{ k: 'Fire', pt: 'fogo' }, { k: 'Cold', pt: 'frio' }, { k: 'Lightning', pt: 'raio' }, { k: 'Chaos', pt: 'caos' }]
-const campo = (k: 'life' | 'mana' | 'es' | 'dps' | 'tempo' | 'spirit') => computed({
+const campo = (k: 'life' | 'mana' | 'es' | 'dps' | 'tempo' | 'spirit' | 'manaSeg') => computed({
   get: () => metas.value[k],
   set: (v: number | string | undefined) => { metas.value = { ...metas.value, [k]: typeof v === 'number' && Number.isFinite(v) ? v : undefined } }
 })
-const life = campo('life'), mana = campo('mana'), es = campo('es'), dps = campo('dps'), tempo = campo('tempo'), spirit = campo('spirit')
+const life = campo('life'), mana = campo('mana'), es = campo('es'), dps = campo('dps'), tempo = campo('tempo'), spirit = campo('spirit'), manaSeg = campo('manaSeg')
 const res = computed({ get: () => metas.value.res ?? [], set: (v: ResKey[]) => { metas.value = { ...metas.value, res: v } } })
 const verPesos = ref(!!metas.value.pesos && Object.keys(metas.value.pesos).length > 0)
-const ROTULO: Record<MetaKey, string> = { res: 'Resistências', life: 'Vida', mana: 'Mana', es: 'Escudo de energia', dps: 'Dano por segundo', tempo: 'Tempo de sobrevivência', spirit: 'Spirit livre' }
+const ROTULO: Record<MetaKey, string> = { res: 'Resistências', life: 'Vida', mana: 'Mana', es: 'Escudo de energia', dps: 'Dano por segundo', tempo: 'Tempo de sobrevivência', spirit: 'Spirit livre', manaSeg: 'Segundos de mana' }
 const ligadas = computed(() => (Object.keys(ROTULO) as MetaKey[]).filter((k) => (k === 'res' ? (metas.value.res ?? []).length > 0 : k === 'spirit' ? metas.value.spirit !== undefined : !!metas.value[k]) && !(k === 'dps' && props.semDps)))
 const peso = (k: MetaKey) => metas.value.pesos?.[k] ?? 1
 function setPeso(k: MetaKey, v: number): void {
@@ -40,6 +40,7 @@ function setPeso(k: MetaKey, v: number): void {
   </div>
   <div class="opts">
     <label title="Tempo de sobrevivência do PoB: golpes do alvo aguentados × tempo de ataque do alvo ÷ velocidade de ação dele">Tempo de sobrevivência mínimo (s) <input v-model.number="tempo" type="number" min="0" step="0.1" class="num2" :disabled="props.busy" /></label>
+    <label title="Quantos segundos você lança a skill principal sem parar até a mana acabar: mana ÷ (custo por segundo − regeneração), números do PoB. Frasco e mana ao matar não entram (sem dado).">Segundos de mana mínimos <input v-model.number="manaSeg" type="number" min="0" step="1" class="num2" :disabled="props.busy" /></label>
     <label title="Vazio = sem meta. 0 = o spirit nunca fica negativo">Spirit livre mínimo <input v-model.number="spirit" type="number" min="0" class="num2" :disabled="props.busy" /></label>
     <label v-if="ligadas.length"><input v-model="verPesos" type="checkbox" :disabled="props.busy" /> Pesos das metas</label>
   </div>
