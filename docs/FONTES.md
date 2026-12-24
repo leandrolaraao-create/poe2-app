@@ -184,6 +184,17 @@ O app monta o endereço da página de busca do site oficial (`/trade2/search/poe
 
 POESESSID, poe.ninja, poe.re (AGPL), poe2db, Client.txt, leitura da tela e leitura da memória do jogo.
 
+## 17. Mudanças de cada patch (alerta de patch)
+
+| | |
+|---|---|
+| O que é | O que mudou de uma versão do jogo para a outra: habilidades por nível, suportes, nós, linhas de item, bases, únicos, glossário e grafo de condições. Cada mudança diz a fonte: `jogo` (a tabela oficial mudou), `texto` (só a redação) ou `pob` (correção de dado do PoB, não é o patch). |
+| De onde | Tabelas oficiais do jogo no servidor de patch da GGG (`patch-poe2.poecdn.com`, lidas na bancada com `pathofexile-dat` 16.1.1; o app não lê arquivo do jogo), textos do PoB de cada versão e o grafo (item 9) refeito nas duas versões. |
+| Versão | 1.0.0.5.3 (PoB `18719539`, 0.26.0) para 1.0.1.2.2 (PoB `faa9f432`, 0.28.0), feito em 24/12/2026 |
+| Onde | `src/shared/data/patches/` (um JSON por patch e o `index.ts`). As duas versões extraídas ficam em `/mnt/project-files/patches/`, porque o servidor apaga as antigas. |
+| Quem usa | Aba Patch do jogo e o aviso na lateral (`src/shared/patch.ts`, `src/main/patch/PatchApp.ts`) |
+| Atualizar | 1) `bash scripts/patch/gerar.sh <pasta> <versão do jogo> <commit do PoB com o export dela>`. 2) A versão velha: descompacte a de `/mnt/project-files/patches/`. 3) `python3 -I scripts/patch/comparar.py <velha> <nova> src/shared/data/patches/<de>-<para>.json <relatorio.md>`. 4) Leia o relatório inteiro; linha do grafo lida errado entra em `revisao-manual.json`. 5) Acrescente o arquivo no fim da lista do `index.ts`, guarde a versão nova em `/mnt/project-files/patches/` e rode `npm test`. |
+
 ## Checklist depois de um patch do jogo
 
 0. Rode `fontes-atualizacao/verificar-atualizacoes.sh` (item 16) e abra as notas oficiais no navegador.
@@ -195,3 +206,4 @@ POESESSID, poe.ninja, poe.re (AGPL), poe2db, Client.txt, leitura da tela e leitu
 5. Rode `npm test`. Se os números de referência mudarem, entenda o porquê e regrave (item 10). Adicione a versão em `engine/pob-aprovado.json`.
 6. Anote a data e a versão nas tabelas acima e gere uma versão nova do app.
 7. Extraia de novo o glossário (item 12) e leia as notas de patch oficiais: cada linha que muda uma interação vira regra com citação.
+8. Refaça a comparação do patch (item 17), para a aba Patch do jogo avisar o que mudou na build.

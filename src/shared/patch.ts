@@ -110,7 +110,8 @@ const concedida = (l: string): { nome: string; nivel?: number } | undefined => {
   // "Level (1-20)" = o nível acompanha o personagem: sem dado de qual é agora
   return m ? { nome: m[3]!, nivel: m[1] && !m[2] ? Number(m[1]) : undefined } : undefined
 }
-const EXISTENTE = 'item que já existe pode ter ficado com o valor antigo: confira no jogo'
+const EXISTENTE = 'O seu item pode ter ficado com o valor antigo. Confira no jogo.'
+const FAIXA_NOVA = 'O que mudou é a faixa em que a linha nasce. O seu item pode ter ficado com o valor antigo: confira no jogo.'
 
 export function cruzarPatch(p: PatchDados, c: FotoConteudo, grafo: Grafo): ImpactoPatch {
   const impactos: Impacto[] = []
@@ -173,7 +174,7 @@ export function cruzarPatch(p: PatchDados, c: FotoConteudo, grafo: Grafo): Impac
         // o mod pode ter mais de uma linha: todas as que mudaram precisam estar no item
         const minhas = m.menos.map((x) => i.linhas.find((l) => cabe(l, x)))
         if (minhas.some((x) => !x)) continue
-        por({ lugar: 'item', peca: i.nome, detalhe: `${detalhe} · ${minhas.join(' / ')}`, fonte: m.fonte, menos: [m.antes], mais: [m.depois || 'esta linha não nasce mais'], avisos: [...(m.fonte === 'jogo' ? [EXISTENTE] : []), ...(m.ambiguo ? ['outra linha com o mesmo texto não mudou: não dá para saber qual das duas é a sua'] : [])] })
+        por({ lugar: 'item', peca: i.nome, detalhe: `${detalhe} · ${minhas.join(' / ')}`, fonte: m.fonte, menos: [m.antes], mais: [m.depois || 'esta linha não nasce mais'], avisos: [...(m.fonte === 'jogo' ? [FAIXA_NOVA] : []), ...(m.ambiguo ? ['Outra linha do jogo tem o mesmo texto e não mudou: não dá para saber qual das duas é a sua.'] : [])] })
       }
     }
     for (const b of p.bases) if (b.nome === i.base && b.tipo !== 'nova') por({ lugar: 'item', peca: i.nome, detalhe: `${detalhe} · base ${b.nome}`, fonte: b.fonte, menos: b.menos.map(baseTxt), mais: b.mais.map(baseTxt), avisos: b.tipo === 'saiu' ? ['a base saiu dos dados do jogo'] : b.fonte === 'jogo' ? [EXISTENTE] : [] })
@@ -227,11 +228,20 @@ function cruzarGrafo(p: PatchDados, c: FotoConteudo, grafo: Grafo): Sinergia[] {
 /** "0.26.0" x "0.28.0": o motor já tem os dados do patch? undefined = sem dado da versão do motor */
 export function motorTemPatch(motor: string | undefined, p: Pick<PatchDados, 'para'>): boolean | undefined {
   if (!motor || !/^\d+(\.\d+)*$/.test(motor)) return undefined
-  const a = motor.split('.').map(Number)
-  const b = p.para.pobVersao.split('.').map(Number)
-  for (let i = 0; i < Math.max(a.length, b.length); i++) { const d = (a[i] ?? 0) - (b[i] ?? 0); if (d) return d > 0 }
-  return true
+  return !versaoMenor(motor, p.para.pobVersao)
 }
+function versaoMenor(x: string, y: string): boolean {
+  const a = x.split('.').map(Number)
+  const b = y.split('.').map(Number)
+  for (let i = 0; i < Math.max(a.length, b.length); i++) { const d = (a[i] ?? 0) - (b[i] ?? 0); if (d) return d < 0 }
+  return false
+}
+/**
+ * Versões do PoB que mudaram o jeito de guardar a build: a foto antiga, aberta na nova, perde uma parte, e a queda não é
+ * do patch. Tirar daqui quando o app converter a build antiga ao abrir.
+ */
+const QUEBRAS = [{ versao: '0.28.0', motivo: 'no PoB 0.28 as recompensas de missão (vida, resistências, spirit) viraram nós da árvore, e a foto antiga não tem esses nós. A queda que apareceria não é do patch' }]
+export const quebraEntre = (de: string, para: string): string | undefined => QUEBRAS.find((q) => versaoMenor(de, q.versao) && !versaoMenor(para, q.versao))?.motivo
 
 /** números da mesma foto antes e depois de trocar só a versão do motor */
 export interface ImpactoMotor {

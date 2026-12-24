@@ -260,7 +260,8 @@ for bid in sorted(set(vF["bases"]) | set(nF["bases"])):
 # ---------- únicos ----------
 META = re.compile(r"^(Version|Variant|Selected Variant|League|Source|Requires|LevelReq|Implicits|Upgrade|Radius|Limited to|Has Alt Variant.*|Sockets|Rune|Quality|Item Level|Unreleased|Last)\b")
 def corpo(linhas):
-    return [re.sub(r"\{[^}]*\}", "", l).strip() for l in linhas[2:] if not META.match(l)]
+    # id de mod sem texto (UniqueAlgumaCoisa1) não diz nada para a pessoa
+    return [re.sub(r"\{[^}]*\}", "", l).strip() for l in linhas[2:] if not META.match(l) and not re.match(r"^(\{[^}]*\})*Unique\w+$", l)]
 
 
 def porNome(foto):

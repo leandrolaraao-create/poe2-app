@@ -32,6 +32,9 @@ const sin = computed(() => [
   { titulo: 'Com peças que você já usa', linhas: (p.value?.sinergias ?? []).filter((s) => s.naBuild) },
   { titulo: 'Peças que combinam com a sua build', linhas: (p.value?.sinergias ?? []).filter((s) => !s.naBuild) }
 ].filter((g) => g.linhas.length))
+/** único com variantes traz centenas de linhas: mostra as primeiras e diz quantas faltam */
+const MAX = 8
+const corta = (l: string[]): string[] => (l.length > MAX ? [...l.slice(0, MAX), `e mais ${l.length - MAX} linhas parecidas`] : l)
 const pct = (a?: number, b?: number): string => {
   if (a === undefined || b === undefined || !a) return ''
   const x = (b / a - 1) * 100
@@ -91,8 +94,8 @@ watch(() => props.build, () => { motor.value = undefined; motorErro.value = ''; 
         <h3>{{ g.titulo }}</h3>
         <div v-for="(i, k) in g.linhas" :key="k" class="mud">
           <b>{{ i.peca }}</b> <span v-if="i.detalhe" class="muted">{{ i.detalhe }}</span>
-          <div v-for="(l, j) in i.menos" :key="'a' + j" class="antes"><span class="rot">antes</span> {{ l }}</div>
-          <div v-for="(l, j) in i.mais" :key="'d' + j" class="agora"><span class="rot">agora</span> {{ l }}</div>
+          <div v-for="(l, j) in corta(i.menos)" :key="'a' + j" class="antes"><span class="rot">antes</span><span>{{ l }}</span></div>
+          <div v-for="(l, j) in corta(i.mais)" :key="'d' + j" class="agora"><span class="rot">agora</span><span>{{ l }}</span></div>
           <div v-for="(l, j) in i.avisos" :key="'v' + j" class="muted mini">{{ l }}</div>
         </div>
       </div>
@@ -104,7 +107,7 @@ watch(() => props.build, () => { motor.value = undefined; motorErro.value = ''; 
           A diferença junta o patch e as correções do PoB: não dá para separar os dois.</p>
         <button :disabled="medindo" @click="medir">{{ medindo ? 'Calculando…' : 'Comparar antes e depois' }}</button>
         <p v-if="motorErro" class="muted">{{ motorErro }}</p>
-        <p v-if="motor?.aviso" class="aviso">Não dá para comparar: {{ motor.aviso }}. Volte essas escolhas para como estavam no dia da foto e tente de novo.</p>
+        <p v-if="motor?.aviso" class="aviso">Não dá para comparar: {{ motor.aviso }}.</p>
         <p v-else-if="motor && !linhasMotor.length">Nenhum número mudou do PoB {{ motor.de }} para o {{ motor.para }}.</p>
         <table v-else-if="motor" class="nums">
           <thead><tr><th></th><th>PoB {{ motor.de }}</th><th>PoB {{ motor.para }}</th><th>Diferença</th></tr></thead>
@@ -119,7 +122,7 @@ watch(() => props.build, () => { motor.value = undefined; motorErro.value = ''; 
           <summary>{{ g.titulo }} ({{ g.linhas.length }})</summary>
           <div v-for="(s, k) in g.linhas" :key="k" class="mud">
             <b>{{ s.tipo === 'nova' ? 'Nova' : 'Acabou' }}: {{ s.estado }}</b>
-            <span class="muted"> {{ s.fonte === 'jogo' ? 'mudou no jogo' : 'só agora está nos dados do PoB' }}</span>
+            <span class="muted nota">{{ s.fonte === 'jogo' ? 'mudou no jogo' : 'só agora está nos dados do PoB' }}</span>
             <div>{{ s.texto }} <span class="muted">({{ s.peca }})</span></div>
             <div class="muted">{{ s.papel === 'aplica' ? 'Quem aproveita na sua build' : 'Quem causa na sua build' }}: {{ s.com.slice(0, 6).join(', ') }}{{ s.com.length > 6 ? ` e mais ${s.com.length - 6}` : '' }}</div>
           </div>
@@ -131,8 +134,8 @@ watch(() => props.build, () => { motor.value = undefined; motorErro.value = ''; 
         <p class="muted">{{ g.nota }}</p>
         <div v-for="(i, k) in g.linhas" :key="k" class="mud">
           <b>{{ i.peca }}</b> <span v-if="i.detalhe" class="muted">{{ i.detalhe }}</span>
-          <div v-for="(l, j) in i.menos" :key="'a' + j" class="antes"><span class="rot">antes</span> {{ l }}</div>
-          <div v-for="(l, j) in i.mais" :key="'d' + j" class="agora"><span class="rot">agora</span> {{ l }}</div>
+          <div v-for="(l, j) in corta(i.menos)" :key="'a' + j" class="antes"><span class="rot">antes</span><span>{{ l }}</span></div>
+          <div v-for="(l, j) in corta(i.mais)" :key="'d' + j" class="agora"><span class="rot">agora</span><span>{{ l }}</span></div>
           <div v-for="(l, j) in i.avisos" :key="'v' + j" class="muted mini">{{ l }}</div>
         </div>
       </details>
@@ -145,9 +148,11 @@ watch(() => props.build, () => { motor.value = undefined; motorErro.value = ''; 
 .aviso { border-left: 3px solid var(--ouro); padding: 4px 10px; }
 .mud { padding: 6px 0; border-top: 1px solid rgba(74, 59, 42, 0.5); }
 .mud summary { cursor: pointer; }
+.nota { margin-left: 8px; }
 .antes { color: var(--cinza); }
-.rot { display: inline-block; width: 44px; color: var(--cinza); font-size: 12px; }
-.antes, .agora { white-space: pre-line; padding-left: 44px; text-indent: -44px; }
+.antes > :last-child, .agora > :last-child { flex: 1; min-width: 0; }
+.rot { flex: none; width: 48px; line-height: 1.7; color: var(--cinza); font-size: 12px; }
+.antes, .agora { display: flex; white-space: pre-line; }
 .nums { border-collapse: collapse; }
 .nums th { text-align: left; color: var(--cinza); font-size: 12px; }
 .nums td, .nums th { padding: 4px 16px 4px 0; }

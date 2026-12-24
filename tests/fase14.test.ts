@@ -6,7 +6,7 @@ import { EngineProcess } from '../src/main/engine/EngineProcess'
 import { HistoricoApp } from '../src/main/historico/HistoricoApp'
 import { PatchApp } from '../src/main/patch/PatchApp'
 import { PATCHES } from '../src/shared/data/patches'
-import { cabe, cruzarPatch, motorTemPatch, type Grafo, type PatchDados } from '../src/shared/patch'
+import { cabe, cruzarPatch, motorTemPatch, quebraEntre, type Grafo, type PatchDados } from '../src/shared/patch'
 import type { FotoConteudo } from '../src/shared/historico'
 import type { ImportResult } from '../src/shared/ipc'
 import { DEFAULT_SETTINGS } from '../src/main/settings/Settings'
@@ -69,6 +69,8 @@ describe('fase 14: cruzar o patch com a build', () => {
     expect(motorTemPatch('0.28.0', vazio)).toBe(true)
     expect(motorTemPatch('0.30', vazio)).toBe(true)
     expect(motorTemPatch(undefined, vazio)).toBeUndefined()
+    expect(quebraEntre('0.26.0', '0.28.0')).toContain('recompensas de missão')
+    expect(quebraEntre('0.28.0', '0.29.0')).toBeUndefined()
   })
 })
 

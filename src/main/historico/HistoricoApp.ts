@@ -2,7 +2,7 @@
 import type { AppSettings, BuildSource, ImportResult } from '@shared/ipc'
 import type { StatKey } from '@shared/engine'
 import { compararFotos, diferencasContas, dpsDe, mesmasContas, type DiffFotos, type FotoContexto, type FotoPersonagem, type HistoricoLista, type Nomes } from '@shared/historico'
-import type { ImpactoMotor } from '@shared/patch'
+import { quebraEntre, type ImpactoMotor } from '@shared/patch'
 import { EngineProcess, type EnginePaths } from '../engine/EngineProcess'
 import { encodePobCode } from '../build/pobCode'
 import { fotografar, Historico, personagemDe, type Chapa } from './Historico'
@@ -150,12 +150,14 @@ export class HistoricoApp {
     const f = this.banco().ultimaDeOutroPob(this.atual.chave, pob)
     if (!f) return undefined
     const base = { de: f.medida.contexto.pob, para: pob, quando: f.criada }
+    const quebra = quebraEntre(base.de!, pob)
+    if (quebra) return { ...base, linhas: [], aviso: quebra }
     const k = JSON.stringify([f.id, pob, this.d.settings()])
     if (this.motorPronto?.k === k) return this.motorPronto.r
     const nova = await this.noMotor(async (w) => { await this.carregar(w, this.banco().xml(f.id)); return (await fotografar(w, this.ctx())).medida })
     const outras = diferencasContas(f.medida.contexto, nova.contexto).filter((x) => x !== 'versão do PoB')
     // com outra diferença nas contas não dá para dizer que foi o motor: melhor nenhum número
-    const r: ImpactoMotor = outras.length ? { ...base, linhas: [], aviso: `além da versão do PoB, mudou: ${outras.join(', ')}` } : {
+    const r: ImpactoMotor = outras.length ? { ...base, linhas: [], aviso: `além da versão do PoB, mudou: ${outras.join(', ')}. Volte essas escolhas para como estavam no dia da foto e tente de novo` } : {
       ...base,
       linhas: [
         ...f.medida.habilidades.map((h) => ({ nome: `Dano por segundo: ${this.d.nomes.gema(h.nome)}`, antes: h.dps, depois: dpsDe(nova, h.nome) })),
