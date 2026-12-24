@@ -44,6 +44,8 @@ import { BuildService } from './build/BuildService'
 import { Paralelo } from './build/Paralelo'
 import { linhasParalelo } from '@shared/paralelo'
 import { gemPt } from '@shared/gemNames'
+import { BolsaSessao } from './item/BolsaSessao'
+import { DESTINO_LABEL, naoIdentificado, type RespostaAlvo } from '@shared/bolsa'
 import { ItemEvaluator } from './item/ItemEvaluator'
 import { Overlay } from './overlay/Overlay'
 import { attachToGame } from './overlay/attach'
@@ -93,7 +95,7 @@ const paralelo = new Paralelo({
   temPersonagem: () => buildLoaded && !!builds && builds.currentSource?.kind !== 'arquivo-build',
   settings: () => settings.get(),
   condicoes: (w, st) => condWorker(w, st),
-  enviar: (e) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('paralelo', e) },
+  enviar: (e) => { bolsaVigiaGuia(); if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('paralelo', e) },
   log: (m) => log(m),
   slotPt: (x) => SLOT_PT[x] ?? x,
   noPt: (id, en) => (en ? nodePt(id, en) ?? (gameTermsEn() ? en : `${en} (en)`) : String(id)),
@@ -192,6 +194,49 @@ const compra = new CompraAlvo({
   log: (m) => log(m)
 })
 const tradeRegistros: EvaluationRecord[] = []
+// Fase 7: destino de cada item avaliado na sessão. Cada resposta que chega (referência, base, preço) decide de novo.
+const registroDe = new Map<string, EvaluationRecord>()
+const bolsa = new BolsaSessao({
+  minimo: () => ({ valor: settings.get().vendaMinValor, moeda: settings.get().vendaMinMoeda }),
+  cambio: () => (settings.get().cambioLigado ? cambio?.tabela(ligaAtual()) : undefined),
+  mudou: (key, item) => {
+    const rec = registroDe.get(key)
+    if (rec) { rec.destino = item; if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('evaluation', rec) }
+    overlay.refresh()
+    // só o item que a pessoa acabou de copiar: um cálculo que termina tarde não abre selo do nada
+    if (lastSeal?.text === key && lastCopy.text === key && Date.now() - lastCopy.at < 10000) showAndRemember(key, lastSeal.seal)
+  }
+})
+overlay.bolsa = bolsa
+/** o valor mínimo ou o câmbio mudou: os destinos são decididos de novo com o que já se sabe (sem consulta nova) */
+function bolsaRedecidir(): void { for (const k of bolsa.chaves()) bolsa.atualizar(k, {}) }
+/** a nota na referência e a base para craft de um item já avaliado na sua build */
+async function bolsaCompletar(key: string, raw: string, alvoPronto?: RespostaAlvo): Promise<void> {
+  if (alvoPronto) bolsa.atualizar(key, { alvo: alvoPronto })
+  else if (!paralelo.guiaAtual() && !refXml) bolsa.atualizar(key, { alvo: { estado: 'sem-referencia' } })
+  else {
+    const a = await compra.notaNoAlvo(raw)
+    bolsa.atualizar(key, { alvo: a ? { estado: 'ok', ...a } : { estado: 'sem-dado', motivo: 'o motor não respondeu' } })
+  }
+  bolsa.atualizar(key, { base: await compra.baseBoa(raw) })
+}
+/** o guia em paralelo trocou de etapa, começou ou parou */
+let bolsaGuiaXml: string | undefined
+function bolsaVigiaGuia(): void {
+  const xml = paralelo.guiaAtual()?.xml
+  if (xml === bolsaGuiaXml) return
+  bolsaGuiaXml = xml
+  if (bolsa.chaves().length) bolsaReferenciaMudou()
+}
+/** a referência mudou: as respostas dela para os itens da lista são refeitas */
+function bolsaReferenciaMudou(): void {
+  void (async () => {
+    for (const key of bolsa.chaves()) {
+      const raw = registroDe.get(key)?.pobRaw
+      if (raw) await bolsaCompletar(key, raw)
+    }
+  })().catch((err) => log(`bolsa: ${(err as Error).message}`))
+}
 function linhasTrade(r: TradeResultado): string[] {
   if (!r.ok) return [`trade: ${r.erro ?? 'sem dado'}`]
   if (!r.anuncios.length) return [`trade: nenhum à venda com estes filtros (${settings.get().tradeMinPct}% dos valores)`]
@@ -202,6 +247,8 @@ async function consultarTrade(record: EvaluationRecord, text?: string): Promise<
   tradeApi ??= new TradeApi(`poe2-app/${app.getVersion()}`, fetch, Date.now, tradeLogin)
   const r = await tradeApi.consultar(record.trade.busca)
   record.tradeResultado = r
+  const chave = text ?? [...registroDe].find(([, x]) => x === record)?.[0]
+  if (chave !== undefined) bolsa.atualizar(chave, { preco: r.ok ? { estado: 'ok', resultado: r } : { estado: 'sem-dado', motivo: r.erro ?? 'o trade não respondeu' } })
   mainWindow?.webContents.send('evaluation', record)
   log(`trade: ${r.ok ? `${r.total ?? 0} achados, ${r.anuncios.length} preços` : r.erro}`)
   if (text !== undefined) {
@@ -299,16 +346,24 @@ let tradeLinhas: { text: string; lines: string[] } | undefined
 function showAndRemember(text: string, seal: SealContent): void {
   lastSeal = { text, seal }
   const extra = tradeLinhas?.text === text ? tradeLinhas.lines : []
-  overlay.showSeal(extra.length ? { ...seal, lines: [...seal.lines, ...extra], ttlMs: Math.max(seal.ttlMs, 8000) } : seal)
+  const s = comDestino(text, seal)
+  overlay.showSeal(extra.length ? { ...s, lines: [...s.lines, ...extra], ttlMs: Math.max(s.ttlMs, 8000) } : s, lastCopy.text === text ? lastCopy.cursor : undefined)
+}
+/** fase 7: o selo ganha o destino do item (upgrade agora já está no veredito em palavras) */
+function comDestino(text: string, seal: SealContent): SealContent {
+  const d = bolsa.item(text)
+  if (!d || (d.destino === 'upgrade' && (seal.tom === 'agora' || seal.tom === 'futuro'))) return seal
+  return { ...seal, destino: { tipo: d.destino, texto: d.destino === 'pendente' ? d.motivos[0] ?? '' : `${DESTINO_LABEL[d.destino]}${d.motivos[0] ? `: ${d.motivos[0]}` : ''}` } }
 }
 
 // Evita avaliar duas vezes a mesma cópia em menos de 2 s.
-let lastCopy = { text: '', at: 0 }
+let lastCopy: { text: string; at: number; cursor?: { x: number; y: number } } = { text: '', at: 0 }
 function onGameCopy(text: string, fresh: boolean, cursor: { x: number; y: number }): void {
   if (fresh && lastCopy.text === text && Date.now() - lastCopy.at < 2000) return
-  lastCopy = { text, at: Date.now() }
+  lastCopy = { text, at: Date.now(), cursor }
   if (!fresh && lastSeal && lastSeal.text === text) {
-    overlay.showSeal({ ...lastSeal.seal, lines: [...lastSeal.seal.lines, SAME_TEXT_LINE], ttlMs: sealTtl() })
+    const s = comDestino(text, lastSeal.seal)
+    overlay.showSeal({ ...s, lines: [...s.lines, SAME_TEXT_LINE], ttlMs: sealTtl() })
     return
   }
   void onItemText(text, cursor)
@@ -355,15 +410,30 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
   }
   tradeRegistros.unshift(record); tradeRegistros.length = Math.min(tradeRegistros.length, 30)
   mainWindow?.webContents.send('evaluation', record)
+  // fase 7: o item entra na lista da bolsa; o que falta (referência, base, preço) chega depois
+  const vaiConsultar = !!(cursor && record.trade && settings.get().tradeNoOverlay)
+  registroDe.delete(text); registroDe.set(text, record)
+  for (const k of registroDe.keys()) { if (registroDe.size <= BolsaSessao.MAX) break; registroDe.delete(k) }
+  const nomeItem = out.itemName ?? out.evaluation?.item.name ?? 'item'
+  const identificado = !naoIdentificado(text)
+  bolsa.por({
+    key: text, nome: nomeItem, identificado, slots: out.ok ? out.evaluation?.slots : undefined, erroAvaliacao: out.error,
+    linhasSemDado: out.skippedLines.length + out.pobUnsupported.length,
+    semMods: out.semMods, modsForaDaBusca: out.trade?.explicitosFora,
+    alvo: out.pobRaw && identificado ? { estado: 'pendente' } : { estado: 'sem-dado', motivo: 'item não comparado' },
+    base: out.pobRaw && identificado ? { estado: 'pendente' } : { estado: 'sem-dado', motivo: 'item não comparado' },
+    preco: vaiConsultar ? { estado: 'pendente' } : !record.trade ? { estado: 'sem-dado', motivo: 'sem busca no trade para este item' } : { estado: 'desligado' }
+  })
   // fase 6c: uma consulta ao trade por tecla (só a tecla no jogo; no app, o botão do item)
   if (tradeLinhas?.text === text) tradeLinhas = undefined
-  if (cursor && record.trade && settings.get().tradeNoOverlay) void consultarTrade(record, text)
+  if (vaiConsultar) void consultarTrade(record, text)
   // fase 6b: opção "abrir o trade ao copiar" (só pela tecla no jogo; texto colado no app não abre)
   if (cursor && record.trade && settings.get().tradeAoCopiar && urlTradeValida(record.trade.url)) void shell.openExternal(record.trade.url).catch(() => undefined)
   log(out.ok ? `item avaliado em ${lastEvaluationMs} ms` : `item não avaliado: ${out.error ?? 'sem motivo'}`)
   if (!out.ok || !out.evaluation) {
     showAndRemember(text, { verdict: 'erro', lines: [out.error ?? 'não deu para avaliar'], ttlMs: sealTtl() })
     overlay.addPanelError({ at: record.at, name: out.itemName ?? 'item', error: out.error ?? 'não deu para avaliar' })
+    if (cursor) overlay.marcar(text, cursor)
     return record
   }
   const c = sealContent(out.evaluation, out.skippedLines.length + out.pobUnsupported.length)
@@ -371,10 +441,15 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
   const parados = (out.conditions ?? []).filter((r) => r.status === 'inativo').length
   if (parados > 0) c.lines.push(`⚠ ${parados} mod${parados > 1 ? 's' : ''} parado${parados > 1 ? 's' : ''} na sua build (nada aplica o estado)`)
   showAndRemember(text, { verdict: c.verdict, title: c.title, lines: c.lines, palavra: c.palavra, tom: c.tom, ttlMs: sealTtl() })
+  if (out.pobRaw) lastEquipable = { key: text, name: nomeItem, raw: out.pobRaw, slots: out.evaluation.slots }
+  // Janela de análise no overlay: ranking por slot da sessão.
+  overlay.addRanked({ key: text, name: nomeItem, at: record.at, slots: out.evaluation.slots }, cursor)
   // 0.1.80: guia em paralelo: a nota do item contra o guia e contra a variação (motor do Ctrl+C, depois do selo)
+  let alvo: RespostaAlvo | undefined
   if (paralelo.ativo && out.pobRaw) {
     const p = await paralelo.avaliarItem(out.pobRaw)
     if (p) {
+      alvo = p.guia ? { estado: 'ok', nome: paralelo.guiaAtual()?.nome ?? 'guia', ...p.guia } : { estado: 'sem-dado', motivo: 'o PoB não comparou com o guia' }
       record.paralelo = p
       mainWindow?.webContents.send('evaluation', record)
       if (lastSeal?.text === text) showAndRemember(text, { verdict: c.verdict, title: c.title, lines: [...c.lines, ...linhasParalelo(p, (s) => SLOT_PT[s] ?? s)], palavra: c.palavra, tom: c.tom, ttlMs: sealTtl() })
@@ -384,20 +459,19 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
   // o "vs guia" acima já é o alvo.
   if (!paralelo.ativo && refXml && out.pobRaw) {
     const a = await compra.notaNoAlvo(out.pobRaw)
+    alvo = a ? { estado: 'ok', ...a } : { estado: 'sem-dado', motivo: 'o motor não respondeu' }
     if (a) {
       record.alvo = a
       mainWindow?.webContents.send('evaluation', record)
       if (lastSeal?.text === text) showAndRemember(text, { ...lastSeal.seal, lines: [...lastSeal.seal.lines, linhaAlvo(a, (x) => SLOT_PT[x] ?? x)] })
     }
   }
-  if (out.pobRaw) lastEquipable = { name: out.itemName ?? out.evaluation.item.name ?? 'item', raw: out.pobRaw, slots: out.evaluation.slots }
-  // Janela de análise no overlay: ranking por slot da sessão.
-  overlay.addRanked({ key: text, name: out.itemName ?? out.evaluation.item.name ?? 'item', at: record.at, slots: out.evaluation.slots }, cursor)
+  if (out.pobRaw && identificado) await bolsaCompletar(text, out.pobRaw, alvo)
   return record
 }
 
 /** Fase 4a: último item avaliado, para a tecla "Acabei de equipar". */
-let lastEquipable: { name: string; raw: string; slots: SlotEvaluation[] } | undefined
+let lastEquipable: { key: string; name: string; raw: string; slots: SlotEvaluation[] } | undefined
 
 /**
  * "Acabei de equipar": o último item avaliado passa a ser o equipado no motor, no slot em que ele fica melhor.
@@ -413,6 +487,7 @@ async function equipLast(): Promise<void> {
   try {
     const summary = await builds.equip(it.raw, best.slot)
     lastEquipable = undefined
+    bolsa.tirar([it.key]) // agora é a peça em uso: sai da lista do que fazer com a bolsa
     log(`acabei de equipar: ${it.name} em ${best.slot}`)
     overlay.showSeal({ verdict: 'igual', title: 'Equipado no app', lines: [`${it.name} · ${SLOT_PT[best.slot] ?? best.slot}`, 'as próximas avaliações comparam com ele; a próxima importação confirma'], ttlMs: sealTtl() })
     await refreshOverlaySkills()
@@ -452,10 +527,13 @@ function recalcRanked(): Promise<void> {
       try {
         const out = await evaluator.evaluateText(key)
         overlay.replaceSlots(key, out.ok && out.evaluation ? out.evaluation.slots : undefined)
+        bolsa.atualizar(key, { slots: out.ok ? out.evaluation?.slots : undefined, erroAvaliacao: out.error })
       } catch { overlay.replaceSlots(key, undefined) }
     }
     log(`ranking recalculado: ${keys.length} itens em ${Date.now() - t0} ms`)
     overlay.setBusy(undefined)
+    // os pesos da nota ou a Configuração podem ter mudado: a referência e a base são refeitas (sem consulta ao trade)
+    bolsaReferenciaMudou()
   })
   return recalcChain
 }
@@ -848,6 +926,7 @@ if (firstInstance) app.whenReady().then(() => {
     if (engine && saved.notaDefesa !== cur.notaDefesa) void engine.request('set_defense', { modo: saved.notaDefesa }).then(() => recalcRanked()).catch(() => undefined)
     // fase 11: o motor da referência do Ctrl+C nasce de novo com a Configuração nova
     if (saved.notaDefesa !== cur.notaDefesa || saved.notaFoco !== cur.notaFoco || saved.enemyType !== cur.enemyType || saved.conditionsAuto !== cur.conditionsAuto || saved.conditionsHonest !== cur.conditionsHonest) compra.fechar()
+    if (saved.vendaMinValor !== cur.vendaMinValor || saved.vendaMinMoeda !== cur.vendaMinMoeda) bolsaRedecidir()
     applyMarkerMode()
     syncShortcuts?.()
     keyGate?.setCombos(combosFor(saved.copyKeys))
@@ -1191,6 +1270,7 @@ if (firstInstance) app.whenReady().then(() => {
     })
     if (r.ok) log(`build de referência carregada (${r.value.sets.specs.length} árvore(s))`)
     else refXml = undefined
+    bolsaReferenciaMudou()
     return r
   })
   // Leandro 13/12: arquivo .build do planejador (guias do Mobalytics) como build de referência, no nível escolhido
@@ -1213,6 +1293,7 @@ if (firstInstance) app.whenReady().then(() => {
     guia.atual = idx
     const r = await comRef(async (x) => ({ sets: await x.request('ref_sets', {}), profile: await x.request('ref_profile', {}) }))
     if (!r.ok) { refXml = undefined; return r }
+    bolsaReferenciaMudou()
     const lista = <T,>(v: T[] | Record<string, never> | undefined): T[] => (Array.isArray(v) ? v : [])
     log(`guia .build: etapa ${et.nome} no nível ${conv.nivel}${conv.nivelAuto ? ' (automático)' : ''}, ${lista(conv.faltam).length} sem dado, ${lista(conv.planejados).length} nó(s) para depois`)
     return { ok: true, value: { ...r.value, nome: et.nome, etapas: guia.etapas.map((e) => e.nome), etapa: idx, faltam: lista(conv.faltam), avisos: lista(conv.avisos),

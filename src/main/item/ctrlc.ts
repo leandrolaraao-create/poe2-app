@@ -213,6 +213,9 @@ export function parseCtrlC(text: string, dict: ModDictionary, bases?: BaseResolv
     item.baseEn = item.basePt ? bases?.exact(item.basePt) : undefined
   }
 
+  // Ctrl+C simples: o jogo não põe os cabeçalhos "{ ... }"; os mods vêm soltos numa seção depois do nível do item.
+  // Até a 0.1.96 essas linhas sumiam sem aviso e o item era avaliado como se não tivesse mods.
+  const simples = !rawLines.some((l) => l.startsWith('{')) && item.rarity !== 'NORMAL'
   for (const sec of sections.slice(next)) {
     // Seção de mods do modo avançado: cada mod vem depois de um cabeçalho "{ ... }".
     if (sec.some((l) => l.startsWith('{'))) {
@@ -225,6 +228,8 @@ export function parseCtrlC(text: string, dict: ModDictionary, bases?: BaseResolv
       }
       continue
     }
+    // seção de mods = tem pelo menos um mod da lista oficial do trade; as outras linhas dela ficam como "sem dado", à vista
+    const deMods = simples && item.itemLevel !== undefined && sec.some((l) => !/\((?:rune|implicit)\)$/.test(l) && dict.conheceMod(cleanModLine(l), L.lang))
     for (const l of sec) {
       let m: RegExpMatchArray | null
       if ((m = l.match(L.itemLevel))) item.itemLevel = Number(m[1])
@@ -238,6 +243,7 @@ export function parseCtrlC(text: string, dict: ModDictionary, bases?: BaseResolv
       // Ctrl+C simples do cliente em inglês: o jogo marca o implícito com "(implicit)" (item do teste do PoB)
       else if (L.lang === 'en' && /\s\(implicit\)$/.test(l)) addLine(item, dict, cleanModLine(l.replace(/\s\(implicit\)$/, '')), 'implicit', L.lang)
       else if (l.startsWith(L.grantsSkill)) addGrantedSkill(item, dict, l, L.lang)
+      else if (deMods) addLine(item, dict, cleanModLine(l), 'explicit', L.lang)
     }
   }
   return item

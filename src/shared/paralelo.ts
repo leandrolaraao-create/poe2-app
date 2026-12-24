@@ -111,6 +111,8 @@ export interface NotaParalelo {
   nota?: number
   dano?: number
   defesa?: number
+  /** o que a troca quebra nessa build (fase 7) */
+  quebra?: string
 }
 export interface ParaleloItem {
   guia?: NotaParalelo

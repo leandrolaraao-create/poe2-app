@@ -14,6 +14,8 @@ export interface BuscaDoItem {
   busca: BuscaTrade
   /** linhas do item que ficaram fora da busca (sem mod único no trade) */
   fora: string[]
+  /** mods explícitos que ficaram fora: o preço achado é de itens com menos mods que este */
+  explicitosFora: number
 }
 
 /**
@@ -27,16 +29,18 @@ export function buscaDoItem(item: ParsedItem, dict: ModDictionary, liga: string,
   const local = item.shown.armour !== undefined || item.shown.energyShield !== undefined || item.shown.physMin !== undefined || item.shown.attackRate !== undefined
   const filtros: FiltroTrade[] = []
   const fora: string[] = []
+  let explicitosFora = 0
   for (const l of item.lines) {
     if (/^(?:Grants Skill|Concede Habilidade):/.test(l.pt)) continue
     const s = dict.tradeStat(l.pt, item.lang, GRUPOS[l.kind], local)
-    if (!s) { fora.push(l.pt); continue }
-    if (filtros.some((f) => f.id === s.id)) { fora.push(l.pt); continue }
+    if (!s) { fora.push(l.pt); if (l.kind === 'explicit') explicitosFora++; continue }
+    if (filtros.some((f) => f.id === s.id)) { fora.push(l.pt); if (l.kind === 'explicit') explicitosFora++; continue }
     const desligado = item.rarity === 'UNIQUE' || l.kind !== 'explicit'
     filtros.push({ id: s.id, texto: l.pt, min: minimoBusca(s.valores, fracao), desligado })
   }
   return {
     busca: { lang: item.lang, liga, rarity: item.rarity, nome: item.rarity === 'UNIQUE' ? item.name : undefined, base, filtros },
-    fora
+    fora,
+    explicitosFora: item.rarity === 'UNIQUE' ? 0 : explicitosFora
   }
 }

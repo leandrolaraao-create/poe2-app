@@ -54,6 +54,10 @@ async function salvarLiga(): Promise<void> { emit('salvar'); setTimeout(() => vo
       <label><input v-model="props.settings.tradeAoCopiar" type="checkbox" @change="emit('salvar')" /> Abrir a busca no trade sozinho a cada Ctrl+C num equipamento
         <span class="muted">(o navegador vem para a frente do jogo; desligado, use o botão do item na aba Avaliar itens)</span></label>
       <label><input v-model="props.settings.tradeNoOverlay" type="checkbox" @change="emit('salvar')" /> Mostrar os preços do trade no selo a cada Ctrl+C num equipamento (uma consulta por tecla, como o Exiled Exchange)</label>
+      <label>Bolsa: vale a pena vender a partir de
+        <input v-model.number="props.settings.vendaMinValor" type="number" min="0.01" step="any" style="width: 5em" @change="emit('salvar')" />
+        <select v-model="props.settings.vendaMinMoeda" @change="emit('salvar')"><option value="exalted">Orbe Exaltado</option><option value="divine">Orbe Divino</option><option value="chaos">Orbe do Caos</option></select>
+        <span class="muted">(abaixo disso, o que não serve para você vira "Jogar fora"; precisa da opção de cima ligada)</span></label>
       <p class="aviso small">Risco: para isso o app consulta endereços do trade que não estão na API documentada da GGG (regra 7i dos termos).
         Você aceitou esse risco em 17/12. O app faz uma consulta por tecla, nunca em segundo plano, e para quando o site pede para esperar.</p>
     </div>
