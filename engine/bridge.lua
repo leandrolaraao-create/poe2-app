@@ -1210,10 +1210,13 @@ function commands.skills()
 				-- 0.1.88: painel sem o elemento aleatório (só quando a skill tem esse ganho)
 				local op = o
 				local msk = env.player.mainSkill
-				if msk and msk.skillModList and msk.skillModList:Sum("BASE", msk.skillCfg, "DamageGainAsRandom", "PhysicalDamageGainAsRandom") > 0 then
-					painelModo = true
+				-- 0.1.101: e sem as caixas do Potencial (o painel do jogo não conta estado que não está ativo)
+				local aleatorio = msk and msk.skillModList and msk.skillModList:Sum("BASE", msk.skillCfg, "DamageGainAsRandom", "PhysicalDamageGainAsRandom") > 0
+				if msk and (aleatorio or Pot.on) then
+					local potAntes = Pot.on
+					painelModo, Pot.on = aleatorio, false
 					local ok, envP = pcall(calcUmaVez, { mainSocketGroup = gi })
-					painelModo = false
+					painelModo, Pot.on = false, potAntes
 					if ok and envP then op = envP.player.output end
 				end
 				entry.actives[#entry.actives + 1] = { index = k, name = ms.name, disableReason = ms.disableReason, CombinedDPS = type(o.CombinedDPS) == "number" and o.CombinedDPS or nil,

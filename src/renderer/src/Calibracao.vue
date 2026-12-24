@@ -129,7 +129,7 @@ async function apagar(id: string): Promise<void> {
           <summary>{{ naoLidas.citam.length ? 'Outras linhas' : 'Linhas' }} da build que o PoB não lê ({{ naoLidas.outras.length }})</summary>
           <ul><li v-for="(n, i) in naoLidas.outras" :key="i">{{ n.linha }} <span class="muted">· {{ de(n) }}</span></li></ul>
         </details>
-        <p v-if="view.conferidas">
+        <p v-if="view.conferidas" class="btns">
           <button class="pri" @click="guardar">Guardar esta medida</button>
           <button @click="copiar(atual())">Copiar para o chat</button>
           <span class="muted mini"> {{ msg }}</span>
@@ -164,6 +164,7 @@ async function apagar(id: string): Promise<void> {
 .res td, .res th { padding: 3px 10px 3px 0; text-align: left; vertical-align: top; }
 .res .n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .num { width: 5.5rem; }
+.btns { display: flex; gap: 8px; align-items: center; }
 .sit { max-width: 360px; }
 .primeira { border: 1px solid var(--ouro); border-radius: var(--raio-borda); padding: 8px 12px; margin: 8px 0; }
 .resumo { font-size: 15px; }

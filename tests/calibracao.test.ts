@@ -97,6 +97,11 @@ describe.skipIf(!hasTestEngine())('calibração no motor', () => {
     await e.request('set_como_jogo', { on: false })
     await e.request('set_potencial', { on: true })
     const s = await alvo('Spark')
+    // a linha "como no painel do jogo" da lateral não conta as caixas do Potencial
+    await e.request('set_potencial', { on: false })
+    const semPot = (await alvo('Spark')).painel
+    await e.request('set_potencial', { on: true })
+    expect((await alvo('Spark')).painel!.dps).toBeCloseTo(semPot!.dps!, 4)
     const antes = JSON.stringify(await e.request('summary', {}))
     const r = await e.request('calibracao', { group: s.group, active: s.active })
     expect(JSON.stringify(await e.request('summary', {}))).toBe(antes)
