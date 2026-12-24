@@ -8,6 +8,20 @@ const api: AppApi = {
   choosePobFile: () => ipcRenderer.invoke('build:choosePobFile'),
   refreshPobFile: () => ipcRenderer.invoke('build:refreshPobFile'),
   getSkills: () => ipcRenderer.invoke('build:skills'),
+  historicoLista: () => ipcRenderer.invoke('historico:lista'),
+  historicoComparar: (a, b) => ipcRenderer.invoke('historico:comparar', a, b),
+  historicoGuardar: (tipo, de, personagem) => ipcRenderer.invoke('historico:guardar', tipo, de, personagem),
+  historicoAnotar: (id, nota) => ipcRenderer.invoke('historico:anotar', id, nota),
+  historicoApagar: (id) => ipcRenderer.invoke('historico:apagar', id),
+  historicoCopiar: (id) => ipcRenderer.invoke('historico:copiar', id),
+  historicoMedir: (chave) => ipcRenderer.invoke('historico:medir', chave),
+  historicoVoltarMedidas: (chave) => ipcRenderer.invoke('historico:voltarMedidas', chave),
+  onHistoricoMudou: (cb) => {
+    ipcRenderer.on('historico:mudou', () => cb())
+  },
+  onHistoricoProgresso: (cb) => {
+    ipcRenderer.on('historico:progresso', (_e, p) => cb(p))
+  },
   supportRanking: () => ipcRenderer.invoke('build:supportRanking'),
   rankGems: (mode, slots, supportLevel, pairs) => ipcRenderer.invoke('gems:run', mode, slots, supportLevel, pairs),
   cancelGems: () => ipcRenderer.invoke('gems:cancel'),
