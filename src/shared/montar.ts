@@ -31,6 +31,8 @@ export interface TreeGain {
   id: number; op: 'add' | 'remove'; attr?: number; cost?: number; /** ids dos nós do caminho antes do nó */ path?: number[]; /** escolha dos nós de atributo do caminho */ pathAttr?: number
   refund?: number; refundAsc?: number; /** ids dos nós que saem junto */ dependents?: number[]
   after: Record<string, number>; dps: (number | false)[]
+  /** 0.1.91 (P1): estados de que o nó depende (chave Potencial) e a fonte que a build já tem */
+  depende?: import('./engine').Depende[] | Record<string, never>
 }
 export interface TreeGains { before: Record<string, number>; beforeDps: (number | false)[]; nodes: TreeGain[] | Record<string, never> }
 

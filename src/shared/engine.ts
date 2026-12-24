@@ -78,6 +78,9 @@ export interface BuildSummary {
   danoPartes?: DanoParte[] | Record<string, never>
   /** 0.1.85: chave global "Dano no alvo" ligada no motor */
   danoNoAlvo?: boolean
+  /** 0.1.91 (P1): chave Potencial ligada no motor e as caixas que o app ligou nesta conta */
+  potencial?: boolean
+  potencialLigadas?: { var: string; rotulo: string }[] | Record<string, never>
   /** 0.1.88: o app ligou a mana cheia (chave "Como no painel do jogo"; caixa do PoB não marcada nem desmarcada) */
   manaCheia?: boolean
   /** 0.1.88: nada equipado na mão principal (Weapon 1) */
@@ -257,6 +260,8 @@ export interface EngineCommands {
   set_focus: { params: { key: string }; result: { key: string } }
   set_como_jogo: { params: { on: boolean }; result: { on: boolean; summary?: BuildSummary } }
   set_dano_alvo: { params: { on: boolean }; result: { on: boolean; summary?: BuildSummary } }
+  set_potencial: { params: { on: boolean }; result: { on: boolean; summary?: BuildSummary } }
+  potencial_info: { params: { data?: string; dataPath?: string }; result: PotencialInfo }
   /** E5a: detector de pacotes (só leitura) */
   pacotes: { params: { tracks: { group: number; active: number }[]; maxPecas?: number }; result: import('./pacotes').PacotesResult }
   /** varredura por mecânica (únicos até o nível e nós que tocam as mecânicas da skill X), só leitura */
@@ -542,3 +547,25 @@ export interface PlannerConv {
   papeis?: { nome: string; dps: number; area: boolean; principal: boolean }[] | Record<string, never>
   pontos: { used: number; levelMax: number }
 }
+
+/** 0.1.91 (P1): uma caixa de estado na cadeia da build: quem consome (depende do estado) e quem produz (fonte) */
+export interface PotencialEstado {
+  var: string
+  rotulo: string
+  estado?: string
+  consumidores: { nome: string; tipo: string }[] | Record<string, never>
+  fontes: { nome: string; motivo?: string }[] | Record<string, never>
+  /** valor que a pessoa marcou no PoB (o app respeita); ausente = o app decide */
+  caixaDaPessoa?: boolean
+  ligadaPeloApp: boolean
+}
+/** 0.1.91 (P1): resposta do potencial_info: tudo ligado (teto) x piso (sem as caixas do Potencial) */
+export interface PotencialInfo {
+  on: boolean
+  dpsTudoLigado?: number
+  dpsPiso?: number
+  contraChefe: boolean
+  estados: PotencialEstado[] | Record<string, never>
+}
+/** 0.1.91 (P1): "depende de X" de uma peça (nó da árvore etc.), com a fonte que a build já tem (se tem) */
+export interface Depende { var: string; rotulo: string; fonte?: string }

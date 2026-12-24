@@ -27,7 +27,7 @@ import { conditionView, faltaConfig } from '@shared/conditions'
 import { EXPLAIN_LABEL, explainView } from '@shared/explain'
 import type { ExplainStat } from '@shared/engine'
 import type { ConditionBoxOff, ConditionBoxOn, ConditionGain } from '@shared/engine'
-import type { PlannerConv } from '@shared/engine'
+import type { PlannerConv, PotencialInfo } from '@shared/engine'
 import { COND_ESTADOS, COND_TEXT } from './build/condData'
 import { supportView } from '@shared/supportRanking'
 import { electronAccelerator } from '@shared/hotkeys'
@@ -778,6 +778,7 @@ if (firstInstance) app.whenReady().then(() => {
   settings = new Settings(join(app.getPath('userData'), 'config.json'))
   EngineProcess.comoNoJogo = settings.get().comoNoJogo
   EngineProcess.danoNoAlvo = settings.get().danoNoAlvo
+  EngineProcess.potencial = settings.get().potencial
   setGameTermsLang(settings.get().gameTerms)
   applyMarkerMode()
   ipcMain.handle('app:openLogs', () => shell.openPath(join(app.getPath('userData'), 'logs')))
@@ -1519,6 +1520,27 @@ if (firstInstance) app.whenReady().then(() => {
       mainWindow?.webContents.send('build:summary', summary)
       return { ok: true, value: summary }
     } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  // 0.1.91 (P1, Leandro 19/12): Potencial = ranking com as caixas de estado ligadas (o teto), piso ao lado
+  ipcMain.handle('build:setPotencial', async (_e, on: unknown): Promise<Result<BuildSummary>> => {
+    settings.set({ ...settings.get(), potencial: on === true })
+    EngineProcess.potencial = on === true
+    paralelo.reiniciarCmp()
+    compra.fechar()
+    paralelo.mudou()
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try {
+      const r = await engine.request('set_potencial', { on: on === true })
+      log(`potencial: ${on === true ? 'ligado' : 'desligado'}`)
+      await recalcRanked()
+      const summary = r.summary ?? (await engine.request('summary', {}))
+      mainWindow?.webContents.send('build:summary', summary)
+      return { ok: true, value: summary }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  ipcMain.handle('build:potencialInfo', async (): Promise<Result<PotencialInfo>> => {
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try { return { ok: true, value: await engine.request('potencial_info', { data: COND_TEXT }) } } catch (err) { return { ok: false, error: (err as Error).message } }
   })
   ipcMain.handle('build:setConditionsHonest', async (_e, on: unknown) => {
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }

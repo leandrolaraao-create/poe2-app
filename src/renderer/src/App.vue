@@ -2,6 +2,7 @@
 import { GAME_TERMS_LANGS, gameTermsLang } from '@shared/gameTerms'
 import { FOCOS } from '@shared/foco'
 import { gemPt } from '@shared/gemNames'
+import type { PotencialInfo } from '@shared/engine'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { lerLink, type LinkGuia } from '@shared/linkGuia'
 import SemPersonagem from './SemPersonagem.vue'
@@ -138,6 +139,23 @@ async function setDanoNoAlvo(on: boolean): Promise<void> {
   if (r.ok && build.value) build.value = { ...build.value, summary: r.value }
 }
 const danoPartesLista = computed(() => danoPartesView(build.value?.summary.danoPartes))
+// 0.1.91 (P1, Leandro 19/12): Potencial (teto, sem tempo ativo) e a cadeia de interações da build
+async function setPotencial(on: boolean): Promise<void> {
+  const r = await window.app.setPotencial(on)
+  settings.value = await window.app.getSettings()
+  if (r.ok && build.value) build.value = { ...build.value, summary: r.value }
+  potInfo.value = null
+}
+const potInfo = ref<PotencialInfo | null>(null)
+const potErro = ref('')
+async function verInteracoes(): Promise<void> {
+  potErro.value = ''
+  const r = await window.app.potencialInfo()
+  if (r.ok) potInfo.value = r.value
+  else potErro.value = r.error
+}
+const potEstados = computed(() => (Array.isArray(potInfo.value?.estados) ? potInfo.value!.estados : []))
+const lista = <T,>(x: T[] | Record<string, never> | undefined): T[] => (Array.isArray(x) ? x : [])
 function openLogs(): void { void window.app.openLogs() }
 async function loadDiag(): Promise<void> { diag.value = await window.app.getDiagnostics() }
 // Leandro 13/12: exportar o estado. Lê cada campo de cada aba (também as escondidas) com o título da seção e o rótulo.
@@ -681,6 +699,24 @@ onMounted(async () => {
         <input type="checkbox" :checked="settings?.danoNoAlvo !== false" @change="setDanoNoAlvo(($event.target as HTMLInputElement).checked)" />
         Dano no alvo (somar as partes da habilidade)
       </label>
+      <label class="mini comojogo" title="Ligado: a conta liga as caixas de estado que uma build pode sustentar (crítico há pouco, disparou skill há pouco, Arcane Surge, preso, chocado, armadura quebrada, matou há pouco fora de chefe...), pela própria caixa do PoB. É o teto: o app não sabe quanto tempo o estado fica ativo no jogo, então não inventa tempo. Caixa que você marcou ou desmarcou no PoB é respeitada. Desligado: o PoB como está (o piso). Vale para o app inteiro.">
+        <input type="checkbox" :checked="settings?.potencial !== false" @change="setPotencial(($event.target as HTMLInputElement).checked)" />
+        Potencial (ligar os estados que a build pode sustentar; o piso aparece ao lado)
+      </label>
+      <div class="mini">
+        <button class="mini" @click="verInteracoes">Ver interações da build</button>
+        <span v-if="potErro" class="muted"> {{ potErro }}</span>
+      </div>
+      <div v-if="potInfo" class="mini interacoes">
+        <div>Tudo ligado: <b>{{ potInfo.dpsTudoLigado !== undefined ? gameNum(Math.round(potInfo.dpsTudoLigado)) + '/s' : 'sem dado' }}</b> · piso (sem esses estados): <b>{{ potInfo.dpsPiso !== undefined ? gameNum(Math.round(potInfo.dpsPiso)) + '/s' : 'sem dado' }}</b>{{ potInfo.contraChefe ? ' · contra chefe: "matou há pouco" fica fora' : '' }}</div>
+        <div v-for="x in potEstados" :key="x.var" class="interacao">
+          <b>{{ x.rotulo }}</b>{{ x.caixaDaPessoa !== undefined ? (x.caixaDaPessoa ? ' (marcada por você)' : ' (desmarcada por você)') : '' }}:
+          <template v-if="lista(x.consumidores).length">depende disso: {{ lista(x.consumidores).map((c) => c.nome).join(', ') }}.</template>
+          <template v-else>nada na build depende disso.</template>
+          <template v-if="lista(x.fontes).length"> Fonte na build: {{ [...new Set(lista(x.fontes).map((f) => f.nome))].join(', ') }}.</template>
+          <template v-else> <span class="aviso">Sem fonte na build</span>: o número com Potencial conta, mas falta uma peça que produza isso.</template>
+        </div>
+      </div>
       <div v-if="danoPartesLista.length" class="mini muted">
         <div v-for="(p, i) in danoPartesLista" :key="'dpl' + i">{{ p.conta ? '✓' : '·' }} {{ p.rotulo }}: {{ p.valor === undefined ? 'sem dado' : gameNum(Math.round(p.valor)) + '/s' }} — {{ p.nota }}</div>
         <div v-if="danoPartesLista.filter((p) => p.conta).length > 1">O painel do jogo mostra só a parte 1 (conferido no Emaranhar: 138 = só as fissuras). As outras partes com ✓ o app soma a mais, por isso o número de cima passa o do jogo.</div>
@@ -793,4 +829,7 @@ strong, b { color: var(--ouro-claro); }
 .erro { color: var(--perda); }
 .stats th { text-align: left; padding-right: 1rem; }
 .comojogo { display: block; margin: 4px 0 8px; }
+.interacoes { margin: 4px 0 8px; }
+.interacao { margin: 2px 0; }
+.interacoes .aviso { color: var(--warn, #c9a227); }
 </style>

@@ -259,6 +259,66 @@ local partesNoEnv -- definida depois (usa o grafo de condições)
 -- mostra "Dano total 67 - 103" = só físico; o PoB põe 1/3 do ganho em cada elemento (+1,5 por golpe de cada).
 -- Para o número do painel o app refaz a conta com a opção de elemento aleatório do PoB (physMode) num valor que
 -- não soma nenhum elemento. Só vale para o painel; o dano no alvo continua com o ganho.
+-- 0.1.91 (P1, Leandro 19/12: "o rank não precisa calcular o tempo ativo, só mostrar o que pode chegar"): chave global
+-- "Potencial". Ligada, toda conta liga as caixas de estado da Configuração do PoB que uma build pode sustentar
+-- (crítico há pouco, disparou skill há pouco, Arcane Surge, matou há pouco fora de chefe, armadura quebrada e as caixas
+-- do grafo de condições: preso, chocado, congelado...). Usa a própria função "apply" de cada caixa do PoB (nada
+-- reescrito). Caixa que a pessoa marcou ou desmarcou no PoB é respeitada. Sem tempo ativo: é o teto, e a tela mostra
+-- ao lado o piso (o PoB sem essas caixas) e, por peça, "depende de X" com a fonte que a build tem (ou não).
+-- Tudo numa tabela só (o escopo principal do arquivo está no limite de 200 locais do LuaJIT).
+local condData -- grafo de condições (carregado por loadCondData, mais abaixo)
+local Pot = { on = os.getenv("POE2_POTENCIAL") == "1", ligadas = {} }
+Pot.JOGADOR = {
+	{ var = "conditionCritRecently", estado = "crit_recente", rotulo = "crítico há pouco" },
+	{ var = "conditionTriggeredSkillRecently", estado = "disparo_recente", rotulo = "disparou skill há pouco" },
+	{ var = "buffArcaneSurge", estado = "arcane_surge", rotulo = "Arcane Surge" },
+	{ var = "conditionKilledRecently", estado = "morte_recente", rotulo = "matou há pouco", naoChefe = true },
+	{ var = "conditionEnemyArmourBroken", estado = "armour_break", rotulo = "armadura quebrada" },
+}
+function Pot.opcoes()
+	if not Pot.varPorNome then
+		Pot.varPorNome = {}
+		local ok, lista = pcall(require, "Modules.ConfigOptions")
+		for _, v in ipairs(ok and type(lista) == "table" and lista or {}) do if v.var then Pot.varPorNome[v.var] = v end end
+	end
+	return Pot.varPorNome
+end
+function Pot.contraChefe()
+	local b = build.configTab and build.configTab.input and build.configTab.input.enemyIsBoss
+	return b ~= nil and b ~= "None"
+end
+-- caixas que o Potencial liga: { var, estado, rotulo }
+function Pot.caixas()
+	local out, visto = {}, {}
+	for _, c in ipairs(Pot.JOGADOR) do
+		if not (c.naoChefe and Pot.contraChefe()) then out[#out + 1] = c; visto[c.var] = true end
+	end
+	for var, cx in pairs(condData and condData.caixas or {}) do
+		-- "você está no chão X" (lado do jogador) é efeito ruim no jogador: fora do Potencial
+		if not visto[var] and not cx.seHabilidade and not (cx.lado == "jogador" and var:match("^conditionOn")) then
+			out[#out + 1] = { var = var, estado = (next(cx.estados or {})), rotulo = cx.rotulo }
+			visto[var] = true
+		end
+	end
+	table.sort(out, function(a, b) return a.var < b.var end)
+	return out
+end
+function Pot.noEnv(env)
+	Pot.ligadas = {}
+	if not Pot.on then return end
+	local input = build.configTab and build.configTab.input or {}
+	local vars = Pot.opcoes()
+	local ml, eml = new("ModList"):ModList(), new("ModList"):ModList()
+	for _, c in ipairs(Pot.caixas()) do
+		local v = vars[c.var]
+		if v and v.type == "check" and v.apply and input[c.var] == nil then
+			if pcall(v.apply, true, ml, eml, build) then Pot.ligadas[#Pot.ligadas + 1] = c end
+		end
+	end
+	env.modDB:AddList(ml)
+	env.enemyDB:AddList(eml)
+end
+
 local painelModo = false
 local function calcUmaVez(override)
 	local calcs = build.calcsTab.calcs
@@ -268,6 +328,7 @@ local function calcUmaVez(override)
 		if painelModo then env.configInput = setmetatable({ physMode = "PAINEL" }, { __index = env.configInput }) end
 		regrasNoEnv(env)
 		manaCheia(env)
+		Pot.noEnv(env)
 		env.override = override or {}
 		calcs.perform(env)
 		if estagiosCheios(env) == 0 then break end
@@ -469,6 +530,13 @@ function commands.summary()
 		-- 0.1.85: partes da skill principal que entraram (ou não) no dano no alvo
 		danoPartes = env.player.output.DanoPartes,
 		danoNoAlvo = danoNoAlvo,
+		-- 0.1.91 (P1): chave Potencial e as caixas que o app ligou nesta conta
+		potencial = Pot.on,
+		potencialLigadas = (function()
+			local out = {}
+			for _, c in ipairs(Pot.ligadas) do out[#out + 1] = { var = c.var, rotulo = c.rotulo } end
+			return out
+		end)(),
 	}
 end
 
@@ -479,6 +547,8 @@ local CONFIG_ALLOWED = {
 	-- alvo (fase 3): as 4 opções da caixa "Is the enemy a Boss?" do PoB
 	enemyIsBoss = { None = true, Boss = true, Pinnacle = true, Uber = true },
 }
+-- 0.1.91 (P1): as caixas do Potencial a pessoa pode marcar/desmarcar (e o app respeita)
+for _, c in ipairs(Pot.JOGADOR) do CONFIG_ALLOWED[c.var] = CONFIG_ALLOWED[c.var] or { [true] = true, [false] = true } end
 function commands.set_config(p)
 	requireBuild()
 	local allowed = CONFIG_ALLOWED[p.name]
@@ -1203,7 +1273,7 @@ end
 --   inativo     nada na build aplica o estado (a linha não rende nada);
 --   sem-dado    o PoB não calcula a linha (stat não suportado), lida à mão.
 -- Só entram linhas confirmadas: "pob" (ligar a condição mudou o número no teste) ou lidas à mão (sem-dado).
-local condData
+-- (condData é declarado no começo, junto da chave Potencial, que também usa o grafo)
 
 local function normText(t)
 	t = t:gsub("%(%-?[%d%.]+%-%-?[%d%.]+%)", "#")
@@ -1243,7 +1313,7 @@ local function loadCondData(p)
 		d.consPorChave[c.chave] = d.consPorChave[c.chave] or {}
 		table.insert(d.consPorChave[c.chave], c)
 		for _, cx in ipairs(c.caixas or {}) do
-			d.caixas[cx.var] = d.caixas[cx.var] or { rotulo = cx.rotulo, seHabilidade = cx.seHabilidade, estados = {} }
+			d.caixas[cx.var] = d.caixas[cx.var] or { rotulo = cx.rotulo, seHabilidade = cx.seHabilidade, lado = cx.lado, estados = {} }
 			d.caixas[cx.var].estados[c.estado] = true
 			-- caixas liga/desliga dos casos confirmados podem ser mudadas pelo set_config
 			CONFIG_ALLOWED[cx.var] = CONFIG_ALLOWED[cx.var] or { [true] = true, [false] = true }
@@ -1673,6 +1743,175 @@ end
 
 -- =============================================================================================
 -- Dano por segundo de cada skill pedida (grupo, ativa), cada uma calculada como principal; false = sem dado.
+-- 0.1.91 (P1): cadeia de interações da chave Potencial. Para cada caixa: quem CONSOME (linhas da build cujo efeito
+-- depende da condição que a caixa liga, pelas etiquetas do PoB) e quem PRODUZ (fonte na build: grafo de condições,
+-- saída do PoB por grupo, texto oficial da peça). Os nomes das condições saem da própria caixa do PoB (o que o "apply"
+-- liga), então vale para qualquer caixa da lista, sem tabela à mão.
+do
+	local condsCache = {}
+	-- condições que a caixa liga: { jogador = {nome=true}, inimigo = {nome=true} }
+	function Pot.condsDaCaixa(var)
+		if condsCache[var] then return condsCache[var] end
+		local v = Pot.opcoes()[var]
+		local r = { jogador = {}, inimigo = {} }
+		if v and v.apply then
+			local ml, eml = new("ModList"):ModList(), new("ModList"):ModList()
+			pcall(v.apply, true, ml, eml, build)
+			for _, m in ipairs(ml) do local n = m.name:match("^Condition:(.+)$"); if n then r.jogador[n] = true end end
+			for _, m in ipairs(eml) do local n = m.name:match("^Condition:(.+)$"); if n then r.inimigo[n] = true end end
+		end
+		condsCache[var] = r
+		return r
+	end
+	-- o mod depende de alguma das condições? (Condition do jogador ou ActorCondition do inimigo)
+	local function usa(mod, conds)
+		for _, tag in ipairs(mod) do
+			if type(tag) == "table" then
+				if tag.type == "Condition" and not tag.neg then
+					if tag.var and conds.jogador[tag.var] then return true end
+					for _, x in ipairs(tag.varList or {}) do if conds.jogador[x] then return true end end
+				elseif tag.type == "ActorCondition" and tag.actor == "enemy" and not tag.neg then
+					if tag.var and conds.inimigo[tag.var] then return true end
+					for _, x in ipairs(tag.varList or {}) do if conds.inimigo[x] then return true end end
+				end
+			end
+		end
+		return false
+	end
+	Pot.usa = usa
+	local function nomeDaFonte(src)
+		src = tostring(src or "")
+		local id = src:match("^Tree:(%d+)")
+		if id then local n = build.spec.nodes[tonumber(id)]; return n and (n.dn or n.name) or src, "arvore" end
+		local nome = src:match("^Item:%d+:(.+)$")
+		if nome then return nome, "item" end
+		local sk = src:match("^Skill:(.+)$")
+		if sk then local g = data.skills[sk]; return g and g.name or sk, "habilidade" end
+		return src, "outro"
+	end
+	-- linhas da build que dependem de cada caixa
+	function Pot.consumidores(env, caixas)
+		local out = {}
+		local listas = {}
+		for _, l in pairs(env.modDB.mods or {}) do listas[#listas + 1] = l end
+		for _, as in ipairs(env.player.activeSkillList or {}) do if as.skillModList then listas[#listas + 1] = as.skillModList end end
+		for _, c in ipairs(caixas) do
+			local conds = Pot.condsDaCaixa(c.var)
+			local visto, lista = {}, {}
+			for _, l in ipairs(listas) do
+				for _, m in ipairs(l) do
+					if m.source and not tostring(m.source):match("^Config") and usa(m, conds) then
+						local nome, tipo = nomeDaFonte(m.source)
+						if not visto[nome] then visto[nome] = true; lista[#lista + 1] = { nome = nome, tipo = tipo } end
+					end
+				end
+			end
+			table.sort(lista, function(a, b) return a.nome < b.nome end)
+			out[c.var] = lista
+		end
+		return out
+	end
+	local function textoTem(padroes)
+		local achou = {}
+		local function olha(nome, linha)
+			local l = linha:lower()
+			for _, pd in ipairs(padroes) do if l:find(pd) then achou[#achou + 1] = { nome = nome, motivo = linha }; return end end
+		end
+		for _, node in pairs(build.spec.allocNodes) do for _, l in ipairs(node.sd or {}) do olha(node.dn or node.name, l) end end
+		for _, slot in ipairs(equipmentSlots()) do
+			local item = build.itemsTab.items[slot.selItemId]
+			if item then
+				for _, g in ipairs({ item.enchantModLines, item.runeModLines, item.implicitModLines, item.explicitModLines }) do
+					for _, ml in ipairs(g or {}) do olha(item.name, ml.line) end
+				end
+			end
+		end
+		return achou
+	end
+	-- quem produz cada estado na build (fontes); estados do grafo vêm do aplicadoresDe
+	function Pot.fontes(env)
+		local f = {}
+		local function add(estado, x) f[estado] = f[estado] or {}; f[estado][#f[estado] + 1] = x end
+		if condData then
+			local ok, ap = pcall(function() return aplicadoresDe(condData, (buildSources(env))) end)
+			for estado, lista in pairs(ok and ap or {}) do
+				for _, a in ipairs(lista) do add(estado, { nome = a.origem and a.origem.nome or "?", motivo = a.texto or a.pob }) end
+			end
+		end
+		for _, as in ipairs(env.player.activeSkillList or {}) do
+			local ge = as.activeEffect and as.activeEffect.grantedEffect
+			if ge and not ge.support and ge.skillTypes and ge.skillTypes[SkillType.Triggered] then
+				add("disparo_recente", { nome = ge.name, motivo = "skill disparada (etiqueta Triggered do PoB)" })
+			end
+		end
+		local o = env.player.output
+		local ms = env.player.mainSkill
+		local nomeMs = ms and ms.activeEffect and ms.activeEffect.grantedEffect and ms.activeEffect.grantedEffect.name
+		if type(o.CritChance) == "number" and o.CritChance > 0 and nomeMs then
+			add("crit_recente", { nome = nomeMs, motivo = string.format("chance de crítico %.1f%% (PoB)", o.CritChance) })
+		end
+		if type(o.CombinedDPS) == "number" and o.CombinedDPS > 0 and nomeMs and not Pot.contraChefe() then
+			add("morte_recente", { nome = nomeMs, motivo = "a skill principal dá dano (inimigos comuns, não chefe único)" })
+		end
+		if type(o.ArmourBreakPerHit) == "number" and o.ArmourBreakPerHit > 0 and nomeMs then
+			add("armour_break", { nome = nomeMs, motivo = string.format("quebra %.0f de armadura por golpe (PoB)", o.ArmourBreakPerHit) })
+		end
+		for _, x in ipairs(textoTem({ "gain arcane surge", "grants? arcane surge", "arcane surge on" })) do add("arcane_surge", x) end
+		for _, x in ipairs(textoTem({ "breaks? armour", "break armour" })) do add("armour_break", x) end
+		return f
+	end
+	-- "depende de X" de uma peça (mods de nó, item ou gema): caixas da lista Potencial que o mod usa
+	function Pot.dependeDe(mods, fontes)
+		local out, visto = {}, {}
+		for _, c in ipairs(Pot.caixas()) do
+			local conds = Pot.condsDaCaixa(c.var)
+			for _, m in ipairs(mods or {}) do
+				if not visto[c.var] and usa(m, conds) then
+					visto[c.var] = true
+					if type(fontes) == "function" then fontes = fontes() end
+					local fl = fontes and c.estado and fontes[c.estado]
+					out[#out + 1] = { var = c.var, rotulo = c.rotulo, fonte = fl and fl[1] and fl[1].nome or nil }
+				end
+			end
+		end
+		return out
+	end
+	function commands.set_potencial(p)
+		Pot.on = p and p.on == true
+		if buildLoaded then return { on = Pot.on, summary = commands.summary() } end
+		return { on = Pot.on }
+	end
+	-- a cadeia inteira da build + os dois números: "tudo ligado" (Potencial) e "piso" (sem as caixas do Potencial)
+	function commands.potencial_info(p)
+		requireBuild()
+		if p and (p.dataPath or p.data) then loadCondData(p) end
+		local antes = Pot.on
+		Pot.on = true
+		local env = runCalc()
+		local tudo = dpsOf(env)
+		local ligadas = {}
+		for _, c in ipairs(Pot.ligadas) do ligadas[c.var] = true end
+		Pot.on = false
+		local envPiso = runCalc()
+		local piso = dpsOf(envPiso)
+		Pot.on = antes
+		local fontes = Pot.fontes(envPiso)
+		local caixas = Pot.caixas()
+		local cons = Pot.consumidores(envPiso, caixas)
+		local input = build.configTab.input
+		local estados = {}
+		for _, c in ipairs(caixas) do
+			local lista = cons[c.var] or {}
+			local fl = c.estado and fontes[c.estado] or nil
+			if #lista > 0 or (fl and #fl > 0) then
+				estados[#estados + 1] = { var = c.var, rotulo = c.rotulo, estado = c.estado, consumidores = lista, fontes = fl or {},
+					caixaDaPessoa = input[c.var] ~= nil and input[c.var] or nil, ligadaPeloApp = ligadas[c.var] == true }
+			end
+		end
+		return { on = antes, dpsTudoLigado = tudo, dpsPiso = piso, contraChefe = Pot.contraChefe(), estados = estados }
+	end
+end
+
 local function dpsPorSkill(tracks, override)
 	local out = {}
 	for i, t in ipairs(tracks) do
@@ -2514,7 +2753,10 @@ function commands.tree_gains(p)
 	local asc = spec.curAscendClassName
 	local tracks = validTracks(p)
 	local base = runCalc()
-	local res = { before = pickStats(base.player.output), beforeDps = dpsPorSkill(tracks), nodes = {} }
+	local res = { before = pickStats(base.player.output), beforeDps = dpsPorSkill(tracks), nodes = {}, potencial = Pot.on }
+	-- 0.1.91 (P1): fontes da build calculadas uma vez só (para o "depende de X" de cada nó)
+	local fontesCache
+	local function fontesPot() if fontesCache == nil then fontesCache = Pot.fontes(base) end return fontesCache end
 	local ids = p.ids or {}
 	assert(#ids <= 60, "no máximo 60 nós por vez")
 	for _, rid in ipairs(ids) do
@@ -2551,7 +2793,7 @@ function commands.tree_gains(p)
 					end
 					local ov = { addNodes = add }
 					res.nodes[#res.nodes + 1] = { id = id, op = "add", attr = idx or nil, pathAttr = idx or spec.attributeIndex or 1, cost = node.pathDist, path = path,
-						after = pickStats(runCalc(ov).player.output), dps = dpsPorSkill(tracks, ov) }
+						after = pickStats(runCalc(ov).player.output), dps = dpsPorSkill(tracks, ov), depende = Pot.dependeDe(node.modList, fontesPot) }
 				end
 			end
 		end
@@ -5346,6 +5588,7 @@ local function explainEnv(p)
 		env = calcs.initEnv(build, "CALCS", override or {})
 		regrasNoEnv(env)
 		manaCheia(env)
+		Pot.noEnv(env)
 		env.override = override or {}
 		calcs.perform(env)
 		if estagiosCheios(env) == 0 then break end
