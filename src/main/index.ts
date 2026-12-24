@@ -1,10 +1,11 @@
+import { Calibracoes } from './build/Calibracoes'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, screen, shell, globalShortcut } from 'electron'
 import { readFile, writeFile } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { initLog, log } from './log'
 import { APP_EXE, ENGINE_EXE, isStale, killIfNamed, readAlive, writeAlive } from './instance'
 import { hotKeyLabel } from '@shared/hotkeys'
-import { basename, join } from 'node:path'
+import { basename, join, resolve, sep } from 'node:path'
 import { ENEMY_TYPES, type BuildSummary, type EnemyType } from '@shared/engine'
 import { alvoNome } from '@shared/danoDefesa'
 import type { AppSettings, CopyKeyTrace, Diagnostics, EngineStatus, EvaluationRecord, ImportResult, RefGuiaEtapa, Result, SealPayload } from '@shared/ipc'
@@ -27,7 +28,7 @@ import { conditionView, faltaConfig } from '@shared/conditions'
 import { EXPLAIN_LABEL, explainView } from '@shared/explain'
 import type { ExplainStat } from '@shared/engine'
 import type { ConditionBoxOff, ConditionBoxOn, ConditionGain } from '@shared/engine'
-import type { PlannerConv } from '@shared/engine'
+import type { PlannerConv, PotencialInfo } from '@shared/engine'
 import { COND_ESTADOS, COND_TEXT } from './build/condData'
 import { supportView } from '@shared/supportRanking'
 import { electronAccelerator } from '@shared/hotkeys'
@@ -39,11 +40,13 @@ import { EngineProcess } from './engine/EngineProcess'
 import { resolveEnginePaths } from './engine/paths'
 import { EngineUpdater } from './engine/EngineUpdater'
 import pobAprovado from '../../engine/pob-aprovado.json'
-import { existsSync, readFileSync, unlinkSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { BuildService } from './build/BuildService'
 import { Paralelo } from './build/Paralelo'
 import { linhasParalelo } from '@shared/paralelo'
 import { gemPt } from '@shared/gemNames'
+import { BolsaSessao } from './item/BolsaSessao'
+import { DESTINO_LABEL, naoIdentificado, type RespostaAlvo } from '@shared/bolsa'
 import { ItemEvaluator } from './item/ItemEvaluator'
 import { Overlay } from './overlay/Overlay'
 import { attachToGame } from './overlay/attach'
@@ -54,9 +57,18 @@ import { panelCombos } from './input/panelKey'
 import { Settings, sanitizeRect } from './settings/Settings'
 import type { KeyGate } from './input/KeyGate'
 import { Cambio } from './precos/Cambio'
+import { Bau } from './precos/Bau'
+import type { BauLayout } from '@shared/bau'
 import { TradeApi } from './precos/TradeApi'
 import { CompraAlvo } from './precos/CompraAlvo'
+import { FiltroLoot, type FiltroPedido } from './build/FiltroLoot'
+import filtroDados from '@shared/data/filtro-loot.json'
+import { nomeDeFiltro, type FiltroDados } from '@shared/filtroLoot'
 import { TradeLogin } from './precos/TradeLogin'
+import { HistoricoApp } from './historico/HistoricoApp'
+import { PatchApp } from './patch/PatchApp'
+import type { Nomes } from '@shared/historico'
+import { CraftApp } from './precos/CraftApp'
 import { idade, textoAnuncios, type TradeResultado } from '@shared/tradeLink'
 import type { BuscaDoItem } from './precos/buscaItem'
 import { acharPorNome, nomeEPilha, textoHora, textoTaxas, type CambioNomes } from '@shared/cambio'
@@ -71,6 +83,18 @@ let builds: BuildService | undefined
 let evaluator: ItemEvaluator | undefined
 let buildLoaded = false
 const overlay = new Overlay()
+// U5: faixa de teclas na janela de análise (só as teclas ligadas nas Configurações)
+overlay.teclasDe = () => {
+  if (!settings) return []
+  const st = settings.get()
+  const t: { nome: string; tecla: string }[] = []
+  if (st.copyKeys.ctrlC) t.push({ nome: 'avaliar item', tecla: 'Ctrl+C' })
+  else if (st.copyKeys.ctrlAltC) t.push({ nome: 'avaliar item', tecla: 'Ctrl+Alt+C' })
+  for (const [k, nome] of [[st.panelKey, 'mostrar/esconder'], [st.equipKey, 'acabei de equipar'], [st.editKey, 'mover e rolar'], [st.refreshKey, 'atualizar personagem'], [st.clearKey, 'limpar números'], [st.bauKey, 'preços do baú']] as const) {
+    if (k) t.push({ nome, tecla: hotKeyLabel(k) })
+  }
+  return t
+}
 overlay.gameTerms = () => settings?.get().gameTerms ?? 'en'
 /** tecla de limpar: os números somem; a lista junto só se a pessoa escolheu assim */
 function clearKeyPressed(): void {
@@ -93,7 +117,7 @@ const paralelo = new Paralelo({
   temPersonagem: () => buildLoaded && !!builds && builds.currentSource?.kind !== 'arquivo-build',
   settings: () => settings.get(),
   condicoes: (w, st) => condWorker(w, st),
-  enviar: (e) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('paralelo', e) },
+  enviar: (e) => { bolsaVigiaGuia(); if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('paralelo', e) },
   log: (m) => log(m),
   slotPt: (x) => SLOT_PT[x] ?? x,
   noPt: (id, en) => (en ? nodePt(id, en) ?? (gameTermsEn() ? en : `${en} (en)`) : String(id)),
@@ -105,6 +129,7 @@ let clearGate: KeyGate | undefined
 let editGate: KeyGate | undefined
 let refreshGate: KeyGate | undefined
 let equipGate: KeyGate | undefined
+let bauGate: KeyGate | undefined
 /** chamado quando o jogo ganha o foco (vigia da escuta do teclado) */
 let onGameFocus: (() => void) | undefined
 let onGameAttach: (() => void) | undefined
@@ -147,6 +172,35 @@ function cambioInit(): Cambio | undefined {
   return cambio
 }
 const ligaAtual = (): string => settings.get().liga || cambio?.estado().ligaPadrao || ''
+
+// Fase 18a: preço em cima das casas do baú (posições das tabelas do jogo; sem ler a tela)
+let bau: Bau | undefined
+function bauInit(): Bau | undefined {
+  if (bau) return bau
+  try {
+    bau = new Bau({
+      layout: JSON.parse(readFileSync(join(dataRoot(), 'bau', 'layout.json'), 'utf8')) as BauLayout,
+      arquivo: join(app.getPath('userData'), 'bau.json'),
+      janela: () => overlay.janela(),
+      mouse: () => overlay.mouse(),
+      tabela: async () => {
+        if (!settings.get().cambioLigado) return { erro: 'o câmbio oficial está desligado na aba Preços: sem dado' }
+        const c = cambioInit()
+        await c?.atualizar()
+        return { tab: c?.tabela(ligaAtual()), erro: c?.estado().erro ?? (c ? undefined : 'sem a lista de nomes do câmbio') }
+      },
+      tecla: () => hotKeyLabel(settings.get().bauKey),
+      pt: () => !gameTermsEn(),
+      enviar: (p) => overlay.sendBau(p),
+      log
+    })
+    overlay.onBauAba = (a, s) => bau?.escolher(a, s)
+    overlay.onReloaded = () => bau?.enviar()
+    overlay.onBauAcao = (a) => (a === 'fechar' ? bau?.fechar() : bau?.ajustar())
+  } catch (err) { log(`baú: sem o layout das abas (${(err as Error).message})`) }
+  return bau
+}
+function bauTecla(): void { void bauInit()?.tecla().catch((err: Error) => log(`ERRO baú: ${err.message}`)) }
 
 /** Item de câmbio (moeda, núcleo, fragmento...): o selo mostra o preço da última hora fechada. */
 async function cambioDoTexto(text: string): Promise<CambioItem | undefined> {
@@ -191,7 +245,96 @@ const compra = new CompraAlvo({
   progresso: (p) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('compra:progresso', p) },
   log: (m) => log(m)
 })
+const nomesTela: Nomes = {
+  gema: (en) => gemPt(en) ?? en,
+  no: (n) => nodePt(n.id, n.nome) ?? `${n.nome} (en)`,
+  linha: (en) => (gameTermsEn() ? en : evaluator?.dict.toPt(en) ?? `${en} (en)`)
+}
+// Fase 17: craft assistido (só indica o passo; quem usa a moeda é a pessoa)
+const craft = new CraftApp({
+  dados: () => join(dataRoot(), 'craft', 'craft.json'),
+  statsTrade: () => join(dataRoot(), 'trade2', 'stats-en.json'),
+  arquivo: () => join(app.getPath('userData'), 'craft-plano.json'),
+  liga: ligaAtual,
+  trade: () => (tradeApi ??= new TradeApi(`poe2-app/${app.getVersion()}`, fetch, Date.now, tradeLogin)),
+  cambio: () => (settings.get().cambioLigado ? cambioInit()?.tabela(ligaAtual()) : undefined),
+  log: (m) => log(m)
+})
+// Fase 8: histórico de builds (uma foto por importação, num arquivo local)
+const historico = new HistoricoApp({
+  arquivo: () => join(app.getPath('userData'), 'historico.sqlite'),
+  paths: () => enginePaths,
+  principal: () => (buildLoaded ? engine : undefined),
+  origem: () => (buildLoaded ? builds?.currentSource : undefined),
+  importado: () => builds?.importedXml,
+  referencia: () => paralelo.guiaAtual() ?? (refXml ? { xml: refXml, nome: 'build de referência' } : undefined),
+  settings: () => settings.get(),
+  pob: () => engineStatus.pobVersion,
+  condicoes: (w, st) => condWorker(w, st),
+  nomes: nomesTela,
+  mudou: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('historico:mudou') },
+  progresso: (p) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('historico:progresso', p) },
+  log: (m) => log(m)
+})
+// Fase 14: o que os patches mudaram na build carregada
+const patch = new PatchApp({
+  arquivo: () => join(app.getPath('userData'), 'patch-visto.json'),
+  principal: () => (buildLoaded ? engine : undefined), pob: () => engineStatus.pobVersion, nomes: nomesTela, log: (m) => log(m)
+})
+// Fase 13: filtro de loot da build importada ou da referência
+const filtro = new FiltroLoot({
+  motor: (xml, nome) => compra.motor(xml, nome),
+  principal: () => (buildLoaded ? engine : undefined),
+  referencia: () => paralelo.guiaAtual() ?? (refXml ? { xml: refXml, nome: 'build de referência' } : undefined),
+  settings: () => settings.get(),
+  dados: () => filtroDados as unknown as FiltroDados,
+  progresso: (p) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('filtro:progresso', p) },
+  log: (m) => log(m)
+})
 const tradeRegistros: EvaluationRecord[] = []
+// Fase 7: destino de cada item avaliado na sessão. Cada resposta que chega (referência, base, preço) decide de novo.
+const registroDe = new Map<string, EvaluationRecord>()
+const bolsa = new BolsaSessao({
+  minimo: () => ({ valor: settings.get().vendaMinValor, moeda: settings.get().vendaMinMoeda }),
+  cambio: () => (settings.get().cambioLigado ? cambio?.tabela(ligaAtual()) : undefined),
+  mudou: (key, item) => {
+    const rec = registroDe.get(key)
+    if (rec) { rec.destino = item; if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('evaluation', rec) }
+    overlay.refresh()
+    // só o item que a pessoa acabou de copiar: um cálculo que termina tarde não abre selo do nada
+    if (lastSeal?.text === key && lastCopy.text === key && Date.now() - lastCopy.at < 10000) showAndRemember(key, lastSeal.seal)
+  }
+})
+overlay.bolsa = bolsa
+/** o valor mínimo ou o câmbio mudou: os destinos são decididos de novo com o que já se sabe (sem consulta nova) */
+function bolsaRedecidir(): void { for (const k of bolsa.chaves()) bolsa.atualizar(k, {}) }
+/** a nota na referência e a base para craft de um item já avaliado na sua build */
+async function bolsaCompletar(key: string, raw: string, alvoPronto?: RespostaAlvo): Promise<void> {
+  if (alvoPronto) bolsa.atualizar(key, { alvo: alvoPronto })
+  else if (!paralelo.guiaAtual() && !refXml) bolsa.atualizar(key, { alvo: { estado: 'sem-referencia' } })
+  else {
+    const a = await compra.notaNoAlvo(raw)
+    bolsa.atualizar(key, { alvo: a ? { estado: 'ok', ...a } : { estado: 'sem-dado', motivo: 'o motor não respondeu' } })
+  }
+  bolsa.atualizar(key, { base: await compra.baseBoa(raw) })
+}
+/** o guia em paralelo trocou de etapa, começou ou parou */
+let bolsaGuiaXml: string | undefined
+function bolsaVigiaGuia(): void {
+  const xml = paralelo.guiaAtual()?.xml
+  if (xml === bolsaGuiaXml) return
+  bolsaGuiaXml = xml
+  if (bolsa.chaves().length) bolsaReferenciaMudou()
+}
+/** a referência mudou: as respostas dela para os itens da lista são refeitas */
+function bolsaReferenciaMudou(): void {
+  void (async () => {
+    for (const key of bolsa.chaves()) {
+      const raw = registroDe.get(key)?.pobRaw
+      if (raw) await bolsaCompletar(key, raw)
+    }
+  })().catch((err) => log(`bolsa: ${(err as Error).message}`))
+}
 function linhasTrade(r: TradeResultado): string[] {
   if (!r.ok) return [`trade: ${r.erro ?? 'sem dado'}`]
   if (!r.anuncios.length) return [`trade: nenhum à venda com estes filtros (${settings.get().tradeMinPct}% dos valores)`]
@@ -202,6 +345,8 @@ async function consultarTrade(record: EvaluationRecord, text?: string): Promise<
   tradeApi ??= new TradeApi(`poe2-app/${app.getVersion()}`, fetch, Date.now, tradeLogin)
   const r = await tradeApi.consultar(record.trade.busca)
   record.tradeResultado = r
+  const chave = text ?? [...registroDe].find(([, x]) => x === record)?.[0]
+  if (chave !== undefined) bolsa.atualizar(chave, { preco: r.ok ? { estado: 'ok', resultado: r } : { estado: 'sem-dado', motivo: r.erro ?? 'o trade não respondeu' } })
   mainWindow?.webContents.send('evaluation', record)
   log(`trade: ${r.ok ? `${r.total ?? 0} achados, ${r.anuncios.length} preços` : r.erro}`)
   if (text !== undefined) {
@@ -299,16 +444,24 @@ let tradeLinhas: { text: string; lines: string[] } | undefined
 function showAndRemember(text: string, seal: SealContent): void {
   lastSeal = { text, seal }
   const extra = tradeLinhas?.text === text ? tradeLinhas.lines : []
-  overlay.showSeal(extra.length ? { ...seal, lines: [...seal.lines, ...extra], ttlMs: Math.max(seal.ttlMs, 8000) } : seal)
+  const s = comDestino(text, seal)
+  overlay.showSeal(extra.length ? { ...s, lines: [...s.lines, ...extra], ttlMs: Math.max(s.ttlMs, 8000) } : s, lastCopy.text === text ? lastCopy.cursor : undefined)
+}
+/** fase 7: o selo ganha o destino do item (upgrade agora já está no veredito em palavras) */
+function comDestino(text: string, seal: SealContent): SealContent {
+  const d = bolsa.item(text)
+  if (!d || (d.destino === 'upgrade' && (seal.tom === 'agora' || seal.tom === 'futuro'))) return seal
+  return { ...seal, destino: { tipo: d.destino, texto: d.destino === 'pendente' ? d.motivos[0] ?? '' : `${DESTINO_LABEL[d.destino]}${d.motivos[0] ? `: ${d.motivos[0]}` : ''}` } }
 }
 
 // Evita avaliar duas vezes a mesma cópia em menos de 2 s.
-let lastCopy = { text: '', at: 0 }
+let lastCopy: { text: string; at: number; cursor?: { x: number; y: number } } = { text: '', at: 0 }
 function onGameCopy(text: string, fresh: boolean, cursor: { x: number; y: number }): void {
   if (fresh && lastCopy.text === text && Date.now() - lastCopy.at < 2000) return
-  lastCopy = { text, at: Date.now() }
+  lastCopy = { text, at: Date.now(), cursor }
   if (!fresh && lastSeal && lastSeal.text === text) {
-    overlay.showSeal({ ...lastSeal.seal, lines: [...lastSeal.seal.lines, SAME_TEXT_LINE], ttlMs: sealTtl() })
+    const s = comDestino(text, lastSeal.seal)
+    overlay.showSeal({ ...s, lines: [...s.lines, SAME_TEXT_LINE], ttlMs: sealTtl() })
     return
   }
   void onItemText(text, cursor)
@@ -327,6 +480,11 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
       return record
     }
   } catch (err) { log(`câmbio: ${(err as Error).message}`) }
+  // fase 17: a base do craft em andamento mostra o próximo passo no lugar da comparação (só a tecla no jogo)
+  if (cursor) try {
+    const passo = craft.passo(text)
+    if (passo) { showAndRemember(text, passo); return undefined }
+  } catch (err) { log(`craft: ${(err as Error).message}`) }
   if (!evaluator) return
   { evaluator.liga = ligaAtual(); evaluator.tradeFracao = settings.get().tradeMinPct / 100 }
   if (!buildLoaded) {
@@ -355,15 +513,31 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
   }
   tradeRegistros.unshift(record); tradeRegistros.length = Math.min(tradeRegistros.length, 30)
   mainWindow?.webContents.send('evaluation', record)
+  // fase 7: o item entra na lista da bolsa; o que falta (referência, base, preço) chega depois
+  const vaiConsultar = !!(cursor && record.trade && settings.get().tradeNoOverlay)
+  registroDe.delete(text); registroDe.set(text, record)
+  for (const k of registroDe.keys()) { if (registroDe.size <= BolsaSessao.MAX) break; registroDe.delete(k) }
+  const nomeItem = out.itemName ?? out.evaluation?.item.name ?? 'item'
+  const identificado = !naoIdentificado(text)
+  bolsa.por({
+    key: text, nome: nomeItem, identificado, slots: out.ok ? out.evaluation?.slots : undefined, erroAvaliacao: out.error,
+    linhasSemDado: out.skippedLines.length + out.pobUnsupported.length,
+    semMods: out.semMods, modsForaDaBusca: out.trade?.explicitosFora,
+    alvo: out.pobRaw && identificado ? { estado: 'pendente' } : { estado: 'sem-dado', motivo: 'item não comparado' },
+    base: out.pobRaw && identificado ? { estado: 'pendente' } : { estado: 'sem-dado', motivo: 'item não comparado' },
+    preco: vaiConsultar ? { estado: 'pendente' } : !record.trade ? { estado: 'sem-dado', motivo: 'sem busca no trade para este item' } : { estado: 'desligado' }
+  })
+  if (out.pobRaw && /^(Rarity|Raridade): (Unique|Única|Únic[oa])\s*$/m.test(text)) void complementarUnico(out.pobRaw)
   // fase 6c: uma consulta ao trade por tecla (só a tecla no jogo; no app, o botão do item)
   if (tradeLinhas?.text === text) tradeLinhas = undefined
-  if (cursor && record.trade && settings.get().tradeNoOverlay) void consultarTrade(record, text)
+  if (vaiConsultar) void consultarTrade(record, text)
   // fase 6b: opção "abrir o trade ao copiar" (só pela tecla no jogo; texto colado no app não abre)
   if (cursor && record.trade && settings.get().tradeAoCopiar && urlTradeValida(record.trade.url)) void shell.openExternal(record.trade.url).catch(() => undefined)
   log(out.ok ? `item avaliado em ${lastEvaluationMs} ms` : `item não avaliado: ${out.error ?? 'sem motivo'}`)
   if (!out.ok || !out.evaluation) {
     showAndRemember(text, { verdict: 'erro', lines: [out.error ?? 'não deu para avaliar'], ttlMs: sealTtl() })
     overlay.addPanelError({ at: record.at, name: out.itemName ?? 'item', error: out.error ?? 'não deu para avaliar' })
+    if (cursor) overlay.marcar(text, cursor)
     return record
   }
   const c = sealContent(out.evaluation, out.skippedLines.length + out.pobUnsupported.length)
@@ -371,10 +545,15 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
   const parados = (out.conditions ?? []).filter((r) => r.status === 'inativo').length
   if (parados > 0) c.lines.push(`⚠ ${parados} mod${parados > 1 ? 's' : ''} parado${parados > 1 ? 's' : ''} na sua build (nada aplica o estado)`)
   showAndRemember(text, { verdict: c.verdict, title: c.title, lines: c.lines, palavra: c.palavra, tom: c.tom, ttlMs: sealTtl() })
+  if (out.pobRaw) lastEquipable = { key: text, name: nomeItem, raw: out.pobRaw, slots: out.evaluation.slots }
+  // Janela de análise no overlay: ranking por slot da sessão.
+  overlay.addRanked({ key: text, name: nomeItem, at: record.at, slots: out.evaluation.slots }, cursor)
   // 0.1.80: guia em paralelo: a nota do item contra o guia e contra a variação (motor do Ctrl+C, depois do selo)
+  let alvo: RespostaAlvo | undefined
   if (paralelo.ativo && out.pobRaw) {
     const p = await paralelo.avaliarItem(out.pobRaw)
     if (p) {
+      alvo = p.guia ? { estado: 'ok', nome: paralelo.guiaAtual()?.nome ?? 'guia', ...p.guia } : { estado: 'sem-dado', motivo: 'o PoB não comparou com o guia' }
       record.paralelo = p
       mainWindow?.webContents.send('evaluation', record)
       if (lastSeal?.text === text) showAndRemember(text, { verdict: c.verdict, title: c.title, lines: [...c.lines, ...linhasParalelo(p, (s) => SLOT_PT[s] ?? s)], palavra: c.palavra, tom: c.tom, ttlMs: sealTtl() })
@@ -384,20 +563,19 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
   // o "vs guia" acima já é o alvo.
   if (!paralelo.ativo && refXml && out.pobRaw) {
     const a = await compra.notaNoAlvo(out.pobRaw)
+    alvo = a ? { estado: 'ok', ...a } : { estado: 'sem-dado', motivo: 'o motor não respondeu' }
     if (a) {
       record.alvo = a
       mainWindow?.webContents.send('evaluation', record)
       if (lastSeal?.text === text) showAndRemember(text, { ...lastSeal.seal, lines: [...lastSeal.seal.lines, linhaAlvo(a, (x) => SLOT_PT[x] ?? x)] })
     }
   }
-  if (out.pobRaw) lastEquipable = { name: out.itemName ?? out.evaluation.item.name ?? 'item', raw: out.pobRaw, slots: out.evaluation.slots }
-  // Janela de análise no overlay: ranking por slot da sessão.
-  overlay.addRanked({ key: text, name: out.itemName ?? out.evaluation.item.name ?? 'item', at: record.at, slots: out.evaluation.slots }, cursor)
+  if (out.pobRaw && identificado) await bolsaCompletar(text, out.pobRaw, alvo)
   return record
 }
 
 /** Fase 4a: último item avaliado, para a tecla "Acabei de equipar". */
-let lastEquipable: { name: string; raw: string; slots: SlotEvaluation[] } | undefined
+let lastEquipable: { key: string; name: string; raw: string; slots: SlotEvaluation[] } | undefined
 
 /**
  * "Acabei de equipar": o último item avaliado passa a ser o equipado no motor, no slot em que ele fica melhor.
@@ -413,6 +591,7 @@ async function equipLast(): Promise<void> {
   try {
     const summary = await builds.equip(it.raw, best.slot)
     lastEquipable = undefined
+    bolsa.tirar([it.key]) // agora é a peça em uso: sai da lista do que fazer com a bolsa
     log(`acabei de equipar: ${it.name} em ${best.slot}`)
     overlay.showSeal({ verdict: 'igual', title: 'Equipado no app', lines: [`${it.name} · ${SLOT_PT[best.slot] ?? best.slot}`, 'as próximas avaliações comparam com ele; a próxima importação confirma'], ttlMs: sealTtl() })
     await refreshOverlaySkills()
@@ -452,10 +631,13 @@ function recalcRanked(): Promise<void> {
       try {
         const out = await evaluator.evaluateText(key)
         overlay.replaceSlots(key, out.ok && out.evaluation ? out.evaluation.slots : undefined)
+        bolsa.atualizar(key, { slots: out.ok ? out.evaluation?.slots : undefined, erroAvaliacao: out.error })
       } catch { overlay.replaceSlots(key, undefined) }
     }
     log(`ranking recalculado: ${keys.length} itens em ${Date.now() - t0} ms`)
     overlay.setBusy(undefined)
+    // os pesos da nota ou a Configuração podem ter mudado: a referência e a base são refeitas (sem consulta ao trade)
+    bolsaReferenciaMudou()
   })
   return recalcChain
 }
@@ -559,12 +741,13 @@ async function loadPobFile(file: string, keepRanking: boolean): Promise<ImportRe
   if (!/<PathOfBuilding/.test(xml)) throw new Error('esse arquivo não é uma build do Path of Building')
   const r = await builds.importPobFile(xml, file)
   log(`build importada (arquivo do PoB${keepRanking ? ', atualização' : ''})`)
-  if (!keepRanking) return afterImport(r)
+  if (!keepRanking) { const novo = await afterImport(r); await historico.importou(novo); return novo }
   buildLoaded = true
   let out = await applyAppConfig(r)
   const cs = await applyConditions(true)
   if (cs) out = { ...out, summary: cs }
   await refreshOverlaySkills()
+  await historico.importou(out)
   await recalcRanked()
   paralelo.mudou()
   return out
@@ -609,14 +792,15 @@ async function startOverlay(): Promise<void> {
         { name: 'limpar números', combos: panelCombos(s.clearKey), onPress: () => fireHotkey('limpar números', () => clearKeyPressed()) },
         { name: 'modo de ajuste', combos: panelCombos(s.editKey), onPress: () => fireHotkey('modo de ajuste', () => overlay.toggleEdit()) },
         { name: 'atualizar personagem', combos: panelCombos(s.refreshKey), onPress: () => fireHotkey('atualizar personagem', () => void refreshFromKey()) },
-        { name: 'acabei de equipar', combos: panelCombos(s.equipKey), onPress: () => fireHotkey('acabei de equipar', () => void equipLast()) }
+        { name: 'acabei de equipar', combos: panelCombos(s.equipKey), onPress: () => fireHotkey('acabei de equipar', () => void equipLast()) },
+        { name: 'preços do baú', combos: panelCombos(s.bauKey), onPress: () => fireHotkey('preços do baú', bauTecla) }
       ]
     )
     gates = [input.gate, ...input.hotkeyGates]
     keyGate = input.gate
     lastCopyKey = input.lastCopyKey
     keysSeen = input.keysSeen
-    ;[panelGate, clearGate, editGate, refreshGate, equipGate] = input.hotkeyGates
+    ;[panelGate, clearGate, editGate, refreshGate, equipGate, bauGate] = input.hotkeyGates
     gameState = game
     app.on('before-quit', () => input.stop())
     // Vigia da escuta. A escuta roda num processo separado; religar = processo novo.
@@ -691,7 +875,8 @@ async function startOverlay(): Promise<void> {
       [() => settings.get().clearKey, 'limpar números', () => clearKeyPressed()],
       [() => settings.get().editKey, 'modo de ajuste', () => overlay.toggleEdit()],
       [() => settings.get().refreshKey, 'atualizar personagem', () => void refreshFromKey()],
-      [() => settings.get().equipKey, 'acabei de equipar', () => void equipLast()]
+      [() => settings.get().equipKey, 'acabei de equipar', () => void equipLast()],
+      [() => settings.get().bauKey, 'preços do baú', bauTecla]
     ]
     /** o que está registrado agora (atalho -> nome); comparar com o desejado evita registro velho sobrando */
     let registered = new Map<string, string>()
@@ -736,6 +921,22 @@ async function startOverlay(): Promise<void> {
 
 // Uma cópia do app por vez: abrir de novo só traz a janela que já está aberta para a frente.
 const firstInstance = app.requestSingleInstanceLock()
+/** 0.1.91 (P0b parte 3): único copiado no jogo (Ctrl+C real) que o PoB não tem entra no complemento: o otimizador passa
+ * a enxergá-lo. O motor confere (só único, só se o PoB não tiver); o app guarda o texto para os próximos motores. */
+async function complementarUnico(raw: string): Promise<void> {
+  if (!engine) return
+  try {
+    const r = await engine.request('unicos_complemento', { itens: [{ fonte: 'ctrlc', texto: raw }] })
+    if (r.aceitos.length === 0) return
+    const arq = EngineProcess.unicosComplemento
+    let atual: { itens: { fonte: string; texto: string; em?: string }[] } = { itens: [] }
+    try { atual = JSON.parse(readFileSync(arq, 'utf8')) } catch { /* primeiro */ }
+    if (!Array.isArray(atual.itens)) atual.itens = []
+    atual.itens.push({ fonte: 'ctrlc', texto: raw, em: new Date().toISOString() })
+    writeFileSync(arq, JSON.stringify(atual, null, 1))
+    log(`complemento de únicos: ${r.aceitos.map((a) => a.nome).join(', ')} (Ctrl+C)`)
+  } catch (err) { log(`complemento de únicos: ${(err as Error).message}`) }
+}
 const aliveFile = join(app.getPath('userData'), 'alive.json')
 if (!firstInstance) {
   // Outra cópia segura a trava. Se ela está viva, ela traz a janela para a frente e esta sai.
@@ -778,6 +979,11 @@ if (firstInstance) app.whenReady().then(() => {
   settings = new Settings(join(app.getPath('userData'), 'config.json'))
   EngineProcess.comoNoJogo = settings.get().comoNoJogo
   EngineProcess.danoNoAlvo = settings.get().danoNoAlvo
+  EngineProcess.potencial = settings.get().potencial
+  EngineProcess.buildInteira = settings.get().buildInteira
+  EngineProcess.inimigoAndando = settings.get().inimigoAndando
+  EngineProcess.rajada = settings.get().rajada
+  EngineProcess.unicosComplemento = join(app.getPath('userData'), 'unicos-complemento.json')
   setGameTermsLang(settings.get().gameTerms)
   applyMarkerMode()
   ipcMain.handle('app:openLogs', () => shell.openPath(join(app.getPath('userData'), 'logs')))
@@ -848,6 +1054,7 @@ if (firstInstance) app.whenReady().then(() => {
     if (engine && saved.notaDefesa !== cur.notaDefesa) void engine.request('set_defense', { modo: saved.notaDefesa }).then(() => recalcRanked()).catch(() => undefined)
     // fase 11: o motor da referência do Ctrl+C nasce de novo com a Configuração nova
     if (saved.notaDefesa !== cur.notaDefesa || saved.notaFoco !== cur.notaFoco || saved.enemyType !== cur.enemyType || saved.conditionsAuto !== cur.conditionsAuto || saved.conditionsHonest !== cur.conditionsHonest) compra.fechar()
+    if (saved.vendaMinValor !== cur.vendaMinValor || saved.vendaMinMoeda !== cur.vendaMinMoeda) bolsaRedecidir()
     applyMarkerMode()
     syncShortcuts?.()
     keyGate?.setCombos(combosFor(saved.copyKeys))
@@ -856,7 +1063,8 @@ if (firstInstance) app.whenReady().then(() => {
     editGate?.setCombos(panelCombos(saved.editKey))
     refreshGate?.setCombos(panelCombos(saved.refreshKey))
     equipGate?.setCombos(panelCombos(saved.equipKey))
-    log(`configurações salvas: copiar ${[saved.copyKeys.ctrlC && 'Ctrl+C', saved.copyKeys.ctrlAltC && 'Ctrl+Alt+C'].filter(Boolean).join(', ') || 'desligado'}; janela ${hotKeyLabel(saved.panelKey)}; limpar ${hotKeyLabel(saved.clearKey)}; ajuste ${hotKeyLabel(saved.editKey)}; atualizar ${hotKeyLabel(saved.refreshKey)}; equipar ${hotKeyLabel(saved.equipKey)}`)
+    bauGate?.setCombos(panelCombos(saved.bauKey))
+    log(`configurações salvas: copiar ${[saved.copyKeys.ctrlC && 'Ctrl+C', saved.copyKeys.ctrlAltC && 'Ctrl+Alt+C'].filter(Boolean).join(', ') || 'desligado'}; janela ${hotKeyLabel(saved.panelKey)}; limpar ${hotKeyLabel(saved.clearKey)}; ajuste ${hotKeyLabel(saved.editKey)}; atualizar ${hotKeyLabel(saved.refreshKey)}; equipar ${hotKeyLabel(saved.equipKey)}; baú ${hotKeyLabel(saved.bauKey)}`)
     return saved
   })
   // Fase 6a: tabela do câmbio oficial na aba Preços
@@ -870,6 +1078,31 @@ if (firstInstance) app.whenReady().then(() => {
       log(`compra pela referência: ${(err as Error).message}`)
       return { ok: false, error: ((err as Error).message.split('\n')[0] ?? '').replace(/^.*?\.lua:\d+: /, '') }
     }
+  })
+  // Fase 13: filtro de loot. Salvar só grava onde a pessoa escolher na janela do sistema.
+  ipcMain.handle('filtro:gerar', async (_e, o: unknown) => {
+    const x = (o && typeof o === 'object' ? o : {}) as Record<string, unknown>
+    const pedido: FiltroPedido = {
+      de: x.de === 'referencia' ? 'referencia' : 'minha', mods: x.mods !== false, minMods: typeof x.minMods === 'number' ? x.minMods : 2,
+      esconder: x.esconder === 'normais' || x.esconder === 'raros' ? x.esconder : 'nada', importar: typeof x.importar === 'string' ? x.importar : undefined
+    }
+    try { return { ok: true, value: await filtro.gerar(pedido) } } catch (err) {
+      log(`filtro de loot: ${(err as Error).message}`)
+      return { ok: false, error: ((err as Error).message.split('\n')[0] ?? '').replace(/^.*?\.lua:\d+: /, '') }
+    }
+  })
+  ipcMain.handle('filtro:cancelar', () => filtro.cancelar())
+  ipcMain.handle('filtro:copiar', (_e, texto: unknown) => { if (typeof texto === 'string') clipboard.writeText(texto) })
+  ipcMain.handle('filtro:salvar', async (_e, texto: unknown, nome: unknown) => {
+    if (typeof texto !== 'string' || !texto) return { ok: false, error: 'gere o filtro primeiro' }
+    try {
+      const doJogo = join(app.getPath('documents'), 'My Games', 'Path of Exile 2')
+      const pasta = existsSync(doJogo) ? doJogo : app.getPath('documents')
+      const r = await dialog.showSaveDialog({ title: 'Salvar o filtro de loot', defaultPath: join(pasta, nomeDeFiltro(typeof nome === 'string' ? nome : '') ?? 'minha-build.filter'), filters: [{ name: 'Filtro do Path of Exile 2', extensions: ['filter'] }] })
+      if (r.canceled || !r.filePath) return { ok: true, value: { salvo: '' } }
+      await writeFile(r.filePath, texto, 'utf8')
+      return { ok: true, value: { salvo: r.filePath } }
+    } catch (err) { return { ok: false, error: `não deu para salvar: ${(err as Error).message}` } }
   })
   ipcMain.handle('trade:loginEstado', () => tradeLogin.estado())
   ipcMain.handle('trade:entrar', () => tradeLogin.entrar(mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined))
@@ -887,6 +1120,14 @@ if (firstInstance) app.whenReady().then(() => {
     const liga = ligaAtual()
     return { ok: e.ok, erro: ligado ? e.erro : 'câmbio desligado nas Configurações', ligado, liga, ligas: e.ligas, buscadoEm: e.buscadoEm, tabela: c.tabela(liga) }
   })
+  // Fase 17: craft assistido
+  const comCraft = async <T>(fn: () => T | Promise<T>): Promise<Result<T>> => {
+    try { return { ok: true, value: await fn() } } catch (err) { return { ok: false, error: (err as Error).message } }
+  }
+  ipcMain.handle('craft:dados', () => comCraft(() => craft.craft().dados))
+  ipcMain.handle('craft:plano', () => craft.plano())
+  ipcMain.handle('craft:seguir', (_e, p: unknown) => comCraft(() => craft.seguir(p)))
+  ipcMain.handle('craft:pronto', (_e, a: unknown) => comCraft(() => craft.pronto(a)))
   // Fase 6c: botão "Consultar preços" no item avaliado (um clique = uma consulta)
   ipcMain.handle('trade:consultar', async (_e, at: unknown): Promise<TradeResultado> => {
     const rec = tradeRegistros.find((r) => r.at === at)
@@ -1191,6 +1432,7 @@ if (firstInstance) app.whenReady().then(() => {
     })
     if (r.ok) log(`build de referência carregada (${r.value.sets.specs.length} árvore(s))`)
     else refXml = undefined
+    bolsaReferenciaMudou()
     return r
   })
   // Leandro 13/12: arquivo .build do planejador (guias do Mobalytics) como build de referência, no nível escolhido
@@ -1213,6 +1455,7 @@ if (firstInstance) app.whenReady().then(() => {
     guia.atual = idx
     const r = await comRef(async (x) => ({ sets: await x.request('ref_sets', {}), profile: await x.request('ref_profile', {}) }))
     if (!r.ok) { refXml = undefined; return r }
+    bolsaReferenciaMudou()
     const lista = <T,>(v: T[] | Record<string, never> | undefined): T[] => (Array.isArray(v) ? v : [])
     log(`guia .build: etapa ${et.nome} no nível ${conv.nivel}${conv.nivelAuto ? ' (automático)' : ''}, ${lista(conv.faltam).length} sem dado, ${lista(conv.planejados).length} nó(s) para depois`)
     return { ok: true, value: { ...r.value, nome: et.nome, etapas: guia.etapas.map((e) => e.nome), etapa: idx, faltam: lista(conv.faltam), avisos: lista(conv.avisos),
@@ -1241,7 +1484,9 @@ if (firstInstance) app.whenReady().then(() => {
     try {
       const r = await builds.importPlannerXml(refXml, refArquivo.file, refArquivo.level)
       log(`build da pessoa = arquivo .build (nível ${refArquivo.level})`)
-      return { ok: true, value: await afterImport(r) }
+      const novo = await afterImport(r)
+      await historico.importou(novo)
+      return { ok: true, value: novo }
     } catch (err) { return { ok: false, error: (err as Error).message } }
   })
   // 0.1.80: seguir o guia aberto em paralelo com o personagem (a build do app não muda). Sem personagem, o guia vira a
@@ -1408,6 +1653,43 @@ if (firstInstance) app.whenReady().then(() => {
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     try { return { ok: true, value: await engine.request('golpes', {}) } } catch (err) { return { ok: false, error: (err as Error).message } }
   })
+  // fase 5: calibração com o jogo. A pessoa digita os números; aqui só saem os do PoB e as medidas guardadas no PC.
+  const calibracoes = new Calibracoes(join(app.getPath('userData'), 'calibracoes.json'), () => ({ versaoApp: app.getVersion(), versaoPob: engineStatus.pobVersion }))
+  ipcMain.handle('calibracao:medir', async (_e, group: unknown, active: unknown) => {
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try {
+      const t0 = Date.now()
+      const r = await engine.request('calibracao', { ...(typeof group === 'number' ? { group } : {}), ...(typeof active === 'number' ? { active } : {}) })
+      log(`calibração: ${Array.isArray(r.hipoteses) ? r.hipoteses.length : 0} suspeitas em ${Date.now() - t0} ms${r.parcial ? ' (parcial)' : ''}`)
+      return { ok: true, value: r }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  const calGuardar = (fn: () => unknown) => { try { return { ok: true, value: fn() } } catch (err) { return { ok: false, error: (err as Error).message } } }
+  ipcMain.handle('calibracao:lista', () => calGuardar(() => calibracoes.lista()))
+  ipcMain.handle('calibracao:salvar', (_e, m: unknown) => calGuardar(() => calibracoes.salvar(m)))
+  ipcMain.handle('calibracao:apagar', (_e, id: unknown) => calGuardar(() => calibracoes.apagar(id)))
+  // simplificação 24/12: dano, área e propagação (só leitura, no motor da build, como os pacotes)
+  ipcMain.handle('build:propagacao', async (_e, trk: unknown, opt: unknown) => {
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    const tracks = (Array.isArray(trk) ? trk : []).filter((t) => t && typeof t.group === 'number' && typeof t.active === 'number').map((t) => ({ group: t.group as number, active: t.active as number }))
+    if (!tracks.length) return { ok: false, error: 'escolha a habilidade' }
+    const o = (opt && typeof opt === 'object' ? opt : {}) as Record<string, unknown>
+    const pesoDano = typeof o.pesoDano === 'number' && Number.isFinite(o.pesoDano) ? Math.min(1, Math.max(0, o.pesoDano)) : 0.6
+    const slots = typeof o.slots === 'number' && o.slots >= 0 && o.slots <= 5 ? Math.floor(o.slots) : undefined
+    try {
+      const t0 = Date.now()
+      const r = await engine.request('propagacao', { tracks, pesoDano, ...(slots !== undefined ? { slots } : {}), travados: o.travados === true, seconds: 25 })
+      log(`dano/área/propagação em ${Date.now() - t0} ms (${r.cands.length} suportes)${r.parcial ? ' (parcial)' : ''}`)
+      return { ok: true, value: r }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  // 0.1.91 (P3, desenho do Leandro 24/12): pacotes do grafo de condições, só leitura; aplicar é um clique na tela
+  ipcMain.handle('build:pacotesGrafo', async (_e, trk: unknown, minDano: unknown, minDefesa: unknown) => {
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    const tracks = (Array.isArray(trk) ? trk : []).filter((t) => t && typeof t.group === 'number' && typeof t.active === 'number').map((t) => ({ group: t.group as number, active: t.active as number }))
+    const num = (v: unknown) => (typeof v === 'number' && isFinite(v) ? v : undefined)
+    try { return { ok: true, value: await engine.request('pacotes_grafo', { tracks, condData: COND_TEXT, minDano: num(minDano), minDefesa: num(minDefesa) }) } } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
   ipcMain.handle('build:pacotes', async (_e, trk: unknown) => {
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     const tracks = (Array.isArray(trk) ? trk : []).filter((t) => t && typeof t.group === 'number' && typeof t.active === 'number').map((t) => ({ group: t.group as number, active: t.active as number }))
@@ -1520,6 +1802,79 @@ if (firstInstance) app.whenReady().then(() => {
       return { ok: true, value: summary }
     } catch (err) { return { ok: false, error: (err as Error).message } }
   })
+  // 0.1.91 (P1, Leandro 19/12): Potencial = ranking com as caixas de estado ligadas (o teto), piso ao lado
+  ipcMain.handle('build:setPotencial', async (_e, on: unknown): Promise<Result<BuildSummary>> => {
+    settings.set({ ...settings.get(), potencial: on === true })
+    EngineProcess.potencial = on === true
+    paralelo.reiniciarCmp()
+    compra.fechar()
+    paralelo.mudou()
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try {
+      const r = await engine.request('set_potencial', { on: on === true })
+      log(`potencial: ${on === true ? 'ligado' : 'desligado'}`)
+      await recalcRanked()
+      const summary = r.summary ?? (await engine.request('summary', {}))
+      mainWindow?.webContents.send('build:summary', summary)
+      return { ok: true, value: summary }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  // 0.1.91 (P2): Build inteira = soma das skills de dano que não dividem o tempo com a principal
+  ipcMain.handle('build:setBuildInteira', async (_e, on: unknown): Promise<Result<BuildSummary>> => {
+    settings.set({ ...settings.get(), buildInteira: on === true })
+    EngineProcess.buildInteira = on === true
+    paralelo.reiniciarCmp()
+    compra.fechar()
+    paralelo.mudou()
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try {
+      const r = await engine.request('set_build_inteira', { on: on === true })
+      log(`build inteira: ${on === true ? 'ligado' : 'desligado'}`)
+      await recalcRanked()
+      const summary = r.summary ?? (await engine.request('summary', {}))
+      mainWindow?.webContents.send('build:summary', summary)
+      return { ok: true, value: summary }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  // 0.1.91 (P7): inimigo andando (fora do padrão)
+  ipcMain.handle('build:setInimigoAndando', async (_e, on: unknown): Promise<Result<BuildSummary>> => {
+    settings.set({ ...settings.get(), inimigoAndando: on === true })
+    EngineProcess.inimigoAndando = on === true
+    paralelo.reiniciarCmp()
+    compra.fechar()
+    paralelo.mudou()
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try {
+      const r = await engine.request('set_inimigo_andando', { on: on === true })
+      log(`inimigo andando: ${on === true ? 'ligado' : 'desligado'}`)
+      await recalcRanked()
+      const summary = r.summary ?? (await engine.request('summary', {}))
+      mainWindow?.webContents.send('build:summary', summary)
+      return { ok: true, value: summary }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  // 0.1.91 (P4 regra 3): lançamentos por rajada (0 = máximo da gema)
+  ipcMain.handle('build:setRajada', async (_e, nv: unknown): Promise<Result<BuildSummary>> => {
+    const n = typeof nv === 'number' && nv >= 1 ? Math.floor(nv) : 0
+    settings.set({ ...settings.get(), rajada: n })
+    EngineProcess.rajada = n
+    paralelo.reiniciarCmp()
+    compra.fechar()
+    paralelo.mudou()
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try {
+      const r = await engine.request('set_rajada', { n: n || null })
+      log(`rajada: ${n || 'máximo'}`)
+      await recalcRanked()
+      const summary = r.summary ?? (await engine.request('summary', {}))
+      mainWindow?.webContents.send('build:summary', summary)
+      return { ok: true, value: summary }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  ipcMain.handle('build:potencialInfo', async (): Promise<Result<PotencialInfo>> => {
+    if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
+    try { return { ok: true, value: await engine.request('potencial_info', { data: COND_TEXT }) } } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
   ipcMain.handle('build:setConditionsHonest', async (_e, on: unknown) => {
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     settings.set({ ...settings.get(), conditionsHonest: on === true })
@@ -1609,6 +1964,11 @@ if (firstInstance) app.whenReady().then(() => {
   ipcMain.handle('montar:tirarGrupo', (_e, group: unknown) => tenta(async () => {
     if (typeof group !== 'number') throw new Error('grupo inválido')
     return montarFeito(await builds!.montar('gem_group_remove', { group }))
+  }))
+  // 0.1.91 (P3): pacote com único: o texto do PoB do único (dos dados do PoB) vai direto para a parte
+  ipcMain.handle('montar:equiparRaw', (_e, raw: unknown, slot: unknown) => tenta(async () => {
+    if (typeof raw !== 'string' || !raw.trim() || typeof slot !== 'string') throw new Error('item ou parte inválidos')
+    return montarFeito(await builds!.montar('equip', { raw, slot }))
   }))
   ipcMain.handle('montar:equipar', (_e, text: unknown, slot: unknown) => tenta(async () => {
     if (typeof text !== 'string' || !text.trim() || typeof slot !== 'string') throw new Error('cole o texto do item e escolha a parte do equipamento')
@@ -1727,13 +2087,34 @@ if (firstInstance) app.whenReady().then(() => {
     if (typeof id !== 'number' || typeof attr !== 'number') throw new Error('nó ou atributo inválido')
     return montarFeito(await builds!.montar('tree_attr', { id, attr }))
   }))
+  // ---- Fase 8: histórico de builds
+  const hist = async <T>(fn: () => T | Promise<T>): Promise<Result<T>> => {
+    try { return { ok: true, value: await fn() } } catch (err) { return { ok: false, error: (err as Error).message } }
+  }
+  const idFoto = (v: unknown): number => { if (typeof v !== 'number') throw new Error('foto inválida'); return v }
+  ipcMain.handle('historico:lista', () => hist(() => historico.lista()))
+  ipcMain.handle('historico:comparar', (_e, a: unknown, b: unknown) => hist(() => historico.comparar(idFoto(a), idFoto(b))))
+  ipcMain.handle('historico:guardar', (_e, tipo: unknown, de: unknown, personagem: unknown) => hist(() => historico.guardar({
+    tipo: tipo === 'alvo' ? 'alvo' : 'manual', de: de === 'referencia' ? 'referencia' : 'agora', personagem: typeof personagem === 'string' ? personagem : undefined
+  })))
+  ipcMain.handle('historico:anotar', (_e, id: unknown, nota: unknown) => hist(() => historico.anotar(idFoto(id), typeof nota === 'string' ? nota : '')))
+  ipcMain.handle('historico:apagar', (_e, id: unknown) => hist(() => historico.apagar(idFoto(id))))
+  ipcMain.handle('historico:copiar', (_e, id: unknown) => hist(() => clipboard.writeText(historico.codigo(idFoto(id)))))
+  ipcMain.handle('historico:medir', (_e, chave: unknown) => hist(() => historico.medirDeNovo(String(chave))))
+  ipcMain.handle('historico:voltarMedidas', (_e, chave: unknown) => hist(() => historico.voltarMedidas(String(chave))))
+  // ---- Fase 14: alerta de patch
+  ipcMain.handle('patch:ver', () => hist(() => patch.ver()))
+  ipcMain.handle('patch:visto', () => hist(() => patch.marcarVisto()))
+  ipcMain.handle('patch:motor', () => hist(() => historico.impactoMotor()))
   ipcMain.handle('build:importPobCode', async (_e, code: unknown): Promise<Result<ImportResult>> => {
     if (!builds) return { ok: false, error: engineStatus.message ?? 'motor não está pronto' }
     if (typeof code !== 'string') return { ok: false, error: 'código inválido' }
     try {
       const r = await builds.importPobCode(code)
       log('build importada (código do PoB)')
-      return { ok: true, value: await afterImport(r) }
+      const novo = await afterImport(r)
+      await historico.importou(novo)
+      return { ok: true, value: novo }
     } catch (err) {
       return { ok: false, error: (err as Error).message }
     }
@@ -1753,6 +2134,30 @@ if (firstInstance) app.whenReady().then(() => {
     try { return { ok: true, value: await loadPobFile(file, false) } } catch (err) { return { ok: false, error: (err as Error).message } }
   })
   ipcMain.handle('build:refreshPobFile', () => refreshPobFile())
+  // U3 (assistente da primeira vez): os arquivos de build mais novos da pasta padrão do PoB (PoE2), para escolher sem procurar
+  const pastaPob = () => join(app.getPath('documents'), 'Path of Building (PoE2)', 'Builds')
+  ipcMain.handle('build:pobRecentes', () => {
+    const pasta = pastaPob()
+    if (!existsSync(pasta)) return { pasta, existe: false, arquivos: [] }
+    const arquivos: { nome: string; caminho: string; quando: string }[] = []
+    const andar = (dir: string, fundo: number) => {
+      for (const n of readdirSync(dir, { withFileTypes: true })) {
+        const c = join(dir, n.name)
+        if (n.isDirectory() && fundo < 2) andar(c, fundo + 1)
+        else if (n.isFile() && n.name.toLowerCase().endsWith('.xml')) arquivos.push({ nome: c.slice(pasta.length + 1), caminho: c, quando: statSync(c).mtime.toISOString() })
+      }
+    }
+    try { andar(pasta, 0) } catch { /* pasta sem permissão: lista vazia */ }
+    arquivos.sort((a, b) => b.quando.localeCompare(a.quando))
+    return { pasta, existe: true, arquivos: arquivos.slice(0, 5) }
+  })
+  ipcMain.handle('build:usarPobRecente', async (_e, caminho: unknown): Promise<Result<ImportResult>> => {
+    const pasta = pastaPob()
+    if (typeof caminho !== 'string' || !resolve(caminho).startsWith(pasta + sep) || !caminho.toLowerCase().endsWith('.xml')) return { ok: false, error: 'arquivo fora da pasta do PoB' }
+    settings.set({ ...settings.get(), pobBuildFile: caminho })
+    try { return { ok: true, value: await loadPobFile(caminho, false) } } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  ipcMain.handle('app:abrirPaginaPob', () => shell.openExternal('https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases'))
   Menu.setApplicationMenu(menuPt())
   mainWindow = createMainWindow()
   // A janela do overlay continua existindo depois que a principal fecha; sem isto o app ficava rodando escondido.
@@ -1776,6 +2181,7 @@ app.on('before-quit', () => {
   if (firstInstance) try { unlinkSync(aliveFile) } catch { /* já não existe */ }
   paralelo.fechar()
   compra.fechar()
+  historico.fechar()
   void engine?.stop()
 })
 

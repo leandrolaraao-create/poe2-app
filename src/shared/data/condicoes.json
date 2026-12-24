@@ -3086,11 +3086,6 @@
 "texto": "Pin Enemies which are Primed for Pinning"
 },
 {
-"chave": "no:52977",
-"estado": "pin",
-"texto": "Impales inflicted on targets Pinned by you have 50% increased Magnitude"
-},
-{
 "chave": "no:54838",
 "estado": "pin",
 "texto": "Projectile Damage builds Pin"

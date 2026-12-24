@@ -158,6 +158,17 @@ Se a árvore do PoB mudar de versão (pasta nova em `TreeData/`, como `1_1`), tr
 | Quando | Um pedido por hora no máximo, guardado em cache no PC; 429 respeitado. Desliga na aba Preços |
 | Atualizar | Depois de um patch: exportar `BaseItemTypes` (como no item 12) e rodar `python3 -I scripts/cambio-nomes.py <pasta tables> <patch>` |
 
+## 13a. Casas das abas especiais do baú (fase 18a, desde 24/12/2026)
+
+| | |
+|---|---|
+| O que é | Posição, tamanho e item de cada casa das 9 abas especiais com item fixo por casa, e o nome das abas (en e pt) |
+| De onde | Tabelas `CurrencyStashTabLayout`, `EssenceStashTabLayout`, `SocketableStashTabLayout`, `RitualStashTabLayout`, `DeliriumStashTabLayout`, `BreachStashTabLayout`, `AbyssStashTabLayout`, `ExpeditionStashTabLayout`, `FragmentStashTabLayout`, `StashTabAffinities` e `BaseItemTypes` dos arquivos oficiais (servidor de patch da GGG, **1.0.1.2.2**), extraídas na bancada com `pathofexile-dat`. Substitui o layout da comunidade (Exile-UI) previsto no plano |
+| Onde | `data/bau/layout.json`, gerado por `scripts/bau-layout.py`. Tabelas e `config.json` em `fase18-bau/` na pasta do projeto |
+| O que o jogo não diz | Em que ponto da tela o baú começa. A pessoa mede uma vez, apontando o mouse para duas casas; fica em `bau.json` na pasta de dados do app e vale só para aquele tamanho de janela |
+| Limites | O schema da comunidade tem colunas deslocadas ou sem nome em Fragment, Expedition e Breach; o script usa a coluna que vale 78 (tamanho da casa) em toda linha e para se deixar de valer. Casas de uso livre e de itens com mods ficam sem preço |
+| Atualizar | Depois de um patch: exportar as tabelas (no `pathofexile-dat`, dar nome `u<posição>` às colunas sem nome) e rodar `python3 -I scripts/bau-layout.py <pasta tables> <patch>` |
+
 ## 14. Busca no trade oficial (fase 6b, desde 17/12/2026)
 
 O app monta o endereço da página de busca do site oficial (`/trade2/search/poe2/<liga>?q=<busca>`) com a base, o nome (único) e os mods do item pelos ids das listas do item 2, com mínimo = valor × a % escolhida (padrão 80%). Quem abre e consulta é o navegador da pessoa: o app não faz pedido nenhum ao trade.
@@ -180,9 +191,44 @@ O app monta o endereço da página de busca do site oficial (`/trade2/search/poe
 | Quando | Toda vez que o jogo tiver patch ou hotfix, e antes de cada versão do app. Depois de conferir, atualizar `estado.env` e as tabelas acima |
 | Pesquisa de cobertura | Quem lê o quê: `cobertura-motor/fontes-1.0/fontes-pecas.md` (peça → fonte → o que falta), refeita a cada PoB novo com os scripts da mesma pasta |
 
+## 17. Craft assistido (fase 17, desde 24/12/2026)
+
+| | |
+|---|---|
+| O que é | Mods que podem nascer em cada base e o nível de cada um; nível mínimo das moedas Greater e Perfect; o que cada essência e liga garante; o que cada moeda e presságio faz |
+| De onde | Arquivos oficiais do jogo, patch **1.0.1.2.2** (servidor de patch, `pathofexile-dat`): `Mods`, `ModFamily`, `Tags`, `Stats`, `BaseItemTypes`, `ItemClasses`, `CurrencyItems`, `TieredCurrency`, `Essences`, `EssenceMods`, `EssenceTargetItemCategories`, `KeywordPopups` (glossário: 1+1 no mágico, 3+3 no raro, 1 mod Crafted, Fractured não sai, Minimum Modifier Level). O texto dos mods e as tags das bases vêm do PoB (item 1) |
+| Onde | `data/craft/craft.json`, gerado por `scripts/craft-pob.lua` + `scripts/craft-dados.mjs` |
+| **O que NÃO existe** | O **peso** (frequência) de cada mod: em `SpawnWeight_Values` só há 0 e 1. Os pesos que circulam (Craft of Exile, poe2db) são estimativas da comunidade por recombinador e anúncios, sem amostra nem patch declarados; os próprios sites dizem que não vêm do jogo. Por isso a chance é "sem dado". O script para com erro se um patch trouxer pesos de verdade |
+| Conferência | Níveis e bases dos mods iguais aos do PoB `1871953`. A faixa de 22 mods mudou no jogo depois do PoB (`SpellDamage1-6`, `Fire/Cold/Lightning/ChaosDamagePercent1-4`): vale a do jogo |
+| Fora | Mods que só nascem pela tag do Genesis Tree; essências e ligas cujo mod não tem texto no PoB (Delirium, Sanguar, Bloodbound e uma parte da Adaptive Alloy); presságios sem negócio no câmbio da liga (Homogenising, Coronation) |
+| Atualizar | Exportar as tabelas do patch novo (en e pt) e rodar `luajit scripts/craft-pob.lua . > /tmp/pob.json && node scripts/craft-dados.mjs <pasta tables> /tmp/pob.json <patch>`; ler os avisos; `npx vitest run tests/fase17.test.ts` |
+
+## 18. Filtro de loot (fase 13, desde 24/12/2026)
+
+| | |
+|---|---|
+| O que é | Regras do arquivo .filter, classes, bases e nomes dos mods que o app escreve no filtro |
+| De onde | Regras: página oficial https://www.pathofexile.com/item-filter/about (inclui as marcadas "PoE2-only"). Classes e bases novas da 1.0: post oficial https://pathofexile2.com/community/post/1420. Nomes, classe, nível de queda e nome dos mods: tabelas `BaseItemTypes`, `ItemClasses` e `Mods` dos arquivos oficiais (servidor de patch, **1.0.1.2**, com `pathofexile-dat` 16.1.1). Onde cada mod nasce: PoB (item 1) |
+| Conferência | 24/12/2026: as 1.895 bases do PoB existem no jogo (3 com outro nome, o app usa o oficial) e os 2.637 mods têm o mesmo nome e nível |
+| Onde | `src/shared/data/filtro-loot.json`, gerado por `scripts/filtro-dados.py` (usa `scripts/filtro-dados.lua`) |
+| O que o filtro lê | Classe, base, raridade, nível do item, defesas da base, nível de queda, nome do mod |
+| Sem dado | Valor do mod e nome do único (o filtro não tem condição para isso); se o filtro lê mod de item não identificado; se o texto em inglês vale no cliente em português; se Machado, Garra e Mangual são aceitos como classe na 1.0 (não estão no post, então não entram no "esconder") |
+| Atualizar | Exportar as três tabelas do patch novo (as colunas estão em `dados-jogo-1.0.1.2/config.json`, na pasta do projeto) e rodar `python3 -I scripts/filtro-dados.py <pasta tables> <versão>`; depois `npx vitest run tests/fase13.test.ts` |
+
 ## O que o app NÃO usa (decidido)
 
 POESESSID, poe.ninja, poe.re (AGPL), poe2db, Client.txt, leitura da tela e leitura da memória do jogo.
+
+## 19. Mudanças de cada patch (alerta de patch)
+
+| | |
+|---|---|
+| O que é | O que mudou de uma versão do jogo para a outra: habilidades por nível, suportes, nós, linhas de item, bases, únicos, glossário e grafo de condições. Cada mudança diz a fonte: `jogo` (a tabela oficial mudou), `texto` (só a redação) ou `pob` (correção de dado do PoB, não é o patch). |
+| De onde | Tabelas oficiais do jogo no servidor de patch da GGG (`patch-poe2.poecdn.com`, lidas na bancada com `pathofexile-dat` 16.1.1; o app não lê arquivo do jogo), textos do PoB de cada versão e o grafo (item 9) refeito nas duas versões. |
+| Versão | 1.0.0.5.3 (PoB `18719539`, 0.26.0) para 1.0.1.2.2 (PoB `faa9f432`, 0.28.0), feito em 24/12/2026 |
+| Onde | `src/shared/data/patches/` (um JSON por patch e o `index.ts`). As duas versões extraídas ficam em `/mnt/project-files/patches/`, porque o servidor apaga as antigas. |
+| Quem usa | Aba Patch do jogo e o aviso na lateral (`src/shared/patch.ts`, `src/main/patch/PatchApp.ts`) |
+| Atualizar | 1) `bash scripts/patch/gerar.sh <pasta> <versão do jogo> <commit do PoB com o export dela>`. 2) A versão velha: descompacte a de `/mnt/project-files/patches/`. 3) `python3 -I scripts/patch/comparar.py <velha> <nova> src/shared/data/patches/<de>-<para>.json <relatorio.md>`. 4) Leia o relatório inteiro; linha do grafo lida errado entra em `revisao-manual.json`. 5) Acrescente o arquivo no fim da lista do `index.ts`, guarde a versão nova em `/mnt/project-files/patches/` e rode `npm test`. |
 
 ## Checklist depois de um patch do jogo
 
@@ -195,3 +241,4 @@ POESESSID, poe.ninja, poe.re (AGPL), poe2db, Client.txt, leitura da tela e leitu
 5. Rode `npm test`. Se os números de referência mudarem, entenda o porquê e regrave (item 10). Adicione a versão em `engine/pob-aprovado.json`.
 6. Anote a data e a versão nas tabelas acima e gere uma versão nova do app.
 7. Extraia de novo o glossário (item 12) e leia as notas de patch oficiais: cada linha que muda uma interação vira regra com citação.
+8. Refaça a comparação do patch (item 17), para a aba Patch do jogo avisar o que mudou na build.

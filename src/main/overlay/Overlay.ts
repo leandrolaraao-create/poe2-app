@@ -2,7 +2,10 @@ import { BrowserWindow, ipcMain, screen } from 'electron'
 import { join } from 'node:path'
 import type { OverlaySkill, PanelError, PanelPayload, PanelRect, RankMarker, SealPayload } from '@shared/ipc'
 import type { SlotEvaluation } from '@shared/evaluate'
+import type { BauPayload } from '@shared/bau'
 import { rankBySlot, type RankInput } from '@shared/ranking'
+import { DESTINO_ICONE } from '@shared/bolsa'
+import type { BolsaSessao } from '../item/BolsaSessao'
 import { CRITERIA, DEFAULT_RANK_ORDER, type CriterionId } from '@shared/rankCriteria'
 
 /**
@@ -25,7 +28,7 @@ export class Overlay {
   reload(): void {
     const win = this.win
     if (!win || win.isDestroyed()) return
-    win.webContents.once('did-finish-load', () => this.sendPanel())
+    win.webContents.once('did-finish-load', () => { this.sendPanel(); this.onReloaded?.() })
     win.webContents.reload()
   }
 
@@ -53,8 +56,13 @@ export class Overlay {
     // o app olha a posição do mouse (GetCursorPos, sem escuta nenhuma) e liga o clique só com o mouse em cima.
     // Antes isso dependia do repasse de movimento do mouse do Windows, que morre junto com a escuta.
     ipcMain.handle('overlay:gameTerms', () => this.gameTerms?.())
+    const areas = (rects: unknown): HitRect[] => (Array.isArray(rects) ? rects.filter((r): r is HitRect => !!r && typeof r.x === 'number' && typeof r.y === 'number' && typeof r.w === 'number' && typeof r.h === 'number') : [])
+    // fase 18a: a barra do baú tem a área de clique dela, à parte da janela de análise
+    ipcMain.on('overlay:bauArea', (_e, rects: unknown) => { this.bauRects = areas(rects); this.hitTest() })
+    ipcMain.on('overlay:bauAba', (_e, aba: unknown, sub: unknown) => { if (typeof aba === 'string') this.onBauAba?.(aba, typeof sub === 'string' ? sub : undefined) })
+    ipcMain.on('overlay:bauAcao', (_e, acao: unknown) => { if (acao === 'fechar' || acao === 'ajustar') this.onBauAcao?.(acao) })
     ipcMain.on('overlay:hit', (_e, rects: unknown, dragging: unknown) => {
-      this.hitRects = Array.isArray(rects) ? rects.filter((r): r is HitRect => !!r && typeof r.x === 'number' && typeof r.y === 'number' && typeof r.w === 'number' && typeof r.h === 'number') : []
+      this.hitRects = areas(rects)
       this.dragging = dragging === true
       this.hitTest()
     })
@@ -86,6 +94,7 @@ export class Overlay {
 
   private interactive = false
   private hitRects: HitRect[] = []
+  private bauRects: HitRect[] = []
   private dragging = false
   private lastCursor = { x: -1, y: -1 }
   private cursorMovedAt = 0
@@ -101,13 +110,34 @@ export class Overlay {
     if (win.isVisible()) {
       const b = win.getBounds()
       const x = p.x - b.x, y = p.y - b.y
-      inside = this.dragging || this.hitRects.some((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)
+      inside = this.dragging || [...this.hitRects, ...this.bauRects].some((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)
     }
     if (inside !== this.interactive) {
       this.interactive = inside
       win.setIgnoreMouseEvents(!inside, { forward: true })
     }
   }
+  /** fase 18a: escolhas na barra do baú */
+  onBauAba?: (aba: string, sub?: string) => void
+  onBauAcao?: (acao: 'fechar' | 'ajustar') => void
+  /** a tela do overlay recarregou: a vista do baú precisa ser mandada de novo */
+  onReloaded?: () => void
+  sendBau(p: BauPayload): void {
+    const win = this.win
+    if (!win || win.isDestroyed()) return
+    win.webContents.send('bau:update', p)
+    if (p.visivel && !win.isVisible()) win.showInactive()
+  }
+  /** tamanho da janela do overlay (= a do jogo) e posição do mouse dentro dela, na unidade em que o overlay desenha */
+  janela(): { larg: number; alt: number } {
+    const b = this.win?.getBounds()
+    return { larg: b?.width ?? 0, alt: b?.height ?? 0 }
+  }
+  mouse(): { x: number; y: number } {
+    const b = this.win?.getBounds(), p = screen.getCursorScreenPoint()
+    return { x: p.x - (b?.x ?? 0), y: p.y - (b?.y ?? 0) }
+  }
+
   /** o mouse está sobre os botões da janela (ela pega o clique agora) */
   isInteractive(): boolean { return this.interactive }
 
@@ -133,6 +163,14 @@ export class Overlay {
   replaceSlots(key: string, slots: SlotEvaluation[] | undefined): void {
     if (slots) this.ranked = this.ranked.map((r) => (r.key === key ? { ...r, slots } : r))
     else { this.ranked = this.ranked.filter((r) => r.key !== key); this.markers.delete(key) }
+  }
+
+  /** fase 7: destino de cada item da sessão (o index liga) */
+  bolsa?: BolsaSessao
+  /** o item não entrou no ranking (o PoB não comparou), mas tem destino: o ícone fica em cima dele */
+  marcar(key: string, at: { x: number; y: number }): void {
+    this.markers.set(key, { ...at, t: Date.now() })
+    this.sendPanel()
   }
 
   /** depois de recalcular tudo, manda de uma vez */
@@ -166,7 +204,7 @@ export class Overlay {
 
   private ranked: RankInput[] = []
   private errors: PanelError[] = []
-  static readonly MAX_ITEMS = 30
+  static readonly MAX_ITEMS = 60 // uma bolsa inteira (12 × 5 casas)
   static readonly MAX_ERRORS = 3
 
   /** onde o mouse estava quando cada item foi avaliado (posição na tela) */
@@ -177,6 +215,8 @@ export class Overlay {
   private bySlot: Record<string, CriterionId[]> = {}
 
   private alvo?: string
+  /** U5: faixa de teclas da janela de análise (lida das Configurações a cada envio) */
+  teclasDe?: () => { nome: string; tecla: string }[]
   /** fase 3: o alvo das contas aparece no topo da janela de análise */
   setAlvo(nome: string | undefined): void {
     if (nome === this.alvo) return
@@ -209,6 +249,7 @@ export class Overlay {
     if (!keys.length) return
     const drop = new Set(keys)
     this.ranked = this.ranked.filter((r) => !drop.has(r.key))
+    this.bolsa?.tirar(keys)
     for (const k of keys) this.markers.delete(k)
     this.sendPanel()
   }
@@ -236,6 +277,7 @@ export class Overlay {
   /** Botão limpar: apaga os itens analisados, os erros e os números (a build e a skill continuam). */
   clearSession(): void {
     this.ranked = []
+    this.bolsa?.limpar()
     this.errors = []
     this.markers.clear()
     this.onCleared?.()
@@ -248,6 +290,7 @@ export class Overlay {
   /** Build nova: o ranking antigo não vale mais. */
   clearPanel(): void {
     this.skills = []
+    this.bolsa?.limpar()
     this.ranked = []
     this.errors = []
     this.markers.clear()
@@ -266,7 +309,7 @@ export class Overlay {
     const groups = rankBySlot(this.ranked, this.order, this.bySlot).map((g) => ({ ...g, slotLabels: g.slotCriteria?.map(short) }))
     const payload: PanelPayload = {
       visible: this.panelVisible || this.editing, editing: this.editing, groups, errors: this.errors, markers: this.rankMarkers(groups), rect: this.rect,
-      skills: this.skills, busy: this.busy, order: this.order.map(short), alvo: this.alvo
+      skills: this.skills, busy: this.busy, order: this.order.map(short), alvo: this.alvo, teclas: this.teclasDe?.(), bolsa: this.bolsa?.grupos() ?? []
     }
     win.webContents.send('panel:update', payload)
     if ((payload.visible || payload.markers.length > 0) && !win.isVisible()) win.showInactive()
@@ -276,17 +319,21 @@ export class Overlay {
     const out: RankMarker[] = []
     for (const [key, p] of this.markers) {
       const hits = groups.flatMap((g) => g.items.filter((i) => i.key === key))
-      if (hits.length === 0) continue
-      out.push({ x: p.x - this.gameBounds.x, y: p.y - this.gameBounds.y, label: hits.map((h) => (h.sub === 'futuro' ? '🔒' : '') + h.rank).join('/'), verdict: hits[0]!.verdict })
+      const destino = this.bolsa?.item(key)?.destino
+      if (hits.length === 0 && !destino) continue
+      // fase 7: upgrade continua com a posição no ranking; os outros destinos mostram o ícone do que fazer
+      const rank = hits.map((h) => (h.sub === 'futuro' ? '🔒' : '') + h.rank).join('/')
+      const label = !destino || destino === 'upgrade' ? rank || DESTINO_ICONE.upgrade : DESTINO_ICONE[destino]
+      out.push({ x: p.x - this.gameBounds.x, y: p.y - this.gameBounds.y, label, verdict: hits[0]?.verdict ?? 'sem-dado', destino })
     }
     return out
   }
 
   /** Mostra o selo perto do cursor, sem tirar o foco do jogo. */
-  showSeal(payload: Omit<SealPayload, 'x' | 'y'>): void {
+  showSeal(payload: Omit<SealPayload, 'x' | 'y'>, em?: { x: number; y: number }): void {
     const win = this.win
     if (!win) return
-    const p = screen.getCursorScreenPoint()
+    const p = em ?? screen.getCursorScreenPoint()
     const x = p.x - this.gameBounds.x
     const y = p.y - this.gameBounds.y
     win.webContents.send('seal:show', { ...payload, x, y } satisfies SealPayload)

@@ -140,6 +140,14 @@ export class ModDictionary {
     return { id: ids[0]!, valores: m.slice(1).map((v) => Number(v.replace(',', '.'))).filter((v) => isFinite(v)) }
   }
 
+  /** a linha é um mod da lista oficial do trade, no idioma do cliente? (para separar mods de texto solto no Ctrl+C simples) */
+  conheceMod(line: string, lang: 'pt' | 'en'): boolean {
+    if (lang === 'pt') return this.translateLine(line).status !== 'sem-traducao'
+    const tem = (l: string) => (this.tradeIdx.en.get(skeleton(l)) ?? []).some((t) => t.regex.test(l))
+    const l = line.trim()
+    return tem(l) || tem(l.replace(/\breduced\b/i, 'increased').replace(/\bless\b/i, 'more'))
+  }
+
   translateLine(line: string): LineTranslation {
     const direct = this.translateExact(line)
     if (direct.status !== 'sem-traducao') return direct

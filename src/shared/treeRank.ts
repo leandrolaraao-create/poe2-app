@@ -42,6 +42,8 @@ export function searchNodes(st: TreeState, q: string, filtro: 'pegar' | 'pegos' 
 
 export interface TreeRow {
   id: number
+  /** 0.1.91 (P1): "depende de X" (estado que o nó usa) e a fonte que a build tem */
+  depende?: import('./engine').Depende[]
   op: 'pegar' | 'tirar'
   /** nó de atributo: a escolha (1, 2, 3) */
   attr?: number
@@ -80,7 +82,7 @@ export function treeRows(g: TreeGains, pesos: Pesos): TreeRow[] {
     return {
       id: n.id, op: n.op === 'add' ? 'pegar' : 'tirar', attr: n.attr ?? undefined,
       points: n.op === 'add' ? n.cost ?? 0 : n.refund ?? 0, ascPoints: n.op === 'remove' ? n.refundAsc || undefined : undefined,
-      path: arr(n.path), pathAttr: n.pathAttr, dependents: arr(n.dependents), dps: d, golpes, extras,
+      path: arr(n.path), pathAttr: n.pathAttr, dependents: arr(n.dependents), dps: d, golpes, extras, depende: arr(n.depende),
       nota: d.map((x) => notaDe({ key: 'CombinedDPS', pct: x }, { key: 'Defesa', pct: defesa }, pesos))
     }
   })

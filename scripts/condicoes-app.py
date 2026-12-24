@@ -51,12 +51,34 @@ def chave(e):
     return f  # "no:<id>" ou "skill:<id do PoB>"
 
 
+# 0.1.91 (P1): linha que só fala do alvo QUE JÁ ESTÁ no estado consome, não aplica (achado do Raxx 19/12: "Impales
+# inflicted on targets Pinned by you..." ligava "preso" sozinho). Forma de alvo qualificado: "targets/enemies <X>ed by
+# you", "<X>ed enemies", "against <X>ed". Se a linha também tem verbo de aplicar no início (inflict, build, "is/are
+# <X>ing", "chance to"), continua como fonte.
+_ALVO = re.compile(r"\b(?:targets?|enem(?:y|ies))\s+(?:that are\s+|which are\s+)?(\w+(?:ed|en))\s+by you\b|\b(?:against|on|to)\s+(\w+(?:ed|en))\s+(?:targets?|enem(?:y|ies))\b", re.I)
+_VERBO_APLICA = re.compile(r"^(\w+\s+){0,4}(inflicts?|builds?|applies|apply|causes?)\b|\b(is|are)\s+\w+ing\b|\bchance (for \w+ )?to\s+\w+\b", re.I)
+
+
+def so_consome(estado, en, texto):
+    """True se a linha só qualifica o alvo com o PRÓPRIO estado (ex.: estado pin e "targets Pinned by you")."""
+    if _VERBO_APLICA.search(texto):
+        return False
+    raiz = re.sub(r"[^a-z]", "", (en or estado).split("/")[0].split()[0].lower())[:4]
+    for m in _ALVO.finditer(texto):
+        palavra = next(g for g in m.groups() if g)
+        if raiz and palavra.lower().startswith(raiz) and palavra.lower() != raiz:
+            return True
+    return False
+
+
 LADO = {"enemy": "inimigo", "player": "jogador"}
+EN = {x["id"]: x["en"] for x in cat["estados"]}
 consome, aplica, vistos = [], [], set()
 for e in cat["arestas"]:
     conf = e.get("confirmacao")
     st = e["pob"]["status"]
     if e["papel"] == "aplica" and conf == "leitura":
+        if so_consome(e["estado"], EN.get(e["estado"]), e["texto"]): continue
         k = (e["estado"], chave(e))
         if k in vistos: continue
         vistos.add(k)

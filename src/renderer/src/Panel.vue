@@ -7,6 +7,7 @@ import { panelRows } from '@shared/ranking'
 import { lineIcon, lineTone, slotIcon, STAT_ICON } from './icons'
 import { groupChanges, type ChangeGroup } from '@shared/changeGroups'
 import { isDpsLine, type SkillDps } from '@shared/evaluate'
+import Bolsa from './Bolsa.vue'
 import './theme/tokens.css'
 
 const GROUP_ICON: Record<ChangeGroup, string> = { ataque: STAT_ICON.dps!, defesa: STAT_ICON.armadura!, resist: STAT_ICON.resist!, atributos: STAT_ICON.atributo! }
@@ -111,6 +112,12 @@ const mainSkill = computed(() => panel.value.skills.find((s) => s.selected)?.nam
 // habilidades ficam atrás de dois botões (lembrados entre sessões).
 const detalhes = ref(localStorage.getItem('painelDetalhes') === '1')
 const verSkills = ref(localStorage.getItem('painelSkills') === '1')
+/** U5: faixa de teclas, à vista até a pessoa fechar */
+const verTeclas = ref(localStorage.getItem('painelTeclas') !== '0')
+watch(verTeclas, (v) => localStorage.setItem('painelTeclas', v ? '1' : '0'))
+// fase 7: a mesma lista por destino (o que fazer com cada item da bolsa)
+const verBolsa = ref(localStorage.getItem('painelBolsa') === '1')
+watch(verBolsa, (v) => { localStorage.setItem('painelBolsa', v ? '1' : '0'); void nextTick(measure) })
 watch(detalhes, (v) => { localStorage.setItem('painelDetalhes', v ? '1' : '0'); void nextTick(measure) })
 watch(verSkills, (v) => { localStorage.setItem('painelSkills', v ? '1' : '0'); void nextTick(measure) })
 
@@ -166,7 +173,7 @@ function stop(): void {
 </script>
 <template>
   <!-- Número do rank onde o mouse estava na tecla. Some com a tecla de limpar (o app não sabe se o item mudou de lugar). -->
-  <div v-for="(m, i) in panel.markers" :key="i" class="marker" :class="m.verdict" :style="{ left: m.x - 22 + 'px', top: m.y - 22 + 'px' }">{{ m.label }}</div>
+  <div v-for="(m, i) in panel.markers" :key="i" class="marker" :class="[m.verdict, m.destino && 'd-' + m.destino]" :style="{ left: m.x - 22 + 'px', top: m.y - 22 + 'px' }">{{ m.label }}</div>
   <div
     v-if="panel.visible"
     class="panel"
@@ -184,13 +191,18 @@ function stop(): void {
         <div v-if="detalhes && panel.alvo" class="subtitle">alvo: {{ panel.alvo }}</div>
       </div>
     </div>
+    <!-- U5: faixa de teclas (some no ✕; volta em Detalhes) e dica do modo de mover e rolar -->
+    <div v-if="panel.teclas?.length && (verTeclas || detalhes) && !panel.editing" class="teclas" @mouseenter="btnEnter" @mouseleave="btnLeave">
+      <span v-for="t in panel.teclas" :key="t.nome"><kbd>{{ t.tecla }}</kbd> {{ t.nome }}</span>
+      <button v-if="verTeclas" class="x" title="esconder as teclas (voltam com Detalhes)" @click="verTeclas = false">✕</button>
+    </div>
     <template v-if="panel.editing">
       <div class="hint">Arraste pelo título para mover; puxe as bordas ou os cantos para mudar o tamanho; role com a roda do mouse. Aperte a tecla de novo para terminar.</div>
       <div v-for="h in HANDLES" :key="h" class="handle" :class="h" @mousedown.stop="start(h, $event)"></div>
     </template>
     <!-- Botões: pegam o clique só enquanto o mouse está em cima deles (o resto da janela deixa o clique ir para o jogo). -->
     <div class="tools" @mouseenter="btnEnter" @mouseleave="btnLeave">
-      <div v-if="panel.groups.length > 1" class="chips">
+      <div v-if="panel.groups.length > 1 && !verBolsa" class="chips">
         <button v-for="g in panel.groups" :key="g.slot" class="chip slotchip" :class="{ on: !hidden.has(g.slot) }" :title="slotName(g.slot)" @click="toggleSlot(g.slot)">
           <svg viewBox="0 0 24 24"><path :d="slotIcon(g.slot)" /></svg>{{ slotName(g.slot) }}
         </button>
@@ -208,6 +220,7 @@ function stop(): void {
         </button>
       </div>
       <div v-if="panel.groups.length || panel.errors.length" class="chips actions">
+        <button class="chip" :class="{ on: verBolsa }" title="mostra o que fazer com cada item: upgrade, base, vender ou jogar fora" @click="verBolsa = !verBolsa">⚖ Bolsa</button>
  <button class="chip" :class="{ on: detalhes }" title="mostra a conta inteira de cada item (ganha/perde, outros efeitos)" @click="detalhes = !detalhes">{{ detalhes ? '▾' : '▸' }} Detalhes</button>
         <button v-if="panel.skills.length > 1" class="chip" :class="{ on: verSkills }" title="trocar a habilidade principal ou acompanhar outras" @click="verSkills = !verSkills">{{ verSkills ? '▾' : '▸' }} Habilidades</button>
         <button class="chip clear" :class="{ confirm: confirmClear }" @click="clearClick">{{ confirmClear ? 'Clique de novo para apagar tudo' : 'Limpar' }}</button>
@@ -218,6 +231,8 @@ function stop(): void {
     <div v-if="panel.busy" class="busy">{{ panel.busy }}</div>
     <div ref="list" class="list" @scroll="measure">
       <div v-if="panel.groups.length === 0 && panel.errors.length === 0" class="empty">Nenhum item avaliado ainda. Aperte Ctrl+C num item no jogo.</div>
+      <Bolsa v-if="verBolsa" :grupos="panel.bolsa ?? []" @fechar="close" />
+      <template v-else>
       <section v-for="g in shownGroups" :key="g.slot" class="group">
         <header class="slot">
           <svg viewBox="0 0 24 24"><path :d="slotIcon(g.slot)" /></svg>
@@ -294,6 +309,7 @@ function stop(): void {
           <div class="stats"><span class="stat perda">{{ e.error }}</span></div>
         </div>
       </section>
+      </template>
     </div>
     <div v-if="more && !panel.editing" class="more">▼ mais itens abaixo · use o botão ▼</div>
   </div>
@@ -307,6 +323,12 @@ function stop(): void {
 }
 .marker.pior, .marker.erro { background: var(--perda); border-color: #ffc2a0; }
 .marker.misto, .marker.igual, .marker.sem-dado { background: var(--cinza); border-color: var(--pergaminho); }
+/* fase 7: a cor do destino vale mais que a do veredito */
+.marker.d-upgrade { background: var(--ganho); border-color: #cfe8c4; }
+.marker.d-base { background: #7fb8e8; border-color: #cfe6f8; }
+.marker.d-vender { background: var(--ouro); border-color: var(--ouro-claro); }
+.marker.d-lixo { background: var(--perda); border-color: #ffc2a0; }
+.marker.d-sem-dado, .marker.d-pendente { background: var(--cinza); border-color: var(--pergaminho); }
 
 .panel {
   position: absolute; box-sizing: border-box; overflow: hidden; pointer-events: none; display: flex; flex-direction: column;
@@ -441,4 +463,7 @@ function stop(): void {
 .panel .entry.unchanged { background: transparent; border-left-color: var(--pedra-2); padding-top: 2px; padding-bottom: 2px; }
 .panel .names { font-size: 11px; color: var(--cinza); margin-top: 2px; }
 .panel .more { font-size: 11px; color: var(--cinza); padding: 5px 10px 0; border-top: 1px solid var(--bronze); margin: 0 10px; }
+.teclas { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; padding: 3px 10px 5px; font-size: 11px; color: var(--cinza, #A39886); border-bottom: 1px solid rgba(201, 164, 92, 0.25); }
+.teclas kbd { font: inherit; font-weight: 600; color: var(--ouro-claro, #E8CD8E); border: 1px solid rgba(201, 164, 92, 0.5); border-radius: 3px; padding: 0 4px; }
+.teclas .x { margin-left: auto; background: none; border: none; color: inherit; cursor: pointer; font-size: 11px; }
 </style>

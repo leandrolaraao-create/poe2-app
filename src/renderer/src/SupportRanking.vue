@@ -29,11 +29,13 @@ async function run(): Promise<void> {
   <section class="sr">
     <h2>Habilidades e suportes que dão mais dano</h2>
     <p class="muted">Enquanto calcula, a avaliação do Ctrl+C espera.</p>
-    <p class="muted">
+    <details class="como"><summary>Como o app conta?</summary>
+<p class="muted">
       O PoB testa só as gemas que já estão na sua build: o dano por segundo de cada habilidade, quanto cada suporte vale (o dano por segundo sem ele)
       e trocar um suporte por outro que está em outra habilidade (as duas gemas trocam de lugar). Gemas que você tem fora da
       build o app não conhece: sem dado. Leva alguns segundos.
     </p>
+    </details>
     <button :disabled="busy" @click="run">{{ busy ? 'Calculando…' : view ? 'Calcular de novo' : 'Calcular ranking' }}</button>
     <p v-if="error" class="erro">{{ error }}</p>
     <template v-if="view">
@@ -90,4 +92,5 @@ async function run(): Promise<void> {
 .ganho { color: #5fd3b5; }
 .perda { color: #f2884b; }
 .aviso { color: #e8cd8e; }
+.como > summary { cursor: pointer; color: var(--frio); font-size: 12.5px; margin: 4px 0; }
 </style>

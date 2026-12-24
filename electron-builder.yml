@@ -13,6 +13,10 @@ extraResources:
     to: data/trade2
   - from: data/cambio
     to: data/cambio
+  - from: data/craft
+    to: data/craft
+  - from: data/bau
+    to: data/bau
 asarUnpack:
   - node_modules/uiohook-napi/**
   - node_modules/electron-overlay-window/**

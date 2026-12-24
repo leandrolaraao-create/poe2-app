@@ -11,7 +11,7 @@ describe.skipIf(!hasTestEngine())('from_planner (arquivo .build)', () => {
   afterAll(() => e.stop())
   const d = JSON.parse(readFileSync(resolve(__dirname, 'fixtures/planner-teste.build'), 'utf8'))
 
-  it('monta únicos pelo nome, frascos no encaixe que o PoB aceita, avisa nós soltos e pontos; principal = maior DPS', async () => {
+  it('monta únicos pelo nome, frascos no encaixe que o PoB aceita, avisa nós soltos e pontos; principal = 1ª skill do guia com dano', async () => {
     const r = await e.request('from_planner', { ...d, level: 15 })
     const faltam = r.faltam as string[]
     const avisos = (r.avisos ?? []) as string[]
@@ -32,10 +32,11 @@ describe.skipIf(!hasTestEngine())('from_planner (arquivo .build)', () => {
     expect(em('Flask 1')).toBeTruthy()
     expect(em('Flask 2')).toBeTruthy()
     expect(em('Charm 1')).toBeTruthy()
-    // principal = a de maior DPS (Thrashing Vines vem depois de Entangle no arquivo)
+    // 0.1.91 (P5): principal = a 1ª skill do arquivo que dá dano (Entangle vem antes de Thrashing Vines)
     const sk = await e.request('skills', {})
-    const dps = sk.groups.map((g) => Math.max(...g.actives.map((a) => a.CombinedDPS ?? 0)))
-    expect(sk.mainGroup).toBe(dps.indexOf(Math.max(...dps)) + 1)
+    const primeira = sk.groups.findIndex((g) => g.actives.some((a) => (a.CombinedDPS ?? 0) > 0))
+    expect(sk.mainGroup).toBe(primeira + 1)
+    expect(avisos.some((a) => a.includes('a primeira skill do guia que dá dano'))).toBe(true)
   }, 120000)
 
   it('sem nível pedido: o menor nível em que a árvore cabe, sem aviso de pontos', async () => {
@@ -47,5 +48,18 @@ describe.skipIf(!hasTestEngine())('from_planner (arquivo .build)', () => {
     const r2 = await e.request('from_planner', { ...d, level: r.nivel - 1 })
     expect(r2.pontos.used).toBeGreaterThan(r2.pontos.levelMax)
     expect(((r.avisos ?? []) as string[]).some((a) => a.includes('Ela cabe a partir do nível'))).toBe(false)
+  }, 120000)
+
+  // 0.1.91 (P5): guia Endgame do Raxx (19/12). A árvore termina no 1º nó repetido; a 2ª lista fica fora, com aviso.
+  it('Raxx Endgame: árvore até o 1º repetido, principal = Entangle, avisos do que o .build não traz', async () => {
+    const raxx = JSON.parse(readFileSync(resolve(__dirname, 'fixtures/planner-raxx-endgame.build'), 'utf8'))
+    const r = await e.request('from_planner', { ...raxx, level: 97 })
+    const avisos = (r.avisos ?? []) as string[]
+    const seg = (r as { segundaLista?: unknown[] }).segundaLista ?? []
+    expect(seg.length).toBe(22)
+    expect(avisos.some((a) => a.includes('2ª lista de nós') && a.includes('conjunto II'))).toBe(true)
+    expect(r.pontos.used).toBeLessThanOrEqual(r.pontos.levelMax)
+    expect(avisos.some((a) => a.includes('Habilidade principal: Entangle'))).toBe(true)
+    expect(avisos.some((a) => a.includes('não traz unção'))).toBe(true)
   }, 120000)
 })

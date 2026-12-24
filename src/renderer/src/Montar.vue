@@ -197,6 +197,13 @@ const pct = (v?: number) => (v === undefined ? 'sem dado' : pctTxt(v))
 const pts = (r: TreeRow) => r.op === 'pegar' ? `gasta ${r.points}` : `devolve ${r.points}${r.ascPoints ? ` + ${r.ascPoints} da ascensão` : ''}`
 
 const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JSON.stringify(arr(g.gems).filter((y) => y.id).map((y) => ({ id: y.id, level: y.level ?? 1, quality: y.quality ?? 0 })))
+// U4 (simplificação 24/12): as seções abrem com um clique no título e o app lembra quais ficaram abertas
+const abertas = ref<string[]>(JSON.parse(localStorage.getItem('montarAbertas') ?? '[]') as string[])
+const fechado = (t: string) => !abertas.value.includes(t)
+function alternar(t: string): void {
+  abertas.value = fechado(t) ? [...abertas.value, t] : abertas.value.filter((x) => x !== t)
+  localStorage.setItem('montarAbertas', JSON.stringify(abertas.value))
+}
 </script>
 
 <template>
@@ -237,15 +244,18 @@ const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JS
     <!-- 0.1.76: a referência aparece também sem build (um .build do guia pode virar a build da pessoa) -->
     <Referencia :skills="props.skills" :versao="versao" :has-build="props.hasBuild" :tem-personagem="props.temPersonagem" @metas="usarMetas" @build="applied" @travas="travar" />
     <template v-if="props.hasBuild">
-      <div class="card">
-        <h3>Nível do personagem</h3>
+      <div class="card" :class="{ fechado: fechado('Nível do personagem') }">
+        <h3 class="dobra" @click="alternar('Nível do personagem')">{{ fechado('Nível do personagem') ? '▸' : '▾' }} Nível do personagem</h3>
         <div class="opts">
           <input v-model.number="level" type="number" min="1" max="100" :disabled="busy" />
           <button :disabled="busy || level === props.level" @click="nivel">Aplicar</button>
         </div>
       </div>
 
-      <div class="card"><Pacotes :skills="props.skills" aplicar @build="applied" @travas="travar" /></div>
+      <div class="card" :class="{ fechado: fechado('Pacotes') }">
+        <h3 class="dobra" @click="alternar('Pacotes')">{{ fechado('Pacotes') ? '▸' : '▾' }} Pacotes (escalonador + conversor)</h3>
+        <Pacotes :skills="props.skills" aplicar @build="applied" @travas="travar" />
+      </div>
       <div v-if="temTravas" class="card">
         <h3>Peças travadas</h3>
         <p class="muted mini">A árvore automática não tira estes nós nas trocas; os itens e suportes automáticos não mexem nestas partes e suportes. ✕ destrava.</p>
@@ -257,8 +267,8 @@ const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JS
         </div>
       </div>
 
-      <div class="card">
-        <h3>Árvore passiva</h3>
+      <div class="card" :class="{ fechado: fechado('Árvore passiva') }">
+        <h3 class="dobra" @click="alternar('Árvore passiva')">{{ fechado('Árvore passiva') ? '▸' : '▾' }} Árvore passiva</h3>
         <p v-if="tree" class="opts">
           <span>Pontos: <b :class="{ perda: tree.points.used > tree.points.usedMax }">{{ tree.points.used }}</b> de {{ tree.points.usedMax }}</span>
           <span>Ascensão: <b :class="{ perda: tree.points.ascUsed > tree.points.ascMax }">{{ tree.points.ascUsed }}</b> de {{ tree.points.ascMax }}</span>
@@ -296,6 +306,7 @@ const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JS
                 <span> · golpes aguentados <b :class="{ ganho: (r.golpes ?? 0) > 0, perda: (r.golpes ?? 0) < 0 }">{{ pct(r.golpes) }}</b></span>
                 <span v-if="r.nota[0]"> · <b>{{ notaCurta(r.nota[0]) }}</b></span>
                 <div v-if="r.extras.length" class="mini">{{ r.extras.join(' · ') }}</div>
+                <div v-for="dp in r.depende ?? []" :key="dp.var" class="mini">depende de <b>{{ dp.rotulo }}</b>: {{ dp.fonte ? `fonte na build: ${dp.fonte}` : 'sem fonte na build (falta uma peça que produza isso)' }}</div>
                 <div v-if="r.path.length" class="muted mini">caminho: {{ r.path.length }} nó(s) antes ({{ r.path.map((id) => nomeId(id, r.pathAttr)).join('; ') }})</div>
                 <div v-if="r.dependents.length" class="muted mini">sai junto: {{ r.dependents.map((id) => nomeId(id)).join('; ') }}</div>
               </td>
@@ -326,8 +337,8 @@ const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JS
 
       <SuportesItensAuto :foco="props.foco" :skills="props.skills" :items="items" :groups="groups" :level="props.level" :metas-ref="metasRef" :travas="travas" @build="applied" />
 
-      <div class="card">
-        <h3>Gemas</h3>
+      <div class="card" :class="{ fechado: fechado('Gemas') }">
+        <h3 class="dobra" @click="alternar('Gemas')">{{ fechado('Gemas') ? '▸' : '▾' }} Gemas</h3>
         <p class="muted mini">Lista de gemas do PoB (só as que caem no jogo), primeiro as que você usa agora, no maior nível que seu nível e seus atributos aguentam. <label><input v-model="todasGemas" type="checkbox" /> mostrar também as travadas</label> (🔒 = nível ou atributo que falta; dá para pôr mesmo assim, e o PoB avisa no painel).</p>
         <div v-for="g in arr(groups?.groups)" :key="g.index" class="grupo">
           <div class="gtop">
@@ -369,8 +380,8 @@ const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JS
         </div>
       </div>
 
-      <div class="card">
-        <h3>Itens</h3>
+      <div class="card" :class="{ fechado: fechado('Itens') }">
+        <h3 class="dobra" @click="alternar('Itens')">{{ fechado('Itens') ? '▸' : '▾' }} Itens</h3>
         <table class="itens">
           <tr v-for="s in items.filter((x) => SLOTS.includes(x.slot))" :key="s.slot">
             <td class="muted">{{ slotPt(s.slot) }}</td>
@@ -386,8 +397,8 @@ const mudou = (g: GemGroup) => JSON.stringify(edits.value[g.index] ?? []) !== JS
         </div>
       </div>
 
-      <div class="card">
-        <h3>Exportar</h3>
+      <div class="card" :class="{ fechado: fechado('Exportar') }">
+        <h3 class="dobra" @click="alternar('Exportar')">{{ fechado('Exportar') ? '▸' : '▾' }} Exportar</h3>
         <div class="opts"><button :disabled="busy" @click="exportar">Copiar código do PoB</button><span class="muted mini">Cole no Path of Building (Import/Export Build) ou guarde.</span></div>
         <textarea v-if="code" :value="code" rows="3" readonly></textarea>
       </div>
@@ -418,4 +429,6 @@ textarea { width: 100%; box-sizing: border-box; }
 .arv button { margin-right: 4px; }
 .pego b { color: #e8cd8e; }
 .pegos summary { cursor: pointer; margin: 8px 0; }
+.card.fechado > :not(h3) { display: none; }
+.dobra { cursor: pointer; user-select: none; }
 </style>

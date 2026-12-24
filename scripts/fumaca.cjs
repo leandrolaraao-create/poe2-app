@@ -110,7 +110,14 @@ function passo(nome, ok, detalhe) {
     passo(`aba ${a} abre sem erro`, erros.length === n)
   }
   await w.locator('nav.tabs button', { hasText: 'Avançado' }).first().click()
-  for (const a of ['Dano e defesa', 'Gemas', 'Atributos', 'Otimizador', 'Montar build', 'Árvore', 'Condições', 'Critérios']) {
+  // filtro de loot pela build importada (só bases, sem medir os mods)
+  await w.locator('nav.tabs.sub button', { hasText: 'Filtro de loot' }).first().click()
+  await w.locator('.filtro label', { hasText: 'Procurar também pelos mods' }).locator('input').uncheck()
+  await w.locator('.filtro button', { hasText: 'Gerar filtro' }).click()
+  const filtro = await w.locator('.filtro button', { hasText: 'Salvar o arquivo' }).waitFor({ timeout: 60000 }).then(() => true, () => false)
+  passo('gera o filtro de loot da build', filtro)
+  await w.screenshot({ path: path.join(OUT, '07-filtro-de-loot.png') })
+  for (const a of ['Dano e defesa', 'Gemas', 'Atributos', 'Otimizador', 'Montar build', 'Árvore', 'Craft', 'Condições', 'Calibração', 'Patch do jogo', 'Evolução', 'Critérios']) {
     const n = erros.length
     await w.locator('nav.tabs.sub button', { hasText: a }).first().click()
     await sleep(2500)

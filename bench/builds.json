@@ -1,7 +1,51 @@
 {
-  "_leia": "Banco de provas (plano de evolução, E0c). Cada build de referência roda com a Configuração dela. 'travas' = nós que a pessoa travaria no app (ids da árvore da própria build). 'cega' = prova cega: o resultado não guia ajuste nenhum.",
-  "builds": [
-    { "nome": "gemling-arc-totem", "arquivo": "gemling-arc-totem.xml", "origem": "guia de criador (0.5), Configuração C do comparativo de 13/12", "travas": [45202] },
-    { "nome": "monge-veneno", "arquivo": "monge-veneno.xml", "origem": "build do Leandro (0.5), árvore 'Level 96+'", "travas": [] }
-  ]
+ "_leia": "Banco de provas (plano de evolução, E0c). Cada build de referência roda com a Configuração dela. 'travas' = nós que a pessoa travaria no app (ids da árvore da própria build). 'cega' = prova cega: o resultado não guia ajuste nenhum. 'condicoesJogo' (0.1.91, P0) = caixas da Configuração que a build sustenta no jogo e o PoB deixa desligadas; o banco mede as duas réguas: (a) PoB como está, (b) com essas caixas ligadas nos dois lados (referência e app).",
+ "builds": [
+  {
+   "nome": "gemling-arc-totem",
+   "arquivo": "gemling-arc-totem.xml",
+   "origem": "guia de criador (0.5), Configuração C do comparativo de 13/12",
+   "travas": [
+    45202
+   ]
+  },
+  {
+   "nome": "monge-veneno",
+   "arquivo": "monge-veneno.xml",
+   "origem": "build do Leandro (0.5), árvore 'Level 96+'",
+   "travas": []
+  },
+  {
+   "nome": "raxx-plant-oracle-endgame",
+   "arquivo": "raxx-plant-oracle-endgame.xml",
+   "origem": "guia Endgame do Raxx (Mobalytics .build, 1.0), nível 97, montado pelo from_planner em 19/12; Screamcatcher ausente no PoB (sem dado)",
+   "travas": [],
+   "condicoesJogo": [
+    "conditionEnemyPinned",
+    "conditionEnemyHindered",
+    "conditionCritRecently",
+    "conditionTriggeredSkillRecently",
+    "buffArcaneSurge",
+    "conditionKilledRecently"
+   ]
+  },
+  {
+   "nome": "aftershock-titan-1.0",
+   "arquivo": "aftershock-titan-carnarius.xml",
+   "origem": "guia 1.0 Carnarius (Mobalytics), ver /mnt/project-files/banco-provas/builds-1.0/FONTES.md",
+   "travas": []
+  },
+  {
+   "nome": "spark-comet-stormweaver-1.0",
+   "arquivo": "spark-comet-stormweaver-animeprincess.xml",
+   "origem": "guia 1.0 animeprincess (Mobalytics)",
+   "travas": []
+  },
+  {
+   "nome": "infernalist-lacaios-1.0",
+   "arquivo": "infernalist-lacaios-minionliger-poeninja.xml",
+   "origem": "personagem real 1.0 (poe.ninja), não é guia de criador",
+   "travas": []
+  }
+ ]
 }

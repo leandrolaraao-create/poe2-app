@@ -5,7 +5,8 @@ import { linhaFoco } from '@shared/foco'
 // Fase 15d (pedido do Leandro, 10/12/2026): o app escolhe os suportes da habilidade X e os mods de item, com as
 // mesmas metas e a mesma nota da árvore automática. Os mods vêm dos dados do jogo que o PoB traz, pelo tier que cabe
 // no nível (sem preço: a fase 6 está em stand by). Roda num motor separado; só entra na build com "Aplicar".
-import { computed, ref, watch } from 'vue'
+import { computed, inject, ref, watch } from 'vue'
+import type { AlvoCraft } from '@shared/craft'
 import type { GemGroups, TreeMetas } from '@shared/montar'
 import type { SkillRef } from '@shared/ascRank'
 import type { EquippedSlot } from '@shared/engine'
@@ -21,6 +22,8 @@ import type { Travas } from './PecasChave.vue'
 const props = defineProps<{ foco?: string; skills: SkillRef[]; items: EquippedSlot[]; groups?: GemGroups; level?: number; metasRef?: { metas: TreeMetas; n: number }; travas?: Travas }>()
 const emit = defineEmits<{ (e: 'build', r: ImportResult): void }>()
 
+// fase 17: o molde vira o alvo da aba Craft
+const levarAoCraft = inject<((a: AlvoCraft) => void) | undefined>('levarAoCraft', undefined)
 const X = computed(() => props.skills[0])
 const skillNome = (s?: SkillRef) => (s ? gemPt(s.name) ?? s.name : '')
 const grupoX = computed(() => props.groups?.groups.find((g) => g.index === X.value?.group))
@@ -353,6 +356,7 @@ const lista = (l: 'prefixes' | 'suffixes') => (l === 'prefixes' ? 'prefixo' : 's
           <h4>Moldes de item</h4>
           <div v-for="m in result.itens.molds" :key="m.slot" class="molde">
             <b>{{ slotPt(m.slot) }}</b> <span class="muted">· {{ m.baseName }} (raro)</span>
+            <button v-if="m.mods.length && levarAoCraft" class="mini" title="abre a aba Craft com esta base e estes mods como alvo" @click="levarAoCraft({ base: m.baseName, ilvl: Math.max(...m.mods.map((x) => x.level ?? 1)), mods: m.mods.map((x) => x.modId) })">🔨 Craft ou trade?</button>
             <div v-if="!m.mods.length" class="muted mini">nenhum mod ajudou nesta parte</div>
             <div v-for="x in m.mods" :key="x.modId" class="mini">
               <span class="tag">{{ lista(x.list) }}</span> {{ (x.linesPt ?? x.lines).join(' / ') }}

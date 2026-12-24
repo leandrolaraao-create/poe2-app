@@ -4,6 +4,7 @@
 import { computed, onMounted, ref } from 'vue'
 import type { AppSettings, CambioTela } from '@shared/ipc'
 import { numCurto, textoHora, type PrecoCambio, type RefMoeda } from '@shared/cambio'
+import { hotKeyLabel } from '@shared/hotkeys'
 import { gameTermsLang } from '@shared/gameTerms'
 import CompraAlvo from './CompraAlvo.vue'
 
@@ -54,11 +55,21 @@ async function salvarLiga(): Promise<void> { emit('salvar'); setTimeout(() => vo
       <label><input v-model="props.settings.tradeAoCopiar" type="checkbox" @change="emit('salvar')" /> Abrir a busca no trade sozinho a cada Ctrl+C num equipamento
         <span class="muted">(o navegador vem para a frente do jogo; desligado, use o botão do item na aba Avaliar itens)</span></label>
       <label><input v-model="props.settings.tradeNoOverlay" type="checkbox" @change="emit('salvar')" /> Mostrar os preços do trade no selo a cada Ctrl+C num equipamento (uma consulta por tecla, como o Exiled Exchange)</label>
+      <label>Bolsa: vale a pena vender a partir de
+        <input v-model.number="props.settings.vendaMinValor" type="number" min="0.01" step="any" style="width: 5em" @change="emit('salvar')" />
+        <select v-model="props.settings.vendaMinMoeda" @change="emit('salvar')"><option value="exalted">Orbe Exaltado</option><option value="divine">Orbe Divino</option><option value="chaos">Orbe do Caos</option></select>
+        <span class="muted">(abaixo disso, o que não serve para você vira "Jogar fora"; precisa da opção de cima ligada)</span></label>
       <p class="aviso small">Risco: para isso o app consulta endereços do trade que não estão na API documentada da GGG (regra 7i dos termos).
         Você aceitou esse risco em 17/12. O app faz uma consulta por tecla, nunca em segundo plano, e para quando o site pede para esperar.</p>
     </div>
 
     <CompraAlvo />
+
+    <h3>Preços em cima do baú</h3>
+    <p class="muted">Abra uma aba especial do baú no jogo (Moeda, Essência, Aprimoramento, Ritual, Delírio, Fenda, Abismo, Expedição ou Fragmento)
+      e aperte <strong>{{ props.settings ? hotKeyLabel(props.settings.bauKey) : 'a tecla do baú' }}</strong>: o preço de 1 unidade aparece em cima de cada casa.
+      O app não lê a tela, então você escolhe na barra qual aba está aberta. Na primeira vez ele pede para apontar o mouse para duas casas, para saber onde o baú fica na sua tela.
+      Se mudar a resolução, ele pede de novo. Quantidade e total da aba não aparecem.</p>
 
     <h3>Câmbio oficial</h3>
     <p v-if="tela?.erro" class="erro">{{ tela.erro }}</p>

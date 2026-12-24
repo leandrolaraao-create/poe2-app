@@ -25,29 +25,34 @@ export interface TreeNode {
   ascendancy?: boolean; weaponSet?: number
   /** preenchidos pelo app: nome oficial em pt (só notáveis) e efeitos em pt */
   namePt?: string; statsPt?: string[]
+  /** simplificação 24/12: posição no desenho da árvore e ligações (ids maiores, sem repetir) */
+  x?: number; y?: number; links?: number[]
 }
 export interface TreeState { points: TreePoints; nodes: TreeNode[]; attributes: { name: string; stats: string[] }[] }
 export interface TreeGain {
   id: number; op: 'add' | 'remove'; attr?: number; cost?: number; /** ids dos nós do caminho antes do nó */ path?: number[]; /** escolha dos nós de atributo do caminho */ pathAttr?: number
   refund?: number; refundAsc?: number; /** ids dos nós que saem junto */ dependents?: number[]
   after: Record<string, number>; dps: (number | false)[]
+  /** 0.1.91 (P1): estados de que o nó depende (chave Potencial) e a fonte que a build já tem */
+  depende?: import('./engine').Depende[] | Record<string, never>
 }
 export interface TreeGains { before: Record<string, number>; beforeDps: (number | false)[]; nodes: TreeGain[] | Record<string, never> }
 
 // Fase 15a: árvore automática.
 export type ResKey = 'Fire' | 'Cold' | 'Lightning' | 'Chaos'
 /** E5b: cada meta pode ter peso (padrão 1): quanto a falta dela pesa na escolha das funções automáticas */
-export type MetaKey = 'res' | 'life' | 'mana' | 'es' | 'dps' | 'tempo' | 'spirit'
+export type MetaKey = 'res' | 'life' | 'mana' | 'es' | 'dps' | 'tempo' | 'spirit' | 'manaSeg'
 export interface TreeMetas {
   res?: ResKey[]; life?: number; mana?: number; es?: number; /** dano por segundo mínimo da skill X */ dps?: number
   /** E5b: tempo de sobrevivência mínimo em segundos (EHPSurvivalTime do PoB) */ tempo?: number
   /** E5b: spirit livre mínimo (0 = nunca negativo) */ spirit?: number
+  /** 0.1.91 (P8): segundos de mana lançando sem parar, mínimo (SegundosDeMana: mana / (custo por segundo − regeneração)) */ manaSeg?: number
   pesos?: Partial<Record<MetaKey, number>>
   /** requisito de atributo das gemas e itens conta como meta (no jogo a gema cai de nível quando falta) */
   req?: boolean
 }
 const RES_KEYS: ResKey[] = ['Fire', 'Cold', 'Lightning', 'Chaos']
-export const META_KEYS: MetaKey[] = ['res', 'life', 'mana', 'es', 'dps', 'tempo', 'spirit']
+export const META_KEYS: MetaKey[] = ['res', 'life', 'mana', 'es', 'dps', 'tempo', 'spirit', 'manaSeg']
 /** metas vindas da tela (IPC): só números válidos; sem `dps` quando a função não usa */
 export function metasValidas(v: unknown, comDps = true): TreeMetas {
   const m = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
@@ -74,7 +79,7 @@ export function relatorioMetas(m: TreeMetas, s: Record<string, number | undefine
     const alvo = atual !== undefined && miss !== undefined ? atual + miss : NaN
     out.push({ key: `res${e}`, alvo, atual, ok: miss === undefined ? undefined : miss <= 0, falta: miss === undefined || !(alvo > 0) ? undefined : Math.max(0, miss) / alvo })
   }
-  for (const [k, key] of [['life', 'Life'], ['mana', 'Mana'], ['es', 'EnergyShield'], ['dps', 'CombinedDPS'], ['tempo', 'EHPSurvivalTime'], ['spirit', 'SpiritUnreserved']] as const) {
+  for (const [k, key] of [['life', 'Life'], ['mana', 'Mana'], ['es', 'EnergyShield'], ['dps', 'CombinedDPS'], ['tempo', 'EHPSurvivalTime'], ['spirit', 'SpiritUnreserved'], ['manaSeg', 'SegundosDeMana']] as const) {
     const alvo = m[k]
     if (alvo === undefined || (k !== 'spirit' && !(alvo > 0))) continue
     const atual = n(s[key])

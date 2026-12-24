@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { notaConta, notaCurta } from '@shared/nota'
 import { linhasParalelo } from '@shared/paralelo'
+import { DESTINO_ICONE, DESTINO_LABEL } from '@shared/bolsa'
 import { linhaAlvo } from '@shared/compraAlvo'
 import { gameNum } from '@shared/numFormat'
 import { gemPt } from '@shared/gemNames'
@@ -60,6 +61,7 @@ const PROP_PT: Record<string, string> = {
   <article class="card">
     <h3>{{ record.itemName ?? 'Item' }} <span class="muted">{{ new Date(record.at).toLocaleTimeString('pt-BR') }}<template v-if="record.ms !== undefined"> · {{ record.ms }} ms</template></span></h3>
     <p v-if="!record.ok" class="erro">{{ record.error }}</p>
+    <div v-if="record.destino" class="destino" :class="record.destino.destino"><b>{{ DESTINO_ICONE[record.destino.destino] }} {{ DESTINO_LABEL[record.destino.destino] }}</b> <span class="muted">{{ record.destino.motivos.join(' · ') }}</span></div>
     <div v-if="record.cambio" class="cambio">
       <b>Câmbio oficial da GGG · {{ record.cambio.liga || 'liga sem dado' }}</b>
       <template v-if="record.cambio.preco">
@@ -164,5 +166,8 @@ const PROP_PT: Record<string, string> = {
 .nota strong { color: var(--ouro-claro); }
 .cambio { margin: 6px 0; padding: 4px 8px; border-left: 2px solid var(--ouro-claro, #c9a74a); font-size: 13px; }
 .cambio th { text-align: left; font-weight: 400; color: #9a9aa5; padding-right: 1rem; }
+.destino { margin: 4px 0; padding: 4px 8px; border-left: 3px solid #9a9aa5; font-size: 13px; }
+.destino.upgrade { border-left-color: #3ccf6e; } .destino.base { border-left-color: #7fb8e8; }
+.destino.vender { border-left-color: var(--ouro-claro, #c9a74a); } .destino.lixo { border-left-color: #ff5a5a; }
 .trade { margin: 6px 0; font-size: 13px; }
 </style>

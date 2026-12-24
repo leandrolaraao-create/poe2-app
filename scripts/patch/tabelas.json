@@ -1,0 +1,19 @@
+{
+  "translations": ["English"],
+  "files": ["Metadata/PassiveSkillGraph.psg"],
+  "tables": [
+    { "name": "Stats", "columns": ["Id"] },
+    { "name": "PassiveSkills", "columns": ["Id", "PassiveSkillGraphId", "Name", "Stats", "Stat1Value", "Stat2Value", "Stat3Value", "Stat4Value", "Stat5Value"] },
+    { "name": "KeywordPopups", "columns": ["Id", "Term", "Definition"] },
+    { "name": "GrantedEffects", "columns": ["Id", "CastTime", "StatSet", "AdditionalStatSets"] },
+    { "name": "GrantedEffectsPerLevel", "columns": ["GrantedEffect", "Level", "StoredUses", "Cooldown", "CostAmounts", "Reservation"] },
+    { "name": "GrantedEffectStatSets", "columns": ["Id", "ConstantStats", "ConstantStatsValues", "ImplicitStats", "BaseEffectiveness", "IncrementalEffectiveness"] },
+    { "name": "GrantedEffectStatSetsPerLevel", "columns": ["StatSet", "GemLevel", "SpellCritChance", "AttackCritChance", "BaseMultiplier", "AdditionalFlags", "AdditionalStats", "AdditionalStatsValues", "FloatStats", "BaseResolvedValues"] },
+    { "name": "GrantedEffectQualityStats", "columns": ["GrantedEffect", "Stats", "StatsValuesPermille"] },
+    { "name": "Mods", "columns": ["Id", "Level", "Stat1", "Stat1Value", "Stat2", "Stat2Value", "Stat3", "Stat3Value", "Stat4", "Stat4Value", "Stat5", "Stat5Value", "Stat6", "Stat6Value"] },
+    { "name": "BaseItemTypes", "columns": ["Id", "Name", "Implicit_Mods"] },
+    { "name": "WeaponTypes", "columns": ["BaseItemType", "CritChance", "Speed", "DamageMin", "DamageMax", "RangeMax", "ReloadTime"] },
+    { "name": "ArmourTypes", "columns": ["BaseItemType", "Armour", "Evasion", "EnergyShield", "IncreasedMovementSpeed", "Ward"] },
+    { "name": "ShieldTypes", "columns": ["BaseItemType", "Block"] }
+  ]
+}
