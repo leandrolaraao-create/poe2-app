@@ -232,6 +232,19 @@ export interface EngineCommands {
   unique_auto_prepare: { params: { slots: string[]; jewels?: boolean; range?: number; keepUniques?: boolean; modo?: import('./itemAuto').ModoUnicos; proibidos?: string[] }; result: import('./itemAuto').UniquePrepare }
   unique_custo: { params: { tracks?: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; pesos: { dano: number; defesa: number }; level?: number; maxEval?: number }; result: import('./itemAuto').UniqueCusto }
   unique_names: { params: Record<string, never>; result: { uniques: { name: string; type?: string }[] | Record<string, never> } }
+  /** 0.1.91 (P0b): auditoria de cobertura (trade e dados do jogo x PoB deste motor); só lê */
+  cobertura_dados: {
+    params: { unicos?: { name: string; type?: string }[]; gemas?: { id: string; name?: string; ge?: string[] }[]; nos?: string[]; mods?: string[] }
+    result: {
+      unicosSemPoB: { name: string; type?: string }[] | Record<string, never>
+      unicosSoNoPoB: string[] | Record<string, never>
+      gemasSemPoB: { id: string; name?: string; efeitos: { id: string; temEfeito: boolean }[] | Record<string, never> }[] | Record<string, never>
+      nosSemPoB: string[] | Record<string, never>
+      nosSoNoPoB: number
+      modsSoNoPoB: number
+      modsSoNoPoBExemplos: string[] | Record<string, never>
+    }
+  }
   unique_auto_step: { params: { tracks?: { group: number; active: number }[]; metas: import('./itemAuto').AutoMetas; pesos: { dano: number; defesa: number }; level?: number; maxEval?: number }; result: import('./itemAuto').UniqueStep }
   unique_list: { params: Record<string, never>; result: { uniques: import('./itemAuto').UniquePosto[] | Record<string, never> } }
   buff_auto_prepare: { params: { tracks?: { group: number; active: number }[]; keep?: boolean; keepIds?: string[] }; result: import('./itemAuto').BuffPrepare }

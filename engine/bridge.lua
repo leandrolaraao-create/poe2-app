@@ -3794,6 +3794,75 @@ function commands.unique_names()
 	return { uniques = out }
 end
 
+-- 0.1.91 (P0b): auditoria de cobertura. Compara as listas oficiais (trade da GGG e dados do jogo) com o que o PoB
+-- deste motor conhece. Só lê. p.unicos = { {name, type} } do trade; p.gemas = { {id, name, ge = {efeitos}} } dos dados
+-- do jogo (gemas reais); p.nos = { ids de texto } (PassiveSkills: notáveis, chaves, ascensão); p.mods = { ids } (Mods).
+do
+	function commands.cobertura_dados(p)
+		requireBuild()
+		local out = { unicosSemPoB = {}, unicosSoNoPoB = {}, gemasSemPoB = {}, nosSemPoB = {}, nosSoNoPoB = 0, modsSoNoPoB = 0, modsSoNoPoBExemplos = {} }
+		-- nomes de todos os únicos dos dados do PoB (1ª linha do texto), inclusive frascos e amuletos
+		local pobUnicos = {}
+		for _, l in pairs(data.uniques) do
+			if type(l) == "table" then
+				for _, raw in pairs(l) do
+					local nome = type(raw) == "string" and raw:match("^%s*([^\n]-)%s*\n")
+					if nome then pobUnicos[nome] = true end
+				end
+			end
+		end
+		local tradeUnicos = {}
+		for _, u in ipairs(p.unicos or {}) do
+			tradeUnicos[u.name] = true
+			if not pobUnicos[u.name] then out.unicosSemPoB[#out.unicosSemPoB + 1] = { name = u.name, type = u.type } end
+		end
+		if #(p.unicos or {}) > 0 then
+			for nome in pairs(pobUnicos) do if not tradeUnicos[nome] then out.unicosSoNoPoB[#out.unicosSoNoPoB + 1] = nome end end
+			table.sort(out.unicosSoNoPoB)
+		end
+		local pobGe, pobGameId = {}, {}
+		for k, gd in pairs(data.gems) do
+			pobGameId[k] = true
+			if gd.gameId then pobGameId[gd.gameId] = true; pobGameId[(gd.gameId:gsub("/Gems/", "/Gem/"))] = true end
+		end
+		for id in pairs(data.skills) do pobGe[id] = true end
+		for _, g in ipairs(p.gemas or {}) do
+			if not pobGameId[g.id] then
+				local efeitos = {}
+				for _, ge in ipairs(g.ge or {}) do efeitos[#efeitos + 1] = { id = ge, temEfeito = pobGe[ge] == true } end
+				out.gemasSemPoB[#out.gemasSemPoB + 1] = { id = g.id, name = g.name, efeitos = efeitos }
+			end
+		end
+		local porStr = {}
+		for _, node in pairs(build.spec.nodes) do if node.stringId then porStr[node.stringId] = node end end
+		local jogoNos = {}
+		for _, id in ipairs(p.nos or {}) do
+			jogoNos[id] = true
+			if not porStr[id] then out.nosSemPoB[#out.nosSemPoB + 1] = id end
+		end
+		if #(p.nos or {}) > 0 then
+			for sid, n in pairs(porStr) do
+				if (n.type == "Notable" or n.type == "Keystone" or n.isNotable or n.ascendancyName) and n.type ~= "AscendClassStart" and not jogoNos[sid] then out.nosSoNoPoB = out.nosSoNoPoB + 1 end
+			end
+		end
+		if #(p.mods or {}) > 0 then
+			local jogoMods = {}
+			for _, id in ipairs(p.mods) do jogoMods[id] = true end
+			for id in pairs(data.itemMods.Item) do
+				if not jogoMods[id] then
+					out.modsSoNoPoB = out.modsSoNoPoB + 1
+					if #out.modsSoNoPoBExemplos < 30 then out.modsSoNoPoBExemplos[#out.modsSoNoPoBExemplos + 1] = id end
+				end
+			end
+			table.sort(out.modsSoNoPoBExemplos)
+		end
+		table.sort(out.unicosSemPoB, function(a, b) return a.name < b.name end)
+		table.sort(out.gemasSemPoB, function(a, b) return a.id < b.id end)
+		table.sort(out.nosSemPoB)
+		return out
+	end
+end
+
 -- E5b: quanto a restrição custa. Mede, contra a build de agora, cada único que a pessoa deixou de fora nas partes
 -- escolhidas (só informação: nada é trocado). Devolve os melhores pela nota.
 function commands.unique_custo(p)
