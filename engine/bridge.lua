@@ -173,6 +173,7 @@ end
 
 -- Campos de saída do PoB que a Fase 1 usa. Só números entram; o que o PoB não calculou não aparece.
 local STAT_KEYS = {
+	"SegundosDeMana", "ManaCustoPorSeg",
 	"CombinedDPS", "TotalDPS", "TotalDot", "AverageHit", "Speed", "CritChance", "HitChance",
 	"Life", "LifeUnreserved", "EnergyShield", "Mana", "ManaUnreserved", "ManaCost", "LifeCost", "ESCost",
 	"FireResist", "ColdResist", "LightningResist", "ChaosResist",
@@ -420,6 +421,21 @@ local function lacaioNoEnv(env)
 	o.CombinedDPS = porUm * n
 	o.Lacaio = { porLacaio = porUm, lacaios = n, total = porUm * n, nome = ms.minion.minionData and ms.minion.minionData.name }
 end
+-- 0.1.91 (P8): segundos de mana lançando sem parar = Mana / (custo por segundo − regeneração), números do PoB. Custo
+-- por segundo = custo de mana por uso × usos por segundo da skill principal (ou o custo por segundo de canalizar, se o
+-- PoB der). Regeneração ≥ custo = sustenta (guardado como 9999 s, e "sustenta" = true). Frasco e mana ao matar: sem dado.
+local function segundosDeMana(env)
+	local o = env.player.output
+	local mana, regen = o.ManaUnreserved or o.Mana, o.ManaRegenRecovery or 0
+	local usos = (type(o.HitSpeed) == "number" and o.HitSpeed > 0 and o.HitSpeed) or (type(o.Speed) == "number" and o.Speed > 0 and o.Speed) or nil
+	local custo = (type(o.ManaPerSecondCost) == "number" and o.ManaPerSecondCost > 0 and o.ManaPerSecondCost)
+		or (type(o.ManaCost) == "number" and o.ManaCost > 0 and usos and o.ManaCost * usos) or nil
+	if type(mana) ~= "number" or not custo then return end
+	local liquido = custo - (type(regen) == "number" and regen or 0)
+	o.ManaCustoPorSeg = custo
+	if liquido <= 0 then o.SegundosDeMana = 9999; o.ManaSustenta = true
+	else o.SegundosDeMana = math.max(0, mana) / liquido end
+end
 local painelModo = false
 local function calcUmaVez(override)
 	C2.naArvore(build.spec and build.spec.tree)
@@ -436,6 +452,7 @@ local function calcUmaVez(override)
 		calcs.perform(env)
 		lacaioNoEnv(env)
 		aftershockNoEnv(env)
+		segundosDeMana(env)
 		if estagiosCheios(env) == 0 then break end
 	end
 	return env
@@ -3262,7 +3279,7 @@ local function faltaMetas(out, metas)
 	end
 	-- mínimos: vida, mana, escudo de energia, dano por segundo da skill X (CombinedDPS do cálculo com X como principal)
 	-- e (E5b) tempo de sobrevivência (EHPSurvivalTime)
-	for k, key in pairs({ life = "Life", mana = "Mana", es = "EnergyShield", dps = "CombinedDPS", tempo = "EHPSurvivalTime" }) do
+	for k, key in pairs({ life = "Life", mana = "Mana", es = "EnergyShield", dps = "CombinedDPS", tempo = "EHPSurvivalTime", manaSeg = "SegundosDeMana" }) do
 		local alvo, v = tonumber(metas[k]), out[key]
 		if alvo and alvo > 0 and type(v) == "number" and v < alvo then f = f + pesoMeta(metas, k) * (alvo - v) / alvo end
 	end
@@ -5850,7 +5867,9 @@ local MED_KEYS = { "CombinedDPS", "TotalNumberOfHits", "Life", "Mana", "EnergySh
 	"FireResistTotal", "ColdResistTotal", "LightningResistTotal", "ChaosResistTotal",
 	"MissingFireResist", "MissingColdResist", "MissingLightningResist", "MissingChaosResist", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt",
 	-- E5b: metas de tempo de sobrevivência e spirit livre
-	"EHPSurvivalTime", "SpiritUnreserved" }
+	"EHPSurvivalTime", "SpiritUnreserved",
+	-- 0.1.91 (P8): segundos de mana lançando sem parar
+	"SegundosDeMana" }
 local function medArvore(out, ref, pesos)
 	local t = { nota = notaOf(pctFoco(ref.Foco, out), pctOf(ref.Defesa, defesaDe(out)), pesos) }
 	for _, k in ipairs(MED_KEYS) do t[k] = finito(out[k]) end
@@ -6287,6 +6306,7 @@ local function explainEnv(p)
 		calcs.perform(env)
 		lacaioNoEnv(env)
 		aftershockNoEnv(env)
+		segundosDeMana(env)
 		if estagiosCheios(env) == 0 then break end
 	end
 	return env

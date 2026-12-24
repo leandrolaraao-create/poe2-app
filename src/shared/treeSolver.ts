@@ -65,7 +65,7 @@ export function metasDe(metas: SolverOpts['metas'], base: Med): Meta[] {
     if (!RES.includes(e) || max <= 0) continue
     out.push({ nome: `res${e}`, peso: peso('res'), g: (m) => { const t = num(m[`${e}ResistTotal`]), mx = (num(m[`${e}Resist`]) ?? NaN) + (num(m[`Missing${e}Resist`]) ?? NaN); return t === undefined || !Number.isFinite(mx) ? undefined : (t - mx) / max } })
   }
-  for (const [k, key] of [['life', 'Life'], ['mana', 'Mana'], ['es', 'EnergyShield'], ['dps', 'CombinedDPS'], ['tempo', 'EHPSurvivalTime']] as const) {
+  for (const [k, key] of [['life', 'Life'], ['mana', 'Mana'], ['es', 'EnergyShield'], ['dps', 'CombinedDPS'], ['tempo', 'EHPSurvivalTime'], ['manaSeg', 'SegundosDeMana']] as const) {
     const alvo = num(metas[k])
     if (alvo && alvo > 0) out.push({ nome: k, peso: peso(k), g: (m) => { const v = num(m[key]); return v === undefined ? undefined : (v - alvo) / alvo } })
   }
