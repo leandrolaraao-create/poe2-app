@@ -13,6 +13,11 @@ const slot = ref('Helmet')
 const nivelDoPersonagem = ref(true)
 // Leandro 20/12: opção do usuário, desligada por padrão
 const atributosDoPersonagem = ref(false)
+const unicos = ref(false)
+const login = ref<{ logado: boolean; expirou: boolean }>()
+const entrando = ref(false)
+async function entrar(): Promise<void> { entrando.value = true; try { login.value = await window.app.tradeEntrar() } finally { entrando.value = false } }
+async function sair(): Promise<void> { login.value = await window.app.tradeSair() }
 const max = ref(100)
 const ordem = ref<OrdemCompra>('alvo')
 const res = ref<CompraResultado>()
@@ -25,13 +30,14 @@ const verPesos = ref(false)
 onMounted(async () => {
   window.app.onCompraProgresso((p) => { prog.value = p })
   refAtual.value = await window.app.compraReferencia()
+  login.value = await window.app.tradeLoginEstado()
 })
 
 async function buscar(): Promise<void> {
   rodando.value = true; erro.value = ''; prog.value = undefined
   refAtual.value = await window.app.compraReferencia()
   try {
-    const r = await window.app.compraBuscar({ slot: slot.value, nivelDoPersonagem: nivelDoPersonagem.value, atributosDoPersonagem: atributosDoPersonagem.value, max: max.value })
+    const r = await window.app.compraBuscar({ slot: slot.value, nivelDoPersonagem: nivelDoPersonagem.value, atributosDoPersonagem: atributosDoPersonagem.value, unicos: unicos.value, max: max.value })
     if (r.ok) res.value = r.value
     else erro.value = r.error
   } finally { rodando.value = false }
@@ -48,24 +54,32 @@ const abrir = (u?: string): void => { if (u) void window.app.abrirTrade(u) }
     <h3>Comprar pela build de referência</h3>
     <p class="muted">Os pesos de cada mod saem da <strong>build de referência</strong> (o guia em paralelo ou a referência carregada na aba Referência):
       o PoB testa cada mod sozinho num item vazio da base, no lugar da peça. O trade oficial devolve os itens com a maior soma ponderada
-      (mínimo = metade da soma da sua peça de hoje; com até 12 mods, porque o app não usa login no site; se o site recusar, a busca vira "pelo menos 3 destes mods"). Depois o PoB calcula cada anúncio trocando a peça: <strong>no alvo</strong> (referência) e
+      (mínimo = metade da soma da sua peça de hoje, ajustado sozinho para chegar perto de 100 anúncios; sem login o site só aceita "pelo menos 3 destes 12 mods"). Depois o PoB calcula cada anúncio trocando a peça: <strong>no alvo</strong> (referência) e
       <strong>agora</strong> (a sua build), com a mesma nota do Ctrl+C. A lista é ordenada pelo alvo.</p>
     <p class="muted">Pesos agora de: <strong>{{ refAtual ? `${refAtual.nome}${refAtual.guia ? ' (guia em paralelo, etapa do seu nível)' : ''}` : 'sua build (sem referência carregada)' }}</strong></p>
     <div class="cfg">
       <label>Peça: <select v-model="slot"><option v-for="s in SLOTS" :key="s" :value="s">{{ SLOT_PT[s] ?? s }}</option></select></label>
       <label><input v-model="nivelDoPersonagem" type="checkbox" /> Só itens que o seu nível já usa</label>
       <label><input v-model="atributosDoPersonagem" type="checkbox" /> Só itens com Força, Destreza e Inteligência exigidas que você já tem</label>
+      <label><input v-model="unicos" type="checkbox" /> Só únicos</label>
       <label>Até <input v-model.number="max" type="number" min="10" max="100" step="10" style="width: 4em" /> anúncios</label>
       <button :disabled="rodando" @click="buscar">{{ rodando ? 'buscando…' : 'Buscar no trade' }}</button>
     </div>
-    <p class="aviso small">Uma busca por clique (risco 7i aceito em 17/12): 1 pedido de busca e 1 por página de 10 anúncios, respeitando o limite do site.</p>
+    <p class="login">
+      <template v-if="login?.logado">Com login no site do trade: a busca usa a soma ponderada completa (até 32 mods). <button @click="sair">Sair do trade</button></template>
+      <template v-else>Sem login no site do trade: o site só aceita "pelo menos 3 destes 12 mods".
+        <button :disabled="entrando" @click="entrar">{{ entrando ? 'janela aberta…' : 'Entrar no trade (opcional)' }}</button>
+        <span v-if="login?.expirou" class="aviso"> o site recusou a sessão guardada; entre de novo.</span></template>
+      <span class="muted small"> A senha vai só para o site oficial, numa janela do app; o app guarda só a sessão do site, cifrada pelo Windows, e "Sair" apaga.</span>
+    </p>
+    <p class="aviso small">Uma busca por clique (risco 7i aceito em 17/12): no mesmo clique, até 5 buscas para ajustar a soma mínima e 1 pedido por página de 10 anúncios, respeitando o limite do site.</p>
     <p v-if="rodando && prog" class="muted">{{ prog.etapa }}<template v-if="prog.total"> ({{ prog.feito ?? 0 }} de {{ prog.total }})</template>…</p>
     <p v-if="erro" class="erro">{{ erro }}</p>
 
     <template v-if="res">
       <p class="muted">
         {{ SLOT_PT[res.slot] ?? res.slot }} · alvo: {{ res.alvoNome }} · base do teste: {{ res.pesos.base }} ({{ res.pesos.baseDe }}) ·
-        {{ res.filtros }} mods na busca{{ res.contagem ? ' (pelo menos 3 deles)' : '' }} · soma mínima {{ res.minimo !== undefined ? numCurto(res.minimo) : 'sem' }}
+        {{ res.filtros }} mods na busca{{ res.contagem ? ' (pelo menos 3 deles)' : res.autenticado ? ' (soma ponderada, com login)' : '' }}{{ res.unicos ? ' · só únicos' : '' }} · soma mínima {{ res.minimo !== undefined ? numCurto(res.minimo) : 'sem' }}
         <template v-if="res.pesos.atualNome"> ({{ res.pesos.atualDe }}: {{ res.pesos.atualNome }})</template> ·
         {{ res.total ?? '?' }} à venda, {{ res.linhas.length }} calculados em {{ Math.round(res.ms / 1000) }} s
         <button v-if="res.url" @click="abrir(res.url)">Abrir a busca no site</button>
@@ -115,4 +129,5 @@ const abrir = (u?: string): void => { if (u) void window.app.abrirTrade(u) }
 .small { font-size: 0.8rem; }
 .aviso { color: #e0b84c; margin: 2px 0; }
 .erro { color: #e06c6c; }
+.login { margin: 4px 0; }
 </style>

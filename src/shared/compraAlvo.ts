@@ -83,12 +83,14 @@ export function pesosDosMods(r: PesoModsResult, pesos: Pesos): PesosDaPeca {
 }
 
 /**
- * Limite de filtros do grupo de soma. Com login, o site aceita complexidade 200 (o PoB usa até ~32 mods). O app não
- * usa login (sem cookie de sessão, regra de segurança), e sem login a soma ponderada com muitos mods volta "too
- * complex": o Guia do Exilado corta em 12. Se a soma com 12 ainda for recusada, a busca vira "pelo menos 3 destes 12"
- * (contagem), como no Guia do Exilado; a ordem final é sempre a do PoB, então a lista continua certa.
+ * Sem login, o site recusa a soma ponderada (conferido em 20/12/2026 no domínio novo: "Query is too complex ... Logging
+ * in will increase this limit." já com 4 mods). Sem login a busca é a contagem "pelo menos 3 destes 12" (como o Guia do
+ * Exilado). Com login (opcional, Leandro 20/12), a soma ponderada completa, com o limite de complexidade do PoB2
+ * (200 - 54 - 4 - 4 de base, 4 por mod: até 32); recusada por complexidade = 16, depois 12. A ordem final é sempre a
+ * do PoB, então a lista continua certa nos dois casos; o que muda é quais anúncios o site devolve.
  */
 export const MAX_FILTROS_PESO = 12
+export const MAX_FILTROS_LOGIN = 32
 
 export interface OpcoesBusca {
   liga: string
@@ -98,16 +100,28 @@ export interface OpcoesBusca {
   nivelMax?: number
   /** atributos exigidos máximos (os do personagem); ausente = sem filtro (opção, Leandro 20/12) */
   atributosMax?: { str?: number; dex?: number; int?: number }
+  /** só únicos (Leandro 20/12, como o Guia do Exilado); padrão = só não únicos, como o PoB */
+  unicos?: boolean
 }
 
 const arred = (v: number): number => Number(v.toPrecision(4))
 
-/** Corpo da busca do trade (POST /api/trade2/search), no formato do PoB2 (TradeQuery: sort statgroup.0 desc). */
-export function consultaPorPeso(p: PesosDaPeca, o: OpcoesBusca): { corpo: Record<string, unknown>; contagem: Record<string, unknown>; minimo?: number; filtros: number } {
-  const usados = p.mods.slice(0, MAX_FILTROS_PESO)
+export interface ConsultaPeso {
+  /** com login: soma ponderada com 32, 16 e 12 mods (a primeira que o site aceitar) */
+  comLogin: Record<string, unknown>[]
+  /** sem login: "pelo menos 3 destes 12" */
+  semLogin: Record<string, unknown>[]
+  minimo?: number
+  /** mods na soma completa e na contagem */
+  filtros: number
+  filtrosContagem: number
+}
+
+/** Corpo da busca do trade (POST /api/trade/search), no formato do PoB2 (TradeQuery: sort statgroup.0 desc). */
+export function consultaPorPeso(p: PesosDaPeca, o: OpcoesBusca): ConsultaPeso {
   const minimo = typeof p.somaAtual === 'number' && p.somaAtual > 0 ? arred(p.somaAtual * o.fracaoMinima) : undefined
   const filters: Record<string, unknown> = {
-    type_filters: { filters: { category: { option: p.categoria }, rarity: { option: 'nonunique' } } }
+    type_filters: { filters: { category: { option: p.categoria }, rarity: { option: o.unicos ? 'unique' : 'nonunique' } } }
   }
   const req: Record<string, { max: number }> = {}
   if (o.nivelMax && o.nivelMax > 0) req.lvl = { max: Math.floor(o.nivelMax) }
@@ -116,20 +130,28 @@ export function consultaPorPeso(p: PesosDaPeca, o: OpcoesBusca): { corpo: Record
     if (typeof v === 'number' && Number.isFinite(v) && v >= 0) req[k] = { max: Math.floor(v) }
   }
   if (Object.keys(req).length) filters.req_filters = { disabled: false, filters: req }
-  const query = {
-    status: { option: 'online' },
-    filters,
-    stats: [{ type: 'weight', ...(minimo !== undefined ? { value: { min: minimo } } : {}), filters: usados.map((m) => ({ id: m.id, value: { weight: arred(m.peso) } })) }]
+  const soma = (n: number) => {
+    const usados = p.mods.slice(0, n)
+    // a soma mínima vale para a peça inteira; com menos mods na busca, cai na mesma proporção (Guia do Exilado)
+    const min = minimo !== undefined ? arred(minimo * Math.min(1, n / Math.max(1, Math.min(MAX_FILTROS_LOGIN, p.mods.length)))) : undefined
+    return {
+      query: { status: { option: 'online' }, filters, stats: [{ type: 'weight', ...(min !== undefined ? { value: { min } } : {}), filters: usados.map((m) => ({ id: m.id, value: { weight: arred(m.peso) } })) }] },
+      sort: { 'statgroup.0': 'desc' }
+    }
   }
-  // reserva sem login: pelo menos 3 dos mods de maior peso, ordenado pelo 1º explícito (Guia do Exilado, trade-upgrade.cjs)
-  const top = usados.slice().sort((a, b) => Math.abs(b.peso) - Math.abs(a.peso))
+  const tamanhos = [...new Set([MAX_FILTROS_LOGIN, 16, MAX_FILTROS_PESO].map((n) => Math.min(n, p.mods.length)))]
+  // sem login: pelo menos 3 dos mods de maior ganho, ordenado pelo 1º explícito (Guia do Exilado, trade-upgrade.cjs)
+  const top = p.mods.slice(0, MAX_FILTROS_PESO)
   const primeiro = top.find((m) => m.id.startsWith('explicit.')) ?? top[0]
   const contagem = {
-    query: { ...query, stats: [{ type: 'count', value: { min: Math.max(1, Math.min(3, top.length)) }, filters: top.map((m) => ({ id: m.id })) }] },
+    query: { status: { option: 'online' }, filters, stats: [{ type: 'count', value: { min: Math.max(1, Math.min(3, top.length)) }, filters: top.map((m) => ({ id: m.id })) }] },
     sort: primeiro ? { [`stat.${primeiro.id}`]: 'desc' } : { price: 'asc' }
   }
-  return { corpo: { query, sort: { 'statgroup.0': 'desc' } }, contagem, minimo, filtros: usados.length }
+  return { comLogin: tamanhos.map(soma), semLogin: [contagem], minimo, filtros: Math.min(MAX_FILTROS_LOGIN, p.mods.length), filtrosContagem: top.length }
 }
+
+/** mod do anúncio: texto (API antiga) ou objeto com o texto em description (domínio novo, 20/12/2026) */
+export type ModAnuncio = string | { description?: string; flags?: Record<string, boolean> }
 
 /** Anúncio do trade (resposta do fetch), só o que o app usa */
 export interface AnuncioTrade {
@@ -140,7 +162,9 @@ export interface AnuncioTrade {
     properties?: { name: string; values: [string, number][] }[]
     requirements?: { name: string; values: [string, number][] }[]
     sockets?: unknown[]
-    enchantMods?: string[]; runeMods?: string[]; implicitMods?: string[]; explicitMods?: string[]; fracturedMods?: string[]; desecratedMods?: string[]; craftedMods?: string[]
+    enchantMods?: ModAnuncio[] | null; runeMods?: ModAnuncio[] | null; implicitMods?: ModAnuncio[] | null; explicitMods?: ModAnuncio[] | null
+    fracturedMods?: ModAnuncio[] | null; desecratedMods?: ModAnuncio[] | null; craftedMods?: ModAnuncio[] | null
+    pseudoMods?: ModAnuncio[] | null
   }
 }
 
@@ -175,12 +199,20 @@ export function itemDoAnuncio(a: AnuncioTrade): string | undefined {
   const rad = prop('Radius'), lim = prop('Limited to')
   if (rad) l.push(`Radius: ${rad}`)
   if (lim) l.push(`Limited to: ${lim}`)
-  const ench = it.enchantMods ?? [], runa = it.runeMods ?? [], impl = it.implicitMods ?? [], expl = it.explicitMods ?? []
+  // texto do mod com as marcas {flag} como o PoB2 (processLine); linha sem texto fica de fora
+  const linha = (m: ModAnuncio): string | undefined => {
+    if (typeof m === 'string') return limparTextoGgg(m)
+    if (!m || typeof m.description !== 'string') return undefined
+    const flags = Object.entries(m.flags ?? {}).filter(([, v]) => v).map(([k]) => `{${k}}`).join('')
+    return flags + limparTextoGgg(m.description)
+  }
+  const lista = (x: ModAnuncio[] | null | undefined) => (x ?? []).map(linha).filter((v): v is string => !!v)
+  const ench = lista(it.enchantMods), runa = lista(it.runeMods), impl = lista(it.implicitMods), expl = lista(it.explicitMods)
   l.push(`Implicits: ${ench.length + runa.length + impl.length}`)
-  for (const m of ench) l.push(`{enchant}${limparTextoGgg(m)}`)
-  for (const m of runa) l.push(`{enchant}{rune}${limparTextoGgg(m)}`)
-  for (const m of impl) l.push(limparTextoGgg(m))
-  for (const m of expl) l.push(limparTextoGgg(m))
+  for (const m of ench) l.push(`{enchant}${m}`)
+  for (const m of runa) l.push(`{enchant}{rune}${m}`)
+  for (const m of impl) l.push(m)
+  for (const m of expl) l.push(m)
   if (it.mirrored) l.push('Mirrored')
   if (it.doubleCorrupted) l.push('Twice Corrupted')
   else if (it.corrupted) l.push('Corrupted')
@@ -258,8 +290,12 @@ export interface CompraResultado {
   pesos: PesosDaPeca
   minimo?: number
   filtros: number
-  /** o site recusou a soma ponderada (sem login): a busca foi "pelo menos 3 destes mods" */
+  /** a busca foi "pelo menos 3 destes mods" (sem login o site recusa a soma ponderada) */
   contagem?: boolean
+  /** a busca foi com o login da pessoa no site (soma ponderada completa) */
+  autenticado?: boolean
+  /** só únicos */
+  unicos?: boolean
   total?: number
   /** endereço da mesma busca no site, para abrir */
   url?: string

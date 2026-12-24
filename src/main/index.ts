@@ -56,6 +56,7 @@ import type { KeyGate } from './input/KeyGate'
 import { Cambio } from './precos/Cambio'
 import { TradeApi } from './precos/TradeApi'
 import { CompraAlvo } from './precos/CompraAlvo'
+import { TradeLogin } from './precos/TradeLogin'
 import { idade, textoAnuncios, type TradeResultado } from '@shared/tradeLink'
 import type { BuscaDoItem } from './precos/buscaItem'
 import { acharPorNome, nomeEPilha, textoHora, textoTaxas, type CambioNomes } from '@shared/cambio'
@@ -173,6 +174,8 @@ function seloCambio(ci: CambioItem): SealContent {
 
 // Fase 6c: preços do trade no overlay (endereços fora da doc, risco 7i aceito pelo Leandro). Uma consulta por tecla.
 let tradeApi: TradeApi | undefined
+// login opcional no site do trade (Leandro 20/12): só a busca da fase 11 usa
+const tradeLogin = new TradeLogin((m) => log(m))
 // Fase 15c: build de referência (código do PoB ou etapa do .build), num motor separado. Fica só na memória.
 let refXml: string | undefined
 // Fase 11: comprar pela build de referência (pesos e "no alvo" na referência, "agora" na sua build)
@@ -182,7 +185,7 @@ const compra = new CompraAlvo({
   referencia: () => paralelo.guiaAtual() ?? (refXml ? { xml: refXml, nome: 'build de referência' } : undefined),
   settings: () => settings.get(),
   condicoes: (w, st) => condWorker(w, st),
-  trade: () => (tradeApi ??= new TradeApi(`poe2-app/${app.getVersion()}`)),
+  trade: () => (tradeApi ??= new TradeApi(`poe2-app/${app.getVersion()}`, fetch, Date.now, tradeLogin)),
   cambio: () => (settings.get().cambioLigado ? cambioInit()?.tabela(ligaAtual()) : undefined),
   liga: () => ligaAtual(),
   progresso: (p) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('compra:progresso', p) },
@@ -196,7 +199,7 @@ function linhasTrade(r: TradeResultado): string[] {
 }
 async function consultarTrade(record: EvaluationRecord, text?: string): Promise<void> {
   if (!record.trade) return
-  tradeApi ??= new TradeApi(`poe2-app/${app.getVersion()}`)
+  tradeApi ??= new TradeApi(`poe2-app/${app.getVersion()}`, fetch, Date.now, tradeLogin)
   const r = await tradeApi.consultar(record.trade.busca)
   record.tradeResultado = r
   mainWindow?.webContents.send('evaluation', record)
@@ -862,12 +865,15 @@ if (firstInstance) app.whenReady().then(() => {
     const x = (o && typeof o === 'object' ? o : {}) as Record<string, unknown>
     if (typeof x.slot !== 'string' || !x.slot) return { ok: false, error: 'escolha o lugar da peça' }
     try {
-      return { ok: true, value: await compra.buscar({ slot: x.slot, nivelDoPersonagem: x.nivelDoPersonagem !== false, atributosDoPersonagem: x.atributosDoPersonagem === true, max: typeof x.max === 'number' ? x.max : 100 }) }
+      return { ok: true, value: await compra.buscar({ slot: x.slot, nivelDoPersonagem: x.nivelDoPersonagem !== false, atributosDoPersonagem: x.atributosDoPersonagem === true, unicos: x.unicos === true, max: typeof x.max === 'number' ? x.max : 100 }) }
     } catch (err) {
       log(`compra pela referência: ${(err as Error).message}`)
       return { ok: false, error: ((err as Error).message.split('\n')[0] ?? '').replace(/^.*?\.lua:\d+: /, '') }
     }
   })
+  ipcMain.handle('trade:loginEstado', () => tradeLogin.estado())
+  ipcMain.handle('trade:entrar', () => tradeLogin.entrar(mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined))
+  ipcMain.handle('trade:sair', () => tradeLogin.sair())
   ipcMain.handle('compra:referencia', () => {
     const r = paralelo.guiaAtual() ?? (refXml ? { nome: 'build de referência' } : undefined)
     return r ? { nome: r.nome, guia: paralelo.ativo } : undefined

@@ -10,7 +10,7 @@ import { EngineProcess } from '../src/main/engine/EngineProcess'
 import { TradeApi } from '../src/main/precos/TradeApi'
 import { CompraAlvo } from '../src/main/precos/CompraAlvo'
 import {
-  consultaPorPeso, ganhoPorDivine, itemDoAnuncio, MAX_FILTROS_PESO, notasDaLista, ordenarCompra, pesosDosMods, precoEmDivine,
+  consultaPorPeso, ganhoPorDivine, itemDoAnuncio, MAX_FILTROS_LOGIN, MAX_FILTROS_PESO, notasDaLista, ordenarCompra, pesosDosMods, precoEmDivine,
   type AnuncioTrade, type LinhaCompra, type PesoModsResult
 } from '@shared/compraAlvo'
 import { evaluate, notaEntre } from '@shared/evaluate'
@@ -60,7 +60,7 @@ describe('fase 11: a conta', () => {
   it('a busca: soma ponderada com mínimo = metade da peça atual, categoria, não único, nível, ordem pela soma', () => {
     const q = consultaPorPeso(pd, { liga: 'Liga', fracaoMinima: 0.5, nivelMax: 40 })
     expect(q.minimo).toBeCloseTo(5)
-    expect(q.corpo).toMatchObject({
+    expect(q.comLogin[0]).toMatchObject({
       query: {
         status: { option: 'online' },
         filters: { type_filters: { filters: { category: { option: 'accessory.ring' }, rarity: { option: 'nonunique' } } }, req_filters: { filters: { lvl: { max: 40 } } } },
@@ -68,25 +68,36 @@ describe('fase 11: a conta', () => {
       },
       sort: { 'statgroup.0': 'desc' }
     })
-    const f = (q.corpo.query as { stats: { filters: { id: string; value: { weight: number } }[] }[] }).stats[0]!.filters
+    const f = (q.comLogin[0]!.query as { stats: { filters: { id: string; value: { weight: number } }[] }[] }).stats[0]!.filters
     expect(f.map((x) => x.id).sort()).toEqual(['explicit.a', 'explicit.b'])
     expect(f.find((x) => x.id === 'explicit.a')!.value.weight).toBeCloseTo(0.1)
   })
-  it('no máximo 12 filtros (sem login, como o Guia do Exilado) e a reserva "pelo menos 3 destes"', () => {
+  it('com login: soma com 32, 16 e 12 mods (mínimo na proporção); sem login: "pelo menos 3 destes 12"', () => {
     const muitos = { ...pd, mods: Array.from({ length: 50 }, (_, i) => ({ id: `e.${i}`, texto: '', linha: '', valor: 1, ganho: 50 - i, peso: 1 })) }
     const q = consultaPorPeso(muitos, { liga: 'L', fracaoMinima: 0.5 })
-    expect(q.filtros).toBe(MAX_FILTROS_PESO)
-    expect(MAX_FILTROS_PESO).toBe(12)
-    const st = (q.contagem.query as { stats: { type: string; value: { min: number }; filters: { id: string }[] }[] }).stats[0]!
+    expect(q.filtros).toBe(MAX_FILTROS_LOGIN)
+    expect(q.filtrosContagem).toBe(MAX_FILTROS_PESO)
+    const grupos = q.comLogin.map((c) => (c.query as { stats: { type: string; value: { min: number }; filters: unknown[] }[] }).stats[0]!)
+    expect(grupos.map((g) => g.filters.length)).toEqual([32, 16, 12])
+    expect(grupos.every((g) => g.type === 'weight')).toBe(true)
+    expect(grupos[0]!.value.min).toBeCloseTo(5)
+    expect(grupos[1]!.value.min).toBeCloseTo(2.5)
+    expect(q.semLogin).toHaveLength(1)
+    const contagem = q.semLogin[0]!
+    const st = (contagem.query as { stats: { type: string; value: { min: number }; filters: { id: string }[] }[] }).stats[0]!
     expect(st.type).toBe('count')
     expect(st.value.min).toBe(3)
     expect(st.filters.map((f) => f.id)).toEqual(muitos.mods.slice(0, 12).map((m) => m.id))
-    expect(q.contagem.sort).toEqual({ 'stat.e.0': 'desc' })
+    expect(contagem.sort).toEqual({ 'stat.e.0': 'desc' })
+  })
+  it('opção só únicos: raridade "unique" nas duas formas', () => {
+    const q = consultaPorPeso(pd, { liga: 'L', fracaoMinima: 0.5, unicos: true })
+    for (const c of [...q.comLogin, ...q.semLogin]) expect((c.query as { filters: { type_filters: { filters: { rarity: { option: string } } } } }).filters.type_filters.filters.rarity.option).toBe('unique')
   })
   it('opção: atributo exigido até o do personagem (str/dex/int no filtro de requisito)', () => {
     const q = consultaPorPeso(pd, { liga: 'L', fracaoMinima: 0.5, nivelMax: 40, atributosMax: { str: 120.6, dex: 55, int: undefined } })
-    expect((q.corpo.query as { filters: { req_filters: unknown } }).filters.req_filters).toEqual({ disabled: false, filters: { lvl: { max: 40 }, str: { max: 120 }, dex: { max: 55 } } })
-    expect((consultaPorPeso(pd, { liga: 'L', fracaoMinima: 0.5 }).corpo.query as { filters: Record<string, unknown> }).filters.req_filters).toBeUndefined()
+    expect((q.comLogin[0]!.query as { filters: { req_filters: unknown } }).filters.req_filters).toEqual({ disabled: false, filters: { lvl: { max: 40 }, str: { max: 120 }, dex: { max: 55 } } })
+    expect((consultaPorPeso(pd, { liga: 'L', fracaoMinima: 0.5 }).comLogin[0]!.query as { filters: Record<string, unknown> }).filters.req_filters).toBeUndefined()
   })
   it('peça de hoje que não soma nada: busca sem mínimo', () => {
     expect(consultaPorPeso({ ...pd, somaAtual: 0 }, { liga: 'L', fracaoMinima: 0.5 }).minimo).toBeUndefined()
@@ -96,6 +107,11 @@ describe('fase 11: a conta', () => {
     a.item!.implicitMods = ['+8% to [Resistances|Cold Resistance]']
     a.item!.corrupted = true
     expect(itemDoAnuncio(a)).toBe('Rarity: RARE\nAnel 1\nGold Ring\nItem Level: 80\nLevelReq: 40\nImplicits: 1\n+8% to Cold Resistance\n+40 to maximum Life\n+20% to Fire Resistance\nCorrupted')
+  })
+  it('anúncio real do domínio novo (20/12/2026): mods como objetos com description', () => {
+    const real = JSON.parse(readFileSync(resolve(__dirname, 'fixtures/trade-fetch-1.0.json'), 'utf8')) as { result: AnuncioTrade[] }
+    expect(itemDoAnuncio(real.result[0]!)).toBe('Rarity: RARE\nPlague Coil\nAmethyst Ring\nItem Level: 75\nLevelReq: 60\nImplicits: 1\n+8% to Chaos Resistance\nAdds 11 to 18 Physical Damage to Attacks\nAdds 26 to 44 Fire damage to Attacks\n+27 to Dexterity')
+    expect(real.result.every((a) => itemDoAnuncio(a))).toBe(true)
   })
   it('preço em divine: divine direto; exalted e chaos pelo par direto do câmbio; outra moeda = sem dado', () => {
     const nomes = (JSON.parse(readFileSync(resolve(root, 'data/cambio/nomes.json'), 'utf8')) as { itens: CambioNomes }).itens
@@ -176,11 +192,7 @@ describe.skipIf(!hasTestEngine())('fase 11: a busca inteira (trade de mentira, s
     const headers = new Headers({ 'x-rate-limit-rules': 'Ip', 'x-rate-limit-ip': '12:4:10', 'x-rate-limit-ip-state': '1:4:0' })
     const fetchFn = (async (url: string, init?: { body?: string }) => {
       pedidos.push({ url, body: init?.body ? JSON.parse(init.body) : undefined })
-      if (url.includes('/api/trade2/search/')) {
-        // sem login o site recusa a soma ponderada: o app tenta a contagem na mesma ação
-        if ((JSON.parse(init!.body!) as { query: { stats: { type: string }[] } }).query.stats[0]!.type === 'weight') return new Response(JSON.stringify({ error: { code: 2, message: 'Query is too complex.' } }), { status: 400, headers })
-        return new Response(JSON.stringify({ id: 'abc', result: ['r1', 'r2', 'r3'], total: 3 }), { status: 200, headers })
-      }
+      if (url.includes('/api/trade/search/')) return new Response(JSON.stringify({ id: 'abc', result: ['r1', 'r2', 'r3'], total: 3 }), { status: 200, headers })
       return new Response(JSON.stringify({ result: anuncios }), { status: 200, headers })
     }) as unknown as typeof fetch
     const trade = new TradeApi('teste', fetchFn)
@@ -192,19 +204,19 @@ describe.skipIf(!hasTestEngine())('fase 11: a busca inteira (trade de mentira, s
       progresso: (p) => progresso.push(p.etapa), log: () => undefined
     })
     const r = await c.buscar({ slot: 'Ring 1', nivelDoPersonagem: true, max: 100 })
-    // soma ponderada recusada (sem login) + contagem aceita + 1 página (3 anúncios), no site em inglês
-    expect(pedidos.length).toBe(3)
-    expect(pedidos[0]!.url).toBe('https://www.pathofexile.com/api/trade2/search/poe2/Liga%20Teste')
-    const corpo = pedidos[0]!.body as { query: { stats: { type: string; filters: unknown[] }[]; filters: { req_filters: { filters: { lvl: { max: number } } } } }; sort: unknown }
-    expect(corpo.query.stats[0]!.type).toBe('weight')
+    // sem login: a contagem "pelo menos 3 destes" direto; poucos resultados = a contagem desce (3 -> 2 -> 1); 1 página
+    expect(pedidos.map((x) => x.url.includes('/search/') ? 'busca' : 'página')).toEqual(['busca', 'busca', 'busca', 'página'])
+    expect(pedidos[0]!.url).toBe('https://pathofexile2.com/api/trade/search/poe2/Liga%20Teste')
+    const corpo = pedidos[0]!.body as { query: { stats: { type: string; value: { min: number }; filters: unknown[] }[]; filters: { req_filters: { filters: { lvl: { max: number } } } } }; sort: unknown }
+    expect(corpo.query.stats[0]!.type).toBe('count')
     expect(corpo.query.stats[0]!.filters.length).toBe(r.filtros)
     expect(corpo.query.filters.req_filters.filters.lvl.max).toBe(96)
-    expect(corpo.sort).toEqual({ 'statgroup.0': 'desc' })
-    expect((pedidos[1]!.body as { query: { stats: { type: string }[] } }).query.stats[0]!.type).toBe('count')
+    expect((pedidos[2]!.body as typeof corpo).query.stats[0]!.value.min).toBe(1)
     expect(r.contagem).toBe(true)
+    expect(r.autenticado).toBe(false)
     expect(r.minimo).toBeUndefined()
-    expect(r.avisos.some((a) => a.includes('pelo menos 3'))).toBe(true)
-    expect(r.url).toBe('https://br.pathofexile.com/trade2/search/poe2/Liga%20Teste/abc')
+    expect(r.avisos.some((a) => a.includes('pelo menos 1 destes'))).toBe(true)
+    expect(r.url).toBe('https://pathofexile2.com/br/trade/search/poe2/Liga%20Teste/abc')
     expect(r.semReferencia).toBe(false)
     expect(r.linhas).toHaveLength(3)
     for (const l of r.linhas) {
@@ -223,4 +235,85 @@ describe.skipIf(!hasTestEngine())('fase 11: a busca inteira (trade de mentira, s
     c.fechar()
     expect(progresso).toContain('buscando no trade')
   }, 600000)
+})
+
+describe('fase 11: login opcional e ajuste da soma mínima (trade de mentira)', () => {
+  const headers = () => new Headers({ 'x-rate-limit-rules': 'Ip', 'x-rate-limit-ip': '30:4:10', 'x-rate-limit-ip-state': '1:4:0' })
+  const corpoPeso = (min: number) => ({ query: { stats: [{ type: 'weight', value: { min }, filters: [{ id: 'explicit.a', value: { weight: 1 } }] }] }, sort: { 'statgroup.0': 'desc' } })
+  const corpoConta = { query: { stats: [{ type: 'count', value: { min: 3 }, filters: [{ id: 'explicit.a' }] }] }, sort: { 'stat.explicit.a': 'desc' } }
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => `i${i}`)
+  const pagina = (url: string, soma?: (i: number) => number) => {
+    const lista = decodeURIComponent(url.split('/fetch/')[1]!.split('?')[0]!).split(',')
+    return new Response(JSON.stringify({ result: lista.map((id) => ({ id, item: { pseudoMods: soma ? [`Sum: ${soma(Number(id.slice(1)))}`] : undefined } })) }), { headers: headers() })
+  }
+  it('com login: soma ponderada pela sessão da pessoa; poucos resultados = metade do mínimo até chegar perto de 100', async () => {
+    const pedidos: { url: string; min?: number; login: boolean }[] = []
+    const mk = (login: boolean) => (async (url: string, init?: { body?: string }) => {
+      const min = init?.body ? (JSON.parse(init.body) as ReturnType<typeof corpoPeso>).query.stats[0]!.value.min : undefined
+      pedidos.push({ url, min, login })
+      if (url.includes('/search/')) return new Response(JSON.stringify({ id: `q${min}`, result: ids(min! >= 10 ? 20 : 150), total: min! >= 10 ? 20 : 150 }), { headers: headers() })
+      return pagina(url)
+    }) as unknown as typeof fetch
+    let expirou = false
+    const api = new TradeApi('t', mk(false), Date.now, { fetchComLogin: async () => mk(true), expirou: () => { expirou = true } })
+    const r = await api.buscarPorPeso('L', { comLogin: [corpoPeso(20)], semLogin: [corpoConta] }, 100)
+    expect(r.ok).toBe(true)
+    expect(r.autenticado).toBe(true)
+    expect(r.tipo).toBe('weight')
+    expect(expirou).toBe(false)
+    expect(pedidos.filter((x) => x.url.includes('/search/')).map((x) => x.min)).toEqual([20, 10, 5])
+    expect(pedidos.every((x) => x.login)).toBe(true)
+    expect(r.minimoFinal).toBe(5)
+    expect(r.anuncios).toHaveLength(100)
+  })
+  it('10.000 ou mais: o mínimo sobe até a metade do caminho para a maior soma', async () => {
+    const mins: number[] = []
+    const f = (async (url: string, init?: { body?: string }) => {
+      if (url.includes('/search/')) {
+        const min = (JSON.parse(init!.body!) as ReturnType<typeof corpoPeso>).query.stats[0]!.value.min
+        mins.push(min)
+        return new Response(JSON.stringify({ id: `q${min}`, result: ids(100), total: min < 50 ? 10000 : 400 }), { headers: headers() })
+      }
+      return pagina(url, (i) => 100 - i)
+    }) as unknown as typeof fetch
+    const api = new TradeApi('t', f, Date.now, { fetchComLogin: async () => f, expirou: () => undefined })
+    const r = await api.buscarPorPeso('L', { comLogin: [corpoPeso(10)], semLogin: [corpoConta] }, 100)
+    // maior soma 100: (100 + 10) / 2 = 55 -> 400 resultados, para
+    expect(mins).toEqual([10, 55])
+    expect(r.total).toBe(400)
+    expect(r.anuncios).toHaveLength(100)
+  })
+  it('login recusado pelo site (401): para de mandar o cookie e busca sem login na mesma ação', async () => {
+    let expirou = false
+    const comLogin = (async () => new Response(JSON.stringify({ error: { message: 'Unauthorized' } }), { status: 401, headers: headers() })) as unknown as typeof fetch
+    const anon = (async (url: string) => url.includes('/search/')
+      ? new Response(JSON.stringify({ id: 'x', result: ids(30), total: 30 }), { headers: headers() })
+      : pagina(url)) as unknown as typeof fetch
+    const api = new TradeApi('t', anon, Date.now, { fetchComLogin: async () => comLogin, expirou: () => { expirou = true } })
+    const r = await api.buscarPorPeso('L', { comLogin: [corpoPeso(10)], semLogin: [corpoConta] }, 100)
+    expect(expirou).toBe(true)
+    expect(r.ok).toBe(true)
+    expect(r.sessaoExpirou).toBe(true)
+    expect(r.autenticado).toBe(false)
+    expect(r.tipo).toBe('count')
+    expect(r.anuncios).toHaveLength(30)
+  })
+  it('com login e soma complexa demais: tenta a forma menor (32 -> 16)', async () => {
+    const tamanhos: number[] = []
+    const f = (async (url: string, init?: { body?: string }) => {
+      if (url.includes('/search/')) {
+        const n = (JSON.parse(init!.body!) as { query: { stats: { filters: unknown[] }[] } }).query.stats[0]!.filters.length
+        tamanhos.push(n)
+        if (n > 16) return new Response(JSON.stringify({ error: { code: 2, message: 'Query is too complex. Please reduce the amount of filters used.' } }), { status: 400, headers: headers() })
+        return new Response(JSON.stringify({ id: 'y', result: ids(100), total: 500 }), { headers: headers() })
+      }
+      return pagina(url)
+    }) as unknown as typeof fetch
+    const big = (n: number) => ({ query: { stats: [{ type: 'weight', value: { min: 1 }, filters: Array.from({ length: n }, (_, i) => ({ id: `e${i}`, value: { weight: 1 } })) }] } })
+    const api = new TradeApi('t', f, Date.now, { fetchComLogin: async () => f, expirou: () => undefined })
+    const r = await api.buscarPorPeso('L', { comLogin: [big(32), big(16)], semLogin: [corpoConta] }, 100)
+    expect(tamanhos).toEqual([32, 16])
+    expect(r.autenticado).toBe(true)
+    expect(r.usada).toBe(1)
+  })
 })

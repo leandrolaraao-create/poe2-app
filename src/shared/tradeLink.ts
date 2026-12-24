@@ -1,6 +1,8 @@
 // Fase 6b: abrir a busca do item no site oficial do trade, no navegador da pessoa.
 // O app NÃO consulta o trade: só monta o endereço da página de busca com os filtros e o navegador abre.
-// Endereço da página: https://www.pathofexile.com/trade2/search/poe2/<liga>?q=<busca em JSON> (br. no cliente pt).
+// 0.1.89: a GGG passou o trade do PoE2 para o domínio próprio em 18/12/2026 (o antigo devolve 403; conferido em 20/12).
+// Página: https://pathofexile2.com/trade/search/poe2/<liga>?q=<busca> (cliente pt: /br/trade/...). API: /api/trade.
+// O idioma dos nomes na API vem do cabeçalho Accept-Language (não há mais o subdomínio br.).
 // Os ids dos mods são os das listas oficiais do trade (data/trade2/stats-*.json).
 
 export interface FiltroTrade {
@@ -23,10 +25,15 @@ export interface BuscaTrade {
   filtros: FiltroTrade[]
 }
 
-export const SITE_TRADE: Record<'pt' | 'en', string> = {
-  en: 'https://www.pathofexile.com',
-  pt: 'https://br.pathofexile.com'
+/** site do trade e a página de busca por idioma */
+export const SITE_TRADE = 'https://pathofexile2.com'
+export const API_TRADE = `${SITE_TRADE}/api/trade`
+export const PAGINA_TRADE: Record<'pt' | 'en', string> = {
+  en: `${SITE_TRADE}/trade`,
+  pt: `${SITE_TRADE}/br/trade`
 }
+/** idioma dos nomes (base, único) que a API lê na busca e devolve no fetch */
+export const IDIOMA_TRADE: Record<'pt' | 'en', string> = { en: 'en-US,en;q=0.9', pt: 'pt-BR' }
 
 /** Valor mínimo da busca: média dos valores da linha × fração (ex.: 0,8), para baixo. Negativo fica sem mínimo. */
 export function minimoBusca(valores: number[], fracao: number): number | undefined {
@@ -51,14 +58,14 @@ export function consultaTrade(b: BuscaTrade): object {
 }
 
 export function urlTrade(b: BuscaTrade): string {
-  return `${SITE_TRADE[b.lang]}/trade2/search/poe2/${encodeURIComponent(b.liga)}?q=${encodeURIComponent(JSON.stringify(consultaTrade(b)))}`
+  return `${PAGINA_TRADE[b.lang]}/search/poe2/${encodeURIComponent(b.liga)}?q=${encodeURIComponent(JSON.stringify(consultaTrade(b)))}`
 }
 
 /** Só abre endereços do trade oficial (proteção do shell.openExternal). */
 export function urlTradeValida(u: string): boolean {
   try {
     const x = new URL(u)
-    return x.protocol === 'https:' && (x.hostname === 'www.pathofexile.com' || x.hostname === 'br.pathofexile.com') && x.pathname.startsWith('/trade2/')
+    return x.protocol === 'https:' && x.hostname === 'pathofexile2.com' && /^\/(?:br\/)?trade\//.test(x.pathname)
   } catch { return false }
 }
 

@@ -3,10 +3,10 @@
 // ("agora"). O motor da referência fica aberto para o Ctrl+C dar a nota no alvo sem recarregar a build a cada tecla.
 import { EngineProcess, type EnginePaths } from '../engine/EngineProcess'
 import type { AppSettings } from '@shared/ipc'
-import type { CambioTabela } from '@shared/cambio'
+import { numCurto, type CambioTabela } from '@shared/cambio'
 import { evaluate } from '@shared/evaluate'
 import { pesosDe } from '@shared/nota'
-import { SITE_TRADE } from '@shared/tradeLink'
+import { PAGINA_TRADE } from '@shared/tradeLink'
 import {
   consultaPorPeso, ganhoPorDivine, itemDoAnuncio, notasDaLista, pesosDosMods, precoEmDivine,
   type CompraProgresso, type CompraResultado, type LinhaCompra
@@ -34,6 +34,8 @@ export interface OpcoesCompra {
   nivelDoPersonagem: boolean
   /** filtra Força/Destreza/Inteligência exigidas pelos atributos do personagem (opção, desligada por padrão) */
   atributosDoPersonagem?: boolean
+  /** só únicos (Leandro 20/12) */
+  unicos?: boolean
   /** máximo de anúncios (1 a 100) */
   max: number
 }
@@ -99,15 +101,17 @@ export class CompraAlvo {
       const pd = pesosDosMods(pm, pesos)
       if (!pd.mods.length) throw new Error('nenhum mod rende nesse lugar na build de referência: sem busca')
       if (pd.somaAtual === undefined || pd.somaAtual <= 0) avisos.push('A peça de hoje não soma nada pelos pesos: a busca vai sem soma mínima.')
-      const q = consultaPorPeso(pd, { liga, fracaoMinima: 0.5, nivelMax: o.nivelDoPersonagem ? nivel : undefined, atributosMax })
+      const q = consultaPorPeso(pd, { liga, fracaoMinima: 0.5, nivelMax: o.nivelDoPersonagem ? nivel : undefined, atributosMax, unicos: o.unicos })
       this.d.progresso({ etapa: 'buscando no trade' })
-      const r = await this.d.trade().buscarPorPeso(liga, [q.corpo, q.contagem], Math.max(1, Math.min(100, Math.floor(o.max) || 100)), (feito, total) => this.d.progresso({ etapa: 'baixando os anúncios', feito, total }))
+      const r = await this.d.trade().buscarPorPeso(liga, { comLogin: q.comLogin, semLogin: q.semLogin }, Math.max(1, Math.min(100, Math.floor(o.max) || 100)), true, (feito: number, total: number) => this.d.progresso({ etapa: 'baixando os anúncios', feito, total }))
+      if (r.sessaoExpirou) avisos.push('O site recusou o seu login guardado (sessão expirada): a busca foi sem login. Entre de novo na aba Preços.')
       if (!r.ok) throw new Error(r.erro ?? 'o trade não respondeu')
-      const contagem = r.usada === 1
-      if (contagem) avisos.push(`O site recusou a soma ponderada sem login (complexa demais): a busca foi "pelo menos 3 destes ${q.filtros} mods", sem soma mínima. A ordem abaixo continua a do PoB.`)
+      const contagem = r.tipo === 'count'
+      if (contagem) avisos.push(`Sem login o site não aceita a soma ponderada: a busca foi "pelo menos ${r.minimoFinal ?? 3} destes ${q.filtrosContagem} mods", sem soma mínima. A ordem abaixo continua a do PoB. Com o login no trade (aba Preços), a busca usa a soma completa.`)
+      else if (r.autenticado) avisos.push(`Com o seu login: soma ponderada com ${q.filtros} mods${r.minimoFinal !== undefined ? `, soma mínima final ${numCurto(r.minimoFinal)}` : ''}${(r.buscas ?? 1) > 1 ? ` (${(r.buscas ?? 1) - 1} ajuste(s) do mínimo para chegar perto de ${Math.min(100, o.max)} anúncios)` : ''}.`)
       if (r.parcial) avisos.push(`Parou em ${r.parcial.pegos} de ${r.parcial.ids} anúncios: ${r.parcial.motivo}. Clique de novo depois.`)
       const lang = st.gameTerms === 'en' ? 'en' : 'pt'
-      const url = r.id ? `${SITE_TRADE[lang]}/trade2/search/poe2/${encodeURIComponent(liga)}/${r.id}` : undefined
+      const url = r.id ? `${PAGINA_TRADE[lang]}/search/poe2/${encodeURIComponent(liga)}/${r.id}` : undefined
       const itens = r.anuncios.map((a) => ({ a, raw: itemDoAnuncio(a) }))
       const raws = itens.map((x) => x.raw ?? '')
       this.d.progresso({ etapa: 'calculando cada anúncio no alvo', feito: 0, total: raws.length })
@@ -135,7 +139,7 @@ export class CompraAlvo {
       if (!tabela) avisos.push('Sem o câmbio oficial: preço em divine só para quem pediu em divine (ligue o câmbio na aba Preços).')
       const ms = Date.now() - t0
       this.d.log(`compra pela referência: ${o.slot}, ${pd.mods.length} mods com peso, ${linhas.length} anúncio(s) de ${r.total ?? '?'} em ${ms} ms`)
-      return { slot: o.slot, alvoNome: ref?.nome ?? 'sua build', semReferencia, pesos: pd, minimo: contagem ? undefined : q.minimo, filtros: q.filtros, contagem, total: r.total, url, linhas, avisos, ms }
+      return { slot: o.slot, alvoNome: ref?.nome ?? 'sua build', semReferencia, pesos: pd, minimo: contagem ? undefined : r.minimoFinal ?? q.minimo, filtros: contagem ? q.filtrosContagem : q.filtros, contagem, autenticado: r.autenticado, unicos: o.unicos, total: r.total, url, linhas, avisos, ms }
     } finally {
       this.ocupado = false
       wAlvo?.stop()
