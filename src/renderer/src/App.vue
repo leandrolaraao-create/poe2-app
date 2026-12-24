@@ -319,9 +319,22 @@ async function saveSettings(): Promise<void> {
   settings.value = await window.app.setSettings(JSON.parse(JSON.stringify(settings.value)))
   // idioma dos termos do jogo mudou: a tela recarrega para todos os nomes saírem no idioma novo
   if (settings.value.gameTerms !== antes) { location.reload(); return }
-  savedMsg.value = 'salvo'
+  savedMsg.value = '✓ salvo'
   setTimeout(() => (savedMsg.value = ''), 1500)
 }
+
+// U4 (simplificação 24/12): Configurações e Critérios salvam sozinhos ao mudar (antes a troca se perdia sem "Salvar").
+// Só o que a pessoa muda nessas abas: quando o app troca o objeto inteiro (resposta do motor), vira a nova base.
+let salvoJson = ''
+let salvarTimer: ReturnType<typeof setTimeout> | undefined
+watch(settings, (v) => { salvoJson = JSON.stringify(v) })
+watch(settings, (v) => {
+  if (!v || (tab.value !== 'config' && tab.value !== 'criterios')) return
+  const j = JSON.stringify(v)
+  if (j === salvoJson) return
+  clearTimeout(salvarTimer)
+  salvarTimer = setTimeout(() => { salvoJson = j; void saveSettings() }, 600)
+}, { deep: true })
 
 onMounted(async () => {
   void refreshStatus()
@@ -540,11 +553,13 @@ onMounted(async () => {
       <h2>Critérios do ranking da janela de análise</h2>
       <p class="muted">Quem quebra algo da build fica sempre abaixo. Depois, cada slot usa primeiro os critérios próprios dele (se tiver) e em seguida os gerais, na ordem. O app só passa ao próximo critério quando empata no anterior.</p>
       <h3>Nota do item</h3>
-      <p class="muted">
+      <details class="como"><summary>Como o app conta?</summary>
+<p class="muted">
         Nota = peso do dano × variação % do dano por segundo + peso da defesa × variação % dos golpes do alvo aguentados (os dois números são do PoB,
         contra o alvo escolhido). Resistência abaixo do limite e arma já entram nesses números, sem peso a mais. Aparece no selo, na janela de análise
         e no card de cada item, com a conta. Para o ranking usar a nota, deixe "Nota do item" no topo dos critérios.
       </p>
+    </details>
       <label>Objetivo:
         <select v-model="settings.notaObjetivo">
           <option v-for="o in OBJETIVOS" :key="o.id" :value="o.id">{{ o.label }}</option>
@@ -578,7 +593,7 @@ onMounted(async () => {
       <h3>2. Critérios por slot</h3>
       <p class="muted">Um para cada slot do seu personagem{{ build ? '' : ' (importe o personagem para ver os slots dele)' }}. Ex.: Botas com "Velocidade de movimento" ficam: não quebra › velocidade › gerais.</p>
       <SlotCriteria v-model="settings.rankOrderBySlot" :slots="charSlots" :general="settings.rankOrder" />
-      <p><button class="pri" @click="saveSettings">Salvar critérios</button> <span class="muted">{{ savedMsg }}</span></p>
+      <p class="muted">As mudanças são salvas sozinhas. <span class="ganho">{{ savedMsg }}</span></p>
     </section>
       </div>
       <div v-show="tab === 'precos'" class="pane" data-aba="precos">
@@ -623,7 +638,7 @@ onMounted(async () => {
         (o ranking é recalculado com ela). Aperte a mesma tecla para terminar; a posição fica salva.
       </p>
       <p class="muted">Os números ficam onde o mouse estava na tecla. Se você mexer o item ou trocar de aba, apague com esta tecla.</p>
-      <button @click="saveSettings">Salvar</button> <span class="muted">{{ savedMsg }}</span>
+      <p class="muted">As mudanças são salvas sozinhas. <span class="ganho">{{ savedMsg }}</span></p>
       <p class="muted">O título da janela vale a partir da próxima vez que o app abrir.</p>
     </section>
       </div>
@@ -749,6 +764,7 @@ onMounted(async () => {
 </template>
 
 <style>
+.como > summary { cursor: pointer; color: var(--frio); font-size: 12.5px; margin: 4px 0; }
 .selo-montada { margin: 0 0 8px; padding: 5px 12px; border: 1px solid var(--ouro); border-radius: 4px; background: rgba(201, 164, 92, 0.12); font-size: 13px; }
 .selo-montada button { margin-left: 10px; }
 .ajustes > summary { cursor: pointer; }

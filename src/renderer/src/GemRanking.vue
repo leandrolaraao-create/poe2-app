@@ -71,7 +71,8 @@ async function cancel(): Promise<void> {
       Mostra o que é <b>possível no nível e nos atributos do seu personagem</b>, não as gemas que você tem (o app não
       sabe quais estão na sua bolsa ou baú).
     </p>
-    <p class="muted">
+    <details class="como"><summary>Como o app conta?</summary>
+<p class="muted">
       Entram só gemas que o seu personagem pode usar: habilidade cujo tier (I, III, V… na lapidação) cabe no maior nível de
       gema que o seu nível libera, e suporte cujo tier cabe no nível da gema de suporte bruta (o suporte não pede nível
       de personagem no jogo; o padrão usa o mesmo nível das gemas de habilidade, e você pode trocar).
@@ -80,6 +81,7 @@ async function cancel(): Promise<void> {
       habilidades que vêm de item ficam de fora. Habilidades sem dano por segundo no PoB (auras, maldições) não entram. Roda num motor
       separado: o Ctrl+C continua funcionando enquanto calcula.
     </p>
+    </details>
     <div class="opts">
       <label><input v-model="mode" type="radio" value="rapido" :disabled="busy" /> <b>Rápido</b> (menos de 1 minuto)</label>
       <label><input v-model="mode" type="radio" value="completo" :disabled="busy" /> <b>Completo</b> (alguns minutos)</label>
@@ -232,4 +234,5 @@ async function cancel(): Promise<void> {
 .outras { margin-top: 6px; font-size: .9em; color: #9a9184; }
 .perda { color: #f2884b; }
 .aviso { color: #e8cd8e; }
+.como > summary { cursor: pointer; color: var(--frio); font-size: 12.5px; margin: 4px 0; }
 </style>
