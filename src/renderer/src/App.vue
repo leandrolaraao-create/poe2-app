@@ -13,7 +13,7 @@ import { hotKeyLabel } from '@shared/hotkeys'
 import { NOTA_DEFESAS, RESIST_PENALTIES, type NodeGainRow, type AppSettings, type Diagnostics, type EngineStatus, type EvaluationRecord, type ImportResult, type Result } from '@shared/ipc'
 import type { SkillList } from '@shared/engine'
 import { formatSource, formatStat } from './format'
-import { gameNum } from '@shared/numFormat'
+import { gameNum, setNumeroExato } from '@shared/numFormat'
 import { danoPartesView } from '@shared/danoAlvo'
 import EvaluationCard from './EvaluationCard.vue'
 import SupportRanking from './SupportRanking.vue'
@@ -35,6 +35,7 @@ import { provide } from 'vue'
 import Pacotes from './Pacotes.vue'
 import Propagacao from './Propagacao.vue'
 import CriarPassos from './CriarPassos.vue'
+import PrimeiraVez from './PrimeiraVez.vue'
 import Varredura from './Varredura.vue'
 import Precos from './Precos.vue'
 import { motivoPt } from '@shared/motivoPt'
@@ -65,8 +66,11 @@ const TABS: { id: Tab; label: string; icon: string; grupo: Grupo }[] = [
 ]
 const tab = ref<Tab>('inicio')
 const abaNome = (id: Tab): string => TABS.find((t) => t.id === id)?.label ?? id
+/** U3: o assistente da primeira vez some depois de usado ou pulado */
+const assistenteFeito = ref(localStorage.getItem('assistenteFeito') === '1')
+watch(assistenteFeito, (v) => localStorage.setItem('assistenteFeito', v ? '1' : '0'))
 const mostrarAvancado = ref(localStorage.getItem('mostrarAvancado') === '1')
-watch(mostrarAvancado, (v) => localStorage.setItem('mostrarAvancado', v ? '1' : '0'))
+watch(mostrarAvancado, (v) => { localStorage.setItem('mostrarAvancado', v ? '1' : '0'); setNumeroExato(v) }, { immediate: true })
 const abaAvancada = computed(() => TABS.find((t) => t.id === tab.value)?.grupo === 'avancado')
 // a barra de erro era de uma ação de outra aba e ficava em todas as abas: some ao trocar de aba
 watch(tab, () => { error.value = ''; linkColado.value = undefined })
@@ -179,6 +183,14 @@ async function refreshStatus(): Promise<void> {
   const waiting = status.value.state === 'iniciando' || status.value.state === 'parado' || (status.value.state === 'pronto' && !status.value.update)
   // O resultado da procura por versão nova do PoB chega depois; para de perguntar depois de ~2 minutos.
   if (waiting && polls++ < 120) setTimeout(refreshStatus, 1000)
+}
+
+async function voltarPersonagem(): Promise<void> {
+  busy.value = true
+  error.value = ''
+  const r = await window.app.montarVoltar()
+  busy.value = false
+  await applyImport(r)
 }
 
 async function chooseFile(): Promise<void> {
@@ -346,10 +358,16 @@ onMounted(async () => {
         <button v-for="t in TABS.filter((x) => x.grupo === 'avancado')" :key="t.id" class="chip" :class="{ on: tab === t.id }" @click="tab = t.id">{{ t.icon }} {{ t.label }}</button>
       </nav>
     </header>
+    <!-- U4: build montada no app × personagem importado, à vista em todas as abas -->
+    <div v-if="build?.source.kind === 'montada'" class="selo-montada">
+      🛠 Você está vendo uma <b>build montada no app</b>, não o personagem importado: o Ctrl+C compara os itens com ela.
+      <button :disabled="busy" @click="voltarPersonagem">Voltar ao meu personagem</button>
+    </div>
     <p v-if="error" class="erro barra">{{ error }} <button class="x" @click="error = ''">✕</button></p>
     <div class="corpo">
     <div class="frame conteudo">
       <div v-show="tab === 'inicio'" class="pane" data-aba="inicio">
+        <PrimeiraVez v-if="!build && !assistenteFeito && status.state === 'pronto'" @build="(r) => { assistenteFeito = true; void applyImport(r) }" @fechar="assistenteFeito = true" @colar="tab = 'personagem'" />
         <Inicio :tem-personagem="!!build" :personagem="build ? `${build.summary.className} ${build.summary.ascendancy ?? ''} · nível ${build.summary.level ?? 'sem dado'}` : undefined"
           :motor="status.state" :tecla-janela="settings?.panelKey ? hotKeyLabel(settings.panelKey) : undefined" :ctrl-c="settings?.copyKeys.ctrlC !== false"
           @ir="(t) => (tab = t as Tab)" @guia="irParaGuia" />
@@ -675,6 +693,9 @@ onMounted(async () => {
         <template v-for="e in estagiosLista" :key="e.nome"><br />{{ gemPt(e.nome) ?? e.nome }}: contada com {{ e.estagios }} estágios (canalização cheia), como o painel do jogo.</template>
         <template v-if="build.summary.manaCheia"><br />Contada com a mana cheia, como o painel do jogo (conta o que pede mana acima de 90%, como o Zênite).</template>
       </div>
+      <!-- U4: escolhas de especialista recolhidas para quem chega; abertas com "Avançado" ligado -->
+      <details class="ajustes" :open="mostrarAvancado || undefined">
+        <summary class="lbl">Ajustes das contas</summary>
       <label class="mini comojogo" title="Desligado: o mínimo do PoB (1 estágio, sem tempo de canalização, mana cheia só se marcada no PoB). Ligado: habilidades com estágios no máximo e mana cheia, como o painel do jogo, para comparar os números com o jogo. Caixa de mana cheia marcada ou desmarcada no PoB é respeitada. Vale para o app inteiro.">
         <input type="checkbox" :checked="settings?.comoNoJogo === true" @change="setComoNoJogo(($event.target as HTMLInputElement).checked)" />
         Como no painel do jogo (estágios no máximo, mana cheia)
@@ -712,6 +733,7 @@ onMounted(async () => {
             <option v-for="p in RESIST_PENALTIES" :key="p.value" :value="p.value">{{ p.label }}</option>
           </select>
           <div class="muted mini">o jogo aplica a do ato em que você está; o app não tem como saber qual é</div>
+      </details>
         <button class="full" :disabled="busy || !settings?.pobBuildFile || status.state !== 'pronto'" @click="refreshFile">⟳ Atualizar personagem</button>
       </template>
       <p v-else class="muted">Nenhum personagem ainda. <a href="#" @click.prevent="tab = 'personagem'">Carregar o meu</a> ou <a href="#" @click.prevent="tab = 'guiado'">criar uma build</a>.</p>
@@ -727,6 +749,10 @@ onMounted(async () => {
 </template>
 
 <style>
+.selo-montada { margin: 0 0 8px; padding: 5px 12px; border: 1px solid var(--ouro); border-radius: 4px; background: rgba(201, 164, 92, 0.12); font-size: 13px; }
+.selo-montada button { margin-left: 10px; }
+.ajustes > summary { cursor: pointer; }
+.ajustes { margin: 6px 0 8px; }
 body { margin: 0; background: var(--pedra-0); color: var(--pergaminho); font: 14px var(--fonte-corpo); font-variant-numeric: tabular-nums; }
 main { padding: 12px 18px 24px; }
 h1, h2, h3, .cz, .sidehead { font-family: var(--fonte-titulo); color: var(--ouro-claro); letter-spacing: 0.04em; }

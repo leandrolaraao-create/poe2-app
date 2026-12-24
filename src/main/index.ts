@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process'
 import { initLog, log } from './log'
 import { APP_EXE, ENGINE_EXE, isStale, killIfNamed, readAlive, writeAlive } from './instance'
 import { hotKeyLabel } from '@shared/hotkeys'
-import { basename, join } from 'node:path'
+import { basename, join, resolve, sep } from 'node:path'
 import { ENEMY_TYPES, type BuildSummary, type EnemyType } from '@shared/engine'
 import { alvoNome } from '@shared/danoDefesa'
 import type { AppSettings, CopyKeyTrace, Diagnostics, EngineStatus, EvaluationRecord, ImportResult, RefGuiaEtapa, Result, SealPayload } from '@shared/ipc'
@@ -39,7 +39,7 @@ import { EngineProcess } from './engine/EngineProcess'
 import { resolveEnginePaths } from './engine/paths'
 import { EngineUpdater } from './engine/EngineUpdater'
 import pobAprovado from '../../engine/pob-aprovado.json'
-import { existsSync, readFileSync, unlinkSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync, unlinkSync } from 'node:fs'
 import { BuildService } from './build/BuildService'
 import { Paralelo } from './build/Paralelo'
 import { linhasParalelo } from '@shared/paralelo'
@@ -71,6 +71,18 @@ let builds: BuildService | undefined
 let evaluator: ItemEvaluator | undefined
 let buildLoaded = false
 const overlay = new Overlay()
+// U5: faixa de teclas na janela de análise (só as teclas ligadas nas Configurações)
+overlay.teclasDe = () => {
+  if (!settings) return []
+  const st = settings.get()
+  const t: { nome: string; tecla: string }[] = []
+  if (st.copyKeys.ctrlC) t.push({ nome: 'avaliar item', tecla: 'Ctrl+C' })
+  else if (st.copyKeys.ctrlAltC) t.push({ nome: 'avaliar item', tecla: 'Ctrl+Alt+C' })
+  for (const [k, nome] of [[st.panelKey, 'mostrar/esconder'], [st.equipKey, 'acabei de equipar'], [st.editKey, 'mover e rolar'], [st.refreshKey, 'atualizar personagem'], [st.clearKey, 'limpar números']] as const) {
+    if (k) t.push({ nome, tecla: hotKeyLabel(k) })
+  }
+  return t
+}
 overlay.gameTerms = () => settings?.get().gameTerms ?? 'en'
 /** tecla de limpar: os números somem; a lista junto só se a pessoa escolheu assim */
 function clearKeyPressed(): void {
@@ -1768,6 +1780,30 @@ if (firstInstance) app.whenReady().then(() => {
     try { return { ok: true, value: await loadPobFile(file, false) } } catch (err) { return { ok: false, error: (err as Error).message } }
   })
   ipcMain.handle('build:refreshPobFile', () => refreshPobFile())
+  // U3 (assistente da primeira vez): os arquivos de build mais novos da pasta padrão do PoB (PoE2), para escolher sem procurar
+  const pastaPob = () => join(app.getPath('documents'), 'Path of Building (PoE2)', 'Builds')
+  ipcMain.handle('build:pobRecentes', () => {
+    const pasta = pastaPob()
+    if (!existsSync(pasta)) return { pasta, existe: false, arquivos: [] }
+    const arquivos: { nome: string; caminho: string; quando: string }[] = []
+    const andar = (dir: string, fundo: number) => {
+      for (const n of readdirSync(dir, { withFileTypes: true })) {
+        const c = join(dir, n.name)
+        if (n.isDirectory() && fundo < 2) andar(c, fundo + 1)
+        else if (n.isFile() && n.name.toLowerCase().endsWith('.xml')) arquivos.push({ nome: c.slice(pasta.length + 1), caminho: c, quando: statSync(c).mtime.toISOString() })
+      }
+    }
+    try { andar(pasta, 0) } catch { /* pasta sem permissão: lista vazia */ }
+    arquivos.sort((a, b) => b.quando.localeCompare(a.quando))
+    return { pasta, existe: true, arquivos: arquivos.slice(0, 5) }
+  })
+  ipcMain.handle('build:usarPobRecente', async (_e, caminho: unknown): Promise<Result<ImportResult>> => {
+    const pasta = pastaPob()
+    if (typeof caminho !== 'string' || !resolve(caminho).startsWith(pasta + sep) || !caminho.toLowerCase().endsWith('.xml')) return { ok: false, error: 'arquivo fora da pasta do PoB' }
+    settings.set({ ...settings.get(), pobBuildFile: caminho })
+    try { return { ok: true, value: await loadPobFile(caminho, false) } } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  ipcMain.handle('app:abrirPaginaPob', () => shell.openExternal('https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases'))
   Menu.setApplicationMenu(menuPt())
   mainWindow = createMainWindow()
   // A janela do overlay continua existindo depois que a principal fecha; sem isto o app ficava rodando escondido.

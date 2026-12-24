@@ -177,6 +177,8 @@ export class Overlay {
   private bySlot: Record<string, CriterionId[]> = {}
 
   private alvo?: string
+  /** U5: faixa de teclas da janela de análise (lida das Configurações a cada envio) */
+  teclasDe?: () => { nome: string; tecla: string }[]
   /** fase 3: o alvo das contas aparece no topo da janela de análise */
   setAlvo(nome: string | undefined): void {
     if (nome === this.alvo) return
@@ -266,7 +268,7 @@ export class Overlay {
     const groups = rankBySlot(this.ranked, this.order, this.bySlot).map((g) => ({ ...g, slotLabels: g.slotCriteria?.map(short) }))
     const payload: PanelPayload = {
       visible: this.panelVisible || this.editing, editing: this.editing, groups, errors: this.errors, markers: this.rankMarkers(groups), rect: this.rect,
-      skills: this.skills, busy: this.busy, order: this.order.map(short), alvo: this.alvo
+      skills: this.skills, busy: this.busy, order: this.order.map(short), alvo: this.alvo, teclas: this.teclasDe?.()
     }
     win.webContents.send('panel:update', payload)
     if ((payload.visible || payload.markers.length > 0) && !win.isVisible()) win.showInactive()

@@ -160,6 +160,8 @@ export interface PanelPayload {
   order?: string[]
   /** fase 3: alvo das contas (nome em português), sempre à vista */
   alvo?: string
+  /** U5: as teclas do app (nome e tecla), para a faixa da janela */
+  teclas?: { nome: string; tecla: string }[]
 }
 
 export interface OverlaySkill {
@@ -360,6 +362,12 @@ export interface AppApi {
   golpes(): Promise<Result<Golpes>>
   /** simplificação 24/12: dano, área e propagação da habilidade e os suportes medidos nessas saídas */
   propagacao(tracks: { group: number; active: number }[], opt?: { pesoDano?: number; slots?: number; travados?: boolean }): Promise<Result<import('./propagacao').DapResult>>
+  /** U3: arquivos de build mais novos na pasta padrão do PoB (PoE2) */
+  pobRecentes(): Promise<{ pasta: string; existe: boolean; arquivos: { nome: string; caminho: string; quando: string }[] }>
+  /** U3: carregar um desses arquivos (só dentro da pasta do PoB) */
+  usarPobRecente(caminho: string): Promise<Result<ImportResult>>
+  /** U3: abre a página oficial de downloads do Path of Building (PoE2) no navegador */
+  abrirPaginaPob(): Promise<void>
   /** E5a: pacotes (escalonador + conversor) para as skills escolhidas */
   pacotes(tracks: { group: number; active: number }[]): Promise<Result<import('./pacotes').PacotesResult>>
   /** varredura por mecânica: únicos até o nível e nós da árvore que tocam as mecânicas da skill X, medidos no PoB */
