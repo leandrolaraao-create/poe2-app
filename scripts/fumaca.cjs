@@ -110,7 +110,7 @@ function passo(nome, ok, detalhe) {
     passo(`aba ${a} abre sem erro`, erros.length === n)
   }
   await w.locator('nav.tabs button', { hasText: 'Avançado' }).first().click()
-  for (const a of ['Dano e defesa', 'Gemas', 'Atributos', 'Otimizador', 'Montar build', 'Árvore', 'Condições', 'Critérios']) {
+  for (const a of ['Dano e defesa', 'Gemas', 'Atributos', 'Otimizador', 'Montar build', 'Árvore', 'Craft', 'Condições', 'Critérios']) {
     const n = erros.length
     await w.locator('nav.tabs.sub button', { hasText: a }).first().click()
     await sleep(2500)
