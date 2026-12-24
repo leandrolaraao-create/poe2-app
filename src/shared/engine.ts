@@ -87,6 +87,8 @@ export interface BuildSummary {
   /** 0.1.91 (P7): dano da skill de lacaio = por lacaio × lacaios ativos */
   lacaio?: { porLacaio: number; lacaios: number; total: number; nome?: string }
   inimigoAndando?: boolean
+  /** 0.1.91 (P8): segundos de mana lançando sem parar */
+  mana?: { segundos?: number; custoPorSeg: number; sustenta?: boolean }
   buildInteira?: { total: number; principal: number; soMarcados?: boolean; partes: { grupo: number; nome: string; dps: number; principal?: boolean; soma?: boolean; motivo?: string }[] }
   /** 0.1.88: o app ligou a mana cheia (chave "Como no painel do jogo"; caixa do PoB não marcada nem desmarcada) */
   manaCheia?: boolean

@@ -173,7 +173,6 @@ end
 
 -- Campos de saída do PoB que a Fase 1 usa. Só números entram; o que o PoB não calculou não aparece.
 local STAT_KEYS = {
-	"SegundosDeMana", "ManaCustoPorSeg",
 	"CombinedDPS", "TotalDPS", "TotalDot", "AverageHit", "Speed", "CritChance", "HitChance",
 	"Life", "LifeUnreserved", "EnergyShield", "Mana", "ManaUnreserved", "ManaCost", "LifeCost", "ESCost",
 	"FireResist", "ColdResist", "LightningResist", "ChaosResist",
@@ -926,6 +925,8 @@ function commands.summary()
 		lacaio = env.player.output.Lacaio,
 		-- 0.1.91 (P6): Aftershock (Surpassing chance) que o PoB gera e não usa
 		aftershock = env.player.output.Aftershock,
+		-- 0.1.91 (P8): fora de stats (números do app, não do PoB; os testes app = PoB comparam stats)
+		mana = env.player.output.ManaCustoPorSeg and { segundos = env.player.output.SegundosDeMana, custoPorSeg = env.player.output.ManaCustoPorSeg, sustenta = env.player.output.ManaSustenta or nil } or nil,
 		inimigoAndando = Pot.andando and (build.configTab.input.conditionEnemyMoving == nil) or nil,
 		-- 0.1.91 (P1): chave Potencial e as caixas que o app ligou nesta conta
 		potencial = Pot.on,

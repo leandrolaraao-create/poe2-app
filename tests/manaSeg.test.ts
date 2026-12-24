@@ -13,7 +13,8 @@ describe.skipIf(!hasTestEngine())('P8: segundos de mana', () => {
 
   it('Stormweaver (Spark): a conta fecha com os números do PoB', async () => {
     await req('load_xml', { xml: readFileSync(resolve(__dirname, '../bench/builds/spark-comet-stormweaver-animeprincess.xml'), 'utf8') })
-    const st = (await req('summary', {})).stats
+    const sm = await req('summary', {})
+    const st = { ...sm.stats, ManaCustoPorSeg: sm.mana.custoPorSeg, SegundosDeMana: sm.mana.segundos }
     expect(st.ManaCustoPorSeg).toBeGreaterThan(0)
     const liquido = st.ManaCustoPorSeg - (st.ManaRegenRecovery ?? 0)
     if (liquido > 0) expect(st.SegundosDeMana).toBeCloseTo((st.ManaUnreserved ?? st.Mana) / liquido, 6)
