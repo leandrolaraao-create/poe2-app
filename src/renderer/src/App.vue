@@ -579,9 +579,9 @@ onMounted(async () => {
       <label>Título da janela do jogo: <input v-model="settings.gameWindowTitle" type="text" /></label>
       <p class="muted">Para trocar um atalho, clique nele e aperte a tecla (pode ser com Ctrl, Alt ou Shift).</p>
       <label>Mostrar/esconder a janela de análise no jogo:
-        <HotkeyInput v-model="settings.panelKey" :others="[settings.clearKey, settings.editKey, settings.refreshKey, settings.equipKey]" /></label>
+        <HotkeyInput v-model="settings.panelKey" :others="[settings.clearKey, settings.editKey, settings.refreshKey, settings.equipKey, settings.bauKey]" /></label>
       <label>Apagar os números de posição em cima dos itens:
-        <HotkeyInput v-model="settings.clearKey" :others="[settings.panelKey, settings.editKey, settings.refreshKey, settings.equipKey]" /></label>
+        <HotkeyInput v-model="settings.clearKey" :others="[settings.panelKey, settings.editKey, settings.refreshKey, settings.equipKey, settings.bauKey]" /></label>
       <label><input v-model="settings.clearAlsoList" type="checkbox" /> Essa tecla também apaga a lista da janela de análise</label>
       <div class="opcao">Números de posição em cima dos itens:
         <label><input v-model="settings.markersStay" type="radio" :value="true" /> ficam até eu apertar a tecla de apagar</label>
@@ -590,11 +590,13 @@ onMounted(async () => {
       </div>
       <p class="muted">Cada item da janela de análise tem um ✕ para tirar só ele da lista.</p>
       <label>Atualizar personagem (relê o arquivo da build salvo pelo PoB):
-        <HotkeyInput v-model="settings.refreshKey" :others="[settings.panelKey, settings.clearKey, settings.editKey, settings.equipKey]" /></label>
+        <HotkeyInput v-model="settings.refreshKey" :others="[settings.panelKey, settings.clearKey, settings.editKey, settings.equipKey, settings.bauKey]" /></label>
       <label>Acabei de equipar (o último item avaliado passa a ser o equipado no app, no slot em que fica melhor, até a próxima importação):
-        <HotkeyInput v-model="settings.equipKey" :others="[settings.panelKey, settings.clearKey, settings.editKey, settings.refreshKey]" /></label>
+        <HotkeyInput v-model="settings.equipKey" :others="[settings.panelKey, settings.clearKey, settings.editKey, settings.refreshKey, settings.bauKey]" /></label>
+      <label>Mostrar/esconder o preço em cima de cada casa das abas especiais do baú:
+        <HotkeyInput v-model="settings.bauKey" :others="[settings.panelKey, settings.clearKey, settings.editKey, settings.refreshKey, settings.equipKey]" /></label>
       <label>Modo interativo da janela de análise (mover, redimensionar, rolar, escolher partes do equipamento e habilidade):
-        <HotkeyInput v-model="settings.editKey" :others="[settings.panelKey, settings.clearKey, settings.refreshKey, settings.equipKey]" />
+        <HotkeyInput v-model="settings.editKey" :others="[settings.panelKey, settings.clearKey, settings.refreshKey, settings.equipKey, settings.bauKey]" />
         <button @click="adjustInGame">ajustar agora</button></label>
       <p><button @click="clearOverlay">Limpar a janela de análise</button> <span class="muted">{{ clearedMsg }}</span></p>
       <p class="muted">
