@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { it } from 'vitest'
 import { testEnginePaths } from '../tests/enginePaths'
+import { DEFAULT_SETTINGS } from '../src/main/settings/Settings'
 import { EngineProcess } from '../src/main/engine/EngineProcess'
 import { HighsWorker } from '../src/main/build/HighsWorker'
 import { runTreeAuto } from '../src/shared/treeAuto'
@@ -30,6 +31,16 @@ it('banco de provas', async () => {
   const LOG = (m: string) => appendFileSync(resolve(OUT, 'log.txt'), new Date().toISOString().slice(11, 19) + ' ' + m + '\n')
   // como no app: build antiga ganha as recompensas de missão (PoB 0.28; no 0.26 a Configuração já aplica)
   EngineProcess.missoes = true
+  // as mesmas chaves com que o app sai (Configurações padrão): Potencial, Build inteira, Dano no alvo, rajada.
+  // BANCO_CHAVES=0 mede com as chaves desligadas (como o banco media até a 0.1.105)
+  if (process.env.BANCO_CHAVES !== '0') {
+    EngineProcess.potencial = DEFAULT_SETTINGS.potencial
+    EngineProcess.buildInteira = DEFAULT_SETTINGS.buildInteira
+    EngineProcess.danoNoAlvo = DEFAULT_SETTINGS.danoNoAlvo
+    EngineProcess.inimigoAndando = DEFAULT_SETTINGS.inimigoAndando
+    EngineProcess.rajada = DEFAULT_SETTINGS.rajada
+    EngineProcess.comoNoJogo = DEFAULT_SETTINGS.comoNoJogo
+  }
   const e = new EngineProcess(testEnginePaths(), 1800000)
   await e.start()
   const highs = new HighsWorker()
@@ -162,7 +173,7 @@ it('banco de provas', async () => {
   }
   const pct = (a: number | null, b: number | null) => (a != null && b ? Math.round((a / b) * 100) + '%' : 'sem dado')
   const f = (n: number | null) => (n == null ? 'sem dado' : Math.abs(n) >= 1000 ? Math.round(n).toLocaleString('pt-BR') : String(Math.round(n * 10) / 10))
-  let md = `# Banco de provas, ${OUT.split('/').at(-1)}\n\nPeso dano ${PD}. App = funções atuais (itens da referência; gemas, árvore e ascensão do zero)${E5 ? '; com pacotes (E5)' : ''}${METAS_REF ? `; metas: ${process.env.BANCO_PCT ?? '100,100'} (% do dano, % do tempo de sobrevivência da referência)` : '; metas: resistências e atributos'}.\n\n`
+  let md = `# Banco de provas, ${OUT.split('/').at(-1)}\n\nPeso dano ${PD}. App = funções atuais (itens da referência; gemas, árvore e ascensão do zero)${E5 ? '; com pacotes (E5)' : ''}${METAS_REF ? `; metas: ${process.env.BANCO_PCT ?? '100,100'} (% do dano, % do tempo de sobrevivência da referência)${process.env.BANCO_CHAVES !== '0' ? '; chaves do app ligadas (Potencial, Build inteira, Dano no alvo)' : '; chaves do app desligadas'}` : '; metas: resistências e atributos'}.\n\n`
   for (const l of linhas) if (l.pacote) md += `- ${l.nome}: pacote ${l.pacote}\n`
   md += '\n'
   md += '| Build | Medida | Referência | App | App/Ref |\n|---|---|---|---|---|\n'
