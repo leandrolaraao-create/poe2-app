@@ -62,4 +62,39 @@ describe.skipIf(!hasTestEngine())('from_planner (arquivo .build)', () => {
     expect(avisos.some((a) => a.includes('Habilidade principal: Entangle'))).toBe(true)
     expect(avisos.some((a) => a.includes('não traz unção'))).toBe(true)
   }, 120000)
+
+  // 0.1.113: guia Explosive Bleed Master at Arms (25/12), com nós por conjunto de armas (weapon_set) e uma arma por conjunto
+  it('conjuntos de armas: nó comum repetido no conjunto continua comum, armas completas, skill no conjunto dela, sangramento na conta', async () => {
+    const duelist = JSON.parse(readFileSync(resolve(__dirname, 'fixtures/planner-conjuntos-duelist.build'), 'utf8'))
+    const r = await e.request('from_planner', duelist)
+    const avisos = (r.avisos ?? []) as string[]
+    // cada conjunto fecha no limite de 30 pontos e a árvore cabe no nível que o guia diz (90)
+    expect(r.pontos.weaponSet1).toBe(30)
+    expect(r.pontos.weaponSet2).toBe(30)
+    expect(r.nivel).toBe(90)
+    expect((r.planejados as unknown[] | undefined)?.length ?? 0).toBe(0)
+    expect(avisos.some((a) => a.includes('mesmas armas nos conjuntos'))).toBe(true)
+    expect(avisos.some((a) => a.includes('Perforate (conjunto 2)'))).toBe(true)
+    expect(avisos.some((a) => a.includes('pode ser a árvore desse conjunto'))).toBe(false)
+    const slot = (n: string) => (r.xml as string).match(new RegExp(`<Slot itemId="(\\d+)"[^>]*name="${n}"/>`))?.[1]
+    expect(Number(slot('Weapon 1'))).toBeGreaterThan(0)
+    expect(Number(slot('Weapon 2'))).toBeGreaterThan(0)
+    expect(slot('Weapon 1')).toBe(slot('Weapon 1 Swap'))
+    expect(slot('Weapon 2')).toBe(slot('Weapon 2 Swap'))
+    // reabrir o XML guarda a escolha do conjunto; o sangramento do golpe final entra, o golpe em si não
+    const s = await e.request('load_xml', { xml: r.xml, name: 'ref' })
+    const ps = Array.isArray(s.danoPartes) ? s.danoPartes : []
+    const broca = ps.find((p) => p.rotulo === 'Drill')
+    expect(broca?.conta).toBe(true)
+    expect(broca?.efeitos?.map((x) => x.tipo)).toEqual(['Bleed'])
+    expect(broca!.efeitos![0]!.volta).toBeLessThan(broca!.efeitos![0]!.duracao)
+    expect(broca!.dps!).toBeGreaterThan(ps[0]!.dps!)
+    expect(s.stats.CombinedDPS).toBeCloseTo(ps.filter((p) => p.conta).reduce((a, p) => a + (p.dps ?? 0), 0), 4)
+  }, 120000)
+
+  it('arquivo sem nós por conjunto: armas e conjuntos ficam como o arquivo traz', async () => {
+    const raxx = JSON.parse(readFileSync(resolve(__dirname, 'fixtures/planner-raxx-endgame.build'), 'utf8'))
+    const avisos = ((await e.request('from_planner', { ...raxx, level: 97 })).avisos ?? []) as string[]
+    expect(avisos.some((a) => a.includes('conjuntos que ficaram incompletos') || a.includes('Fora do conjunto 1'))).toBe(false)
+  }, 120000)
 })

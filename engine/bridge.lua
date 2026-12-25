@@ -2727,6 +2727,29 @@ partesNoEnv = function(env, override)
 		if p.indice ~= 1 then
 			local item = { indice = p.indice, rotulo = p.rotulo, tipo = p.tipo, motivo = p.motivo, estado = p.estado, modo = p.modo, hipotese = p.hipotese }
 			local mede = p.tipo == "soma" or p.tipo == "repeticao" or p.tipo == "condicao"
+			-- 0.1.113: golpe final de uma sequência (tabela: "sequencia" = golpes até ele, contando com ele). O dano do golpe
+			-- continua sem dado (ritmo), mas o sangramento e a queimadura que ele deixa não precisam do ritmo: se uma volta
+			-- da sequência cabe na duração, o efeito não cai. Só conta com 100% de chance e só o que passa do efeito igual da
+			-- parte 1, porque no alvo vale um por vez (o mais forte).
+			if p.sequencia then
+				local o2, mesma = parte(p.indice)
+				local vel = tonumber(o.Speed)
+				if o2 and mesma and vel and vel > 0 and vel < math.huge then
+					local volta = p.sequencia / vel
+					for _, ef in ipairs({ "Bleed", "Ignite" }) do
+						local dps, dur, ch = o2[ef .. "DPS"], o2[ef .. "Duration"], o2[ef .. "Chance"]
+						if numOk(dps) and dps > 0 and numOk(dur) and volta <= dur and numOk(ch) and ch >= 100 then
+							local extra = dps - (numOk(o[ef .. "DPS"]) and o[ef .. "DPS"] or 0)
+							if extra > 0 then
+								item.efeitos = item.efeitos or {}
+								item.efeitos[#item.efeitos + 1] = { tipo = ef, dps = extra, duracao = dur, volta = volta }
+								item.dps = (item.dps or 0) + extra
+							end
+						end
+					end
+					if item.dps then total = total + item.dps; item.conta = true end
+				end
+			end
 			if mede then
 				local o2, mesma = parte(p.indice)
 				if o2 and mesma then
@@ -3648,7 +3671,70 @@ end
 -- PoB) e habilidade principal = a de maior DPS (o 1º grupo do arquivo nem sempre é a de dano).
 local SLOT_PLANNER = { Weapon1 = "Weapon 1", Offhand1 = "Weapon 2", Weapon2 = "Weapon 1 Swap", Offhand2 = "Weapon 2 Swap",
 	Helm1 = "Helmet", BodyArmour1 = "Body Armour", Gloves1 = "Gloves", Boots1 = "Boots", Amulet1 = "Amulet", Belt1 = "Belt",
-	Ring1 = "Ring 1", Ring2 = "Ring 2" }
+	Ring1 = "Ring 1", Ring2 = "Ring 2", Weapon3 = "Weapon 1 Set 3", Offhand3 = "Weapon 2 Set 3" }
+-- 0.1.113: conjuntos de armas do arquivo .build. O arquivo não repete a arma usada nos dois conjuntos (guia Explosive
+-- Bleed: Weapon1 + Offhand2) nem diz em que conjunto cada skill é usada.
+C2.plano = { ARMAS = { { "Weapon 1", "Weapon 2" }, { "Weapon 1 Swap", "Weapon 2 Swap" }, { "Weapon 1 Set 3", "Weapon 2 Set 3" } } }
+-- Completa só o que o arquivo deixa claro: mão principal num conjunto e só a mão secundária no outro = o mesmo par nos
+-- dois; conjunto sem arma nenhuma, mas com nós da árvore = as armas do conjunto 1. Devolve os encaixes completados.
+function C2.plano.completarArmas(sets)
+	local it, feitos = build.itemsTab, {}
+	local function idDe(nome) local s = it.slots[nome]; return s and it.items[s.selItemId] and s.selItemId or nil end
+	local function copiar(de, para)
+		local id = idDe(de)
+		if not id or idDe(para) or not it.slots[para] or not it:IsItemValidForSlot(it.items[id], para) then return end
+		it.slots[para]:SetSelItemId(id)
+		build.buildFlag = true
+		runCallback("OnFrame")
+		feitos[#feitos + 1] = para
+	end
+	local comNos = {}
+	for _, ws in pairs(sets) do comNos[ws] = true end
+	local a = C2.plano.ARMAS[1]
+	for ws = 2, 3 do
+		local b = C2.plano.ARMAS[ws]
+		local a1, a2, b1, b2 = idDe(a[1]), idDe(a[2]), idDe(b[1]), idDe(b[2])
+		if a1 and not a2 and b2 and not b1 then copiar(a[1], b[1]); copiar(b[2], a[2])
+		elseif comNos[ws] and not b1 and not b2 then copiar(a[1], b[1]); copiar(a[2], b[2]) end
+	end
+	return feitos
+end
+-- Com nós só de um conjunto na árvore, cada skill de dano usada à mão fica no conjunto em que o PoB dá mais dano nela.
+-- Empate = fica como estava. Devolve { nome = conjunto } das que ficaram fora do conjunto 1.
+function C2.plano.escolherConjunto(sets)
+	local usados = {}
+	for _, ws in pairs(sets) do usados[ws] = true end
+	if not next(usados) then return {} end
+	local antes, fora = build.mainSocketGroup, {}
+	for gi, g in ipairs(build.skillsTab.socketGroupList) do
+		local gem = not g.source and g.enabled ~= false and g.gemList and g.gemList[1]
+		local gd = gem and gem.gemId and data.gems[gem.gemId]
+		local st = gd and gd.grantedEffect and gd.grantedEffect.skillTypes or {}
+		if (st[SkillType.Attack] or st[SkillType.Spell]) and not st[SkillType.Persistent] and not st[SkillType.OngoingSkill] then
+			local marcas = { g.set1, g.set2, g.set3 }
+			local melhor, valor
+			build.mainSocketGroup = gi
+			for ws = 1, 3 do
+				local arma = C2.plano.ARMAS[ws][1]
+				local sl = build.itemsTab.slots[arma]
+				if (ws == 1 or usados[ws]) and sl and build.itemsTab.items[sl.selItemId] then
+					for k = 1, 3 do g["set" .. k] = k == ws end
+					build.buildFlag = true
+					local ok, env = pcall(runCalc)
+					local v = ok and env.player.output.CombinedDPS
+					if type(v) == "number" and v == v and v < math.huge and v > (valor or 0) * (1 + 1e-9) then melhor, valor = ws, v end
+				end
+			end
+			if melhor then
+				for k = 1, 3 do g["set" .. k] = k == melhor end
+				if melhor > 1 then fora[#fora + 1] = { nome = gd.name, conjunto = melhor } end
+			else g.set1, g.set2, g.set3 = marcas[1], marcas[2], marcas[3] end
+		end
+	end
+	build.mainSocketGroup = antes
+	refresh()
+	return fora
+end
 local SLOTS_VARIOS = { Flask1 = { "Flask 1", "Flask 2" }, Charm1 = { "Charm 1", "Charm 2", "Charm 3" } }
 -- único dos dados do PoB pelo nome (variante = a que o PoB abre; faixas no meio, porque o guia não diz o valor)
 local function unicoPeloNome(nome)
@@ -3736,8 +3822,13 @@ function commands.from_planner(p)
 					visto[id] = true
 				end
 			else
-				if not visto[id] then visto[id] = true; hashes[#hashes + 1] = id end
-				if ps.weapon_set then sets[id] = ps.weapon_set end
+				-- 0.1.113: o arquivo repete no conjunto de armas os nós da árvore comum que ficam no caminho dele. Vale o 1º
+				-- registro: nó comum continua comum (virando só do conjunto, o resto da árvore se soltava). Conferido no guia
+				-- Explosive Bleed: assim cada conjunto fecha no limite de 30 pontos.
+				if not visto[id] then
+					visto[id] = true; hashes[#hashes + 1] = id
+					if ps.weapon_set then sets[id] = ps.weapon_set end
+				end
 			end
 		else faltam[#faltam + 1] = "nó da árvore " .. tostring(ps.id) end
 	end
@@ -3847,6 +3938,10 @@ function commands.from_planner(p)
 		avisos[#avisos + 1] = "Únicos montados pelo nome com os valores no meio da faixa (o guia não diz os valores): " .. table.concat(unicosNoMeio, ", ")
 	end
 	buildLoaded = true
+	local armasCopiadas = C2.plano.completarArmas(sets)
+	if #armasCopiadas > 0 then
+		avisos[#avisos + 1] = "O arquivo não repete a arma usada em mais de um conjunto: o app pôs as mesmas armas nos conjuntos que ficaram incompletos. Se o guia usa outra, troque pelo Ctrl+C."
+	end
 	-- skill que um item equipado já dá (ex.: Eternal Screams da Screamcatcher): o arquivo lista a skill com os suportes,
 	-- e o app criava um 2º grupo com a mesma gema. No jogo os suportes vão na skill do item. Os suportes do arquivo
 	-- passam para o grupo do item, e o grupo repetido sai (senão a build inteira e o empalamento contam a skill 2 vezes).
@@ -3896,6 +3991,12 @@ function commands.from_planner(p)
 	local pen = ato >= maxAtos and -60 or math.max(-60, -10 * (ato - 1))
 	pcall(commands.set_config, { name = "resistancePenalty", value = pen })
 	avisos[#avisos + 1] = string.format("Penalidade de resistência %d%% (%s no nível %d, pela conta de atos do PoB).", pen, ato >= maxAtos and "fim de jogo" or ("ato " .. ato), nivel)
+	local foraDoUm = C2.plano.escolherConjunto(sets)
+	if #foraDoUm > 0 then
+		local t = {}
+		for _, x in ipairs(foraDoUm) do t[#t + 1] = string.format("%s (conjunto %d)", x.nome, x.conjunto) end
+		avisos[#avisos + 1] = "O arquivo não diz em que conjunto de armas cada habilidade é usada: o app pôs cada uma no conjunto em que o PoB dá mais dano. Fora do conjunto 1: " .. table.concat(t, ", ") .. "."
+	end
 	-- habilidade principal: a de maior DPS do PoB entre os grupos do guia. Confere escolhendo de verdade: algumas
 	-- ativas de suporte (ex.: Living Bolt do Living Lightning) mostram número na lista e ficam sem DPS como principal.
 	local sk = commands.skills()
@@ -3949,6 +4050,7 @@ function commands.from_planner(p)
 	if #segunda > 0 then
 		local temSwap = false
 		for _, it in ipairs(p.inventory_slots or {}) do if it.inventory_id == "Weapon2" or it.inventory_id == "Offhand2" then temSwap = true end end
+		if next(sets) then temSwap = false end -- os nós de cada conjunto já vieram marcados no arquivo
 		avisos[#avisos + 1] = string.format("O arquivo traz uma 2ª lista de nós depois da árvore (%d nós novos) sem dizer o que é%s. Ela ficou fora da árvore.",
 			#segunda, temSwap and "; o guia também tem arma no conjunto II, então pode ser a árvore desse conjunto" or "")
 	end

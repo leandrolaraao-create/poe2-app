@@ -50,6 +50,12 @@ export function danoPartesView(partes: DanoParte[] | Record<string, never> | und
     } else if (p.tipo === 'principal') {
       nota = p.conta === false ? 'parte principal (trocada pela parte com condição)' : 'parte principal (o número que o PoB mostra)'
     }
+    if (p.efeitos?.length) {
+      const nomes = p.efeitos.map((e) => (e.tipo === 'Bleed' ? 'o sangramento' : 'a queimadura')).join(' e ')
+      const volta = p.efeitos[0]!
+      nota = `conta só ${nomes} do golpe final: dura ${numCasas(volta.duracao, 1)} s e a sequência volta em ${numCasas(volta.volta, 1)} s; o golpe em si fica sem dado`
+      return { rotulo: rot, valor: p.dps, conta: p.conta === true, nota }
+    }
     if (p.taxa) nota += p.taxa.fracao > 0 ? ` · conta em ${Math.round(p.taxa.fracao * 100)}% dos golpes (acúmulo de ${p.taxa.acumuloPorGolpe.toFixed(0)}% por golpe, PoB)${p.taxa.teto ? '; é o teto: ' + p.taxa.teto : ''}` : ' · acúmulo 0 por golpe no PoB: não conta'
     if (p.limite) nota += ` · limitada a ${p.limite.maximo} ao mesmo tempo, ${p.limite.vida} s cada = ${numCasas(p.limite.porSeg, 2)} por segundo (você usa ${numCasas(p.limite.usosPorSeg, 2)} por segundo; dados da gema)`
     if (p.dps === undefined && p.tipo !== 'principal' && (p.tipo === 'soma' || p.tipo === 'condicao' || p.tipo === 'repeticao')) nota += ' · o PoB não calculou esta parte (sem dado)'

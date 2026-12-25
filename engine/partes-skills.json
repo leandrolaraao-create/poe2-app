@@ -305,7 +305,8 @@
      "indice": 3,
      "rotulo": "Final Strike",
      "tipo": "sem_dado",
-     "motivo": "golpe final da sequência: ritmo sem dado"
+     "motivo": "golpe final da sequência: ritmo sem dado",
+     "sequencia": 3
     }
    ]
   },
@@ -322,7 +323,8 @@
      "indice": 2,
      "rotulo": "Final Strike",
      "tipo": "sem_dado",
-     "motivo": "golpe final da sequência: ritmo sem dado"
+     "motivo": "golpe final da sequência: ritmo sem dado",
+     "sequencia": 6
     },
     {
      "indice": 3,
@@ -953,7 +955,8 @@
      "indice": 2,
      "rotulo": "Third Strike",
      "tipo": "sem_dado",
-     "motivo": "terceiro golpe da sequência: ritmo sem dado"
+     "motivo": "terceiro golpe da sequência: ritmo sem dado",
+     "sequencia": 3
     }
    ]
   },
@@ -1096,7 +1099,8 @@
      "indice": 3,
      "rotulo": "Fourth Strike",
      "tipo": "sem_dado",
-     "motivo": "golpe final da sequência: ritmo sem dado"
+     "motivo": "golpe final da sequência: ritmo sem dado",
+     "sequencia": 4
     }
    ]
   },
@@ -2031,7 +2035,8 @@
      "indice": 2,
      "rotulo": "Final Strike",
      "tipo": "sem_dado",
-     "motivo": "golpe final da sequência: ritmo sem dado"
+     "motivo": "golpe final da sequência: ritmo sem dado",
+     "sequencia": 3
     },
     {
      "indice": 3,
@@ -2073,7 +2078,8 @@
      "indice": 2,
      "rotulo": "Drill",
      "tipo": "sem_dado",
-     "motivo": "perfuração: número de golpes sem dado"
+     "motivo": "golpe final da sequência: ritmo sem dado",
+     "sequencia": 4
     },
     {
      "indice": 3,

@@ -6,6 +6,9 @@ ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 S='soma';C='condicao';R='repeticao';O='outros_alvos';A='alternativa';N='sem_dado'
 def c(estado,modo='adiciona',m=''): return {'tipo':C,'estado':estado,'modo':modo,'motivo':m}
 def t(tipo,m=''): return {'tipo':tipo,'motivo':m}
+# golpe final de sequência: golpes até ele, contando com ele (descrição da gema; no Perforate, os campos segundo, terceiro
+# e final da animação). O motor conta só o sangramento/queimadura que ele mantém no alvo.
+def f(golpes,m=''): return {'tipo':N,'motivo':m,'sequencia':golpes}
 T={
 'BloodHuntPlayer':{2:t(N,'explode só em inimigo com Blood Loss; o grafo de condições não tem esse estado')},
 'DetonatingArrowPlayer':{2:t(N,'explosão só nos estágios máximos da canalização')},
@@ -21,8 +24,8 @@ T={
 'LightningSpearPlayer':{2:t(O,'"firing secondary lightning bolt Projectiles at multiple other enemies"')},
 'MagneticSalvoPlayer':{2:t(N,'explode só perto de projétil de raio deixado por outra skill')},
 'PoisonBurstArrowPlayer':{2:t(S,'"creates a burst of Poison on hit, affecting all enemies in an area": inclui o alvo')},
-'PrimalStrikesPlayer':{2:t(N,'sequência de golpes (combo): ritmo sem dado'),3:t(N,'golpe final da sequência: ritmo sem dado')},
-'RapidAssaultPlayer':{2:t(N,'golpe final da sequência: ritmo sem dado'),3:t(N,'só explode com skill detonadora')},
+'PrimalStrikesPlayer':{2:t(N,'sequência de golpes (combo): ritmo sem dado'),3:f(3,'golpe final da sequência: ritmo sem dado')},
+'RapidAssaultPlayer':{2:f(6,'golpe final da sequência: ritmo sem dado'),3:t(N,'só explode com skill detonadora')},
 'ShockchainArrowPlayer':{2:c('shock','adiciona','"Hitting such an enemy will cause your arrow to release a damaging shockwave"')},
 'SnipePlayer':{2:t(N,'explosão só com tempo perfeito'),3:t(N,'só com tempo perfeito e congelamento')},
 'SpearOfSolarisPlayer':{2:t(N,'raio que pulsa no tempo: ritmo sem dado'),3:t(N,'chão em chamas: sem ritmo nos dados')},
@@ -53,14 +56,14 @@ T={
 'GlacialCascadePlayer':{2:t(S,'"a series of bursts culminating in a large spike": a ponta final vem em todo uso')},
 'HeraldOfIcePlayer':{2:t(N,'explosão só ao estilhaçar inimigo')},
 'IceNovaPlayer':{2:t(N,'parte com infusão de frio: a descrição só fala de chão gelado')},
-'IceStrikePlayer':{2:t(N,'terceiro golpe da sequência: ritmo sem dado')},
+'IceStrikePlayer':{2:f(3,'terceiro golpe da sequência: ritmo sem dado')},
 'IncineratePlayer':{2:t(N,'chão em chamas: sem ritmo nos dados')},
 'SiphoningStrikePlayer':{2:c('shock','adiciona','"If the target is Shocked, Consume their Shock to release a Lightning shockwave"')},
 'SnapPlayer':{2:t(A,'tipo de explosão depende da condição consumida'),3:t(A,'tipo de explosão depende da condição consumida')},
 'SparkPlayer':{2:c('cold_infusion','substitui','"Consumes a Cold Infusion if possible to fire many sparks in a circle"')},
 'UniqueEarthboundTriggeredSparkPlayer':{2:c('cold_infusion','substitui','"Consumes a Cold Infusion if possible to fire many sparks in a circle"')},
 'TempestBellPlayer':{2:t(N,'sino: golpes dependem de outras skills'),3:t(N,'ondas só quando outras skills acertam o sino')},
-'TempestFlurryPlayer':{2:t(N,'golpes da sequência: ritmo sem dado'),3:t(N,'golpe final da sequência: ritmo sem dado')},
+'TempestFlurryPlayer':{2:t(N,'golpes da sequência: ritmo sem dado'),3:f(4,'golpe final da sequência: ritmo sem dado')},
 'VaultingImpactPlayer':{2:c('daze','substitui','"applies Broken Stance to Dazed enemies"')},
 'BladeVortexPlayer':{2:t(N,'lâminas em órbita: ritmo sem dado'),3:t(N,'lâminas em órbita: ritmo sem dado')},
 'BladeOfNightPlayer':{2:t(A,'só emboscando')},
@@ -109,9 +112,9 @@ T={
 'EarthrendPlayer':{2:t(N,'lâmina no fim da fenda: posição do alvo sem dado')},
 'EngagePlayer':{2:c('parried','adiciona','"Hitting an enemy that has been Parried Consumes the Debuff to cause an explosion"')},
 'GladiatorsProwessPlayer':{2:c('parried','adiciona','"Hitting a Parried target Consumes the Debuff to cause an explosion of gore"'),3:t(N,'discos de areia: sem ritmo nos dados')},
-'HaemorrhagePlayer':{2:t(N,'golpe final da sequência: ritmo sem dado'),3:c('bleed','adiciona','"Hitting a Bleeding target causes its blood to erupt in an explosion of gore"')},
+'HaemorrhagePlayer':{2:f(3,'golpe final da sequência: ritmo sem dado'),3:c('bleed','adiciona','"Hitting a Bleeding target causes its blood to erupt in an explosion of gore"')},
 'MoltenForgeAnvilPlayer':{2:t(N,'sem descrição nos dados')},
-'PerforatePlayer':{2:t(N,'perfuração: número de golpes sem dado'),3:t(N,'só em postura'),4:t(N,'só em postura')},
+'PerforatePlayer':{2:f(4,'golpe final da sequência: ritmo sem dado'),3:t(N,'só em postura'),4:t(N,'só em postura')},
 'ChannelledSandScourPlayer':{2:c('frenzy_charge','adiciona','"Consumes a Frenzy Charge if possible to additionally fire Sand Disks"')},
 'SandblastPlayer':{2:t(N,'disco de areia: ritmo sem dado')},
 'WorldcutterPlayer':{2:t(N,'só em postura'),3:t(N,'só em postura')},

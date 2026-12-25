@@ -546,6 +546,8 @@ export interface DanoParte {
   modo?: 'adiciona' | 'substitui'
   hipotese?: boolean
   golpesPorSegundo?: number
+  /** 0.1.113: golpe final de sequência: só o efeito que fica no alvo conta (o golpe continua sem dado) */
+  efeitos?: { tipo: 'Bleed' | 'Ignite'; dps: number; duracao: number; volta: number }[]
 }
 
 /** Resposta do explain: tudo vem do PoB (breakdown da aba Calcs e a origem que o PoB guarda em cada mod). */
@@ -586,7 +588,7 @@ export interface PlannerConv {
   /** 0.1.91: nós depois do 1º repetido do arquivo (lista que o .build não diz o que é); fora da árvore */
   segundaLista?: { id: number; nome: string }[] | Record<string, never>
   papeis?: { nome: string; dps: number; area: boolean; principal: boolean }[] | Record<string, never>
-  pontos: { used: number; levelMax: number }
+  pontos: { used: number; levelMax: number; weaponSet1: number; weaponSet2: number }
 }
 
 /** 0.1.91 (P1): uma caixa de estado na cadeia da build: quem consome (depende do estado) e quem produz (fonte) */
