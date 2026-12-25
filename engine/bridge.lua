@@ -805,6 +805,10 @@ do
 						-- quem pode empalar não extrai (glossário); extrai: acerto de ataque, ou feitiço com "spells_can_extract_impale".
 						-- 0.1.109: golpe do próprio personagem só conta na principal ou se roda sozinho (lacaio conta abaixo)
 						if gi ~= principal and not Imp.golpeProprio(ms) then hits = 0 end
+						-- skill disparada sem o ritmo calculado pelo PoB (skillData.triggerRate): sem dado de quantas vezes por
+						-- segundo ela sai (o PoB cai na velocidade da arma ou num golpe solto); fora do ritmo
+						local trg = st[SkillType.Triggered] and ms.skillData and ms.skillData.triggerRate
+						if st[SkillType.Triggered] and not (type(trg) == "number" and trg > 0 and trg == trg and trg ~= math.huge) then hits = 0 end
 						if chance > 0 and numOk(guardado) and hits > 0 then
 							produtores[#produtores + 1] = { nome = nome, porSeg = hits * chance, guardado = GUARDA * guardado * (1 + inc), motivo = porque, grupo = gi }
 						elseif hits > 0 and (st[SkillType.Attack] or (feitico and st[SkillType.Spell])) then
