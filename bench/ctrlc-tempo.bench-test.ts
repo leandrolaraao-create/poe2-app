@@ -52,11 +52,12 @@ it('tempo do Ctrl+C', async () => {
       const linhas: string[] = []
       for (const f of itens) {
         const t0 = performance.now()
-        let seloMs = 0
-        const resultado = await (ev.evaluateText as (t: string, antes?: () => void) => Promise<EvaluationOutcome>).call(ev, readFileSync(resolve(dirItens, f), 'utf8'), () => { seloMs = performance.now() - t0 })
+        const resultado = await ev.evaluateText(readFileSync(resolve(dirItens, f), 'utf8'), { outrosDepois: true })
+        const seloMs = performance.now() - t0
+        await resultado.completarOutros?.()
         const ms = performance.now() - t0
-        saida[`${b}|${f}`] = JSON.parse(JSON.stringify({ ms, seloMs: seloMs || ms, resultado }))
-        linhas.push(`  ${f.padEnd(34)} ${(seloMs || ms).toFixed(0).padStart(7)} ${ms.toFixed(0).padStart(7)}`)
+        saida[`${b}|${f}`] = JSON.parse(JSON.stringify({ ms, seloMs, resultado }))
+        linhas.push(`  ${f.padEnd(34)} ${seloMs.toFixed(0).padStart(7)} ${ms.toFixed(0).padStart(7)}`)
       }
       process.stderr.write([`${b}  (ms até o selo | ms até tudo)`, ...linhas].join('\n') + "\n")
     } finally { await e.stop() }

@@ -25,6 +25,11 @@ export interface EvaluationOutcome {
   warnings: string[]
   /** mods do item que dependem de um estado (congelado, inflamado...): ativo ou parado na build */
   conditions?: ConditionRow[]
+  /**
+   * só com outrosDepois: preenche a lista "outros efeitos" de cada slot (fica por último porque é a parte mais demorada
+   * e não muda nenhum número nem o veredito). Sem chamar, a lista fica vazia.
+   */
+  completarOutros?: () => Promise<void>
   /** texto do item no formato do PoB (para o "Por que esse número?" com o item trocado) */
   pobRaw?: string
   /** nome do item como veio do jogo */
@@ -86,7 +91,8 @@ export class ItemEvaluator {
     } catch { return undefined }
   }
 
-  async evaluateText(text: string): Promise<EvaluationOutcome> {
+  /** outrosDepois: devolve assim que os números estão prontos; quem chama pede a lista "outros efeitos" depois */
+  async evaluateText(text: string, opts: { outrosDepois?: boolean } = {}): Promise<EvaluationOutcome> {
     // cliente em inglês ou em português: os dois são aceitos (o texto diz qual é)
     const en = ctrlcLang(text) === 'en'
     let parsed
@@ -119,10 +125,13 @@ export class ItemEvaluator {
       }
       const props = Array.isArray(result.item.props) ? {} : result.item.props
       const evaluation = evaluate(result, this.pesos)
-      try {
-        const others = await this.otherEffects(parsed, raw, result)
-        for (const s of evaluation.slots) s.others = others.get(s.slot) ?? []
-      } catch { /* sem a lista de outros efeitos: o resto da avaliação vale */ }
+      const completarOutros = async (): Promise<void> => {
+        try {
+          const others = await this.otherEffects(parsed, raw, result)
+          for (const s of evaluation.slots) s.others = others.get(s.slot) ?? []
+        } catch { /* sem a lista de outros efeitos: o resto da avaliação vale */ }
+      }
+      if (!opts.outrosDepois) await completarOutros()
       let conditions: ConditionRow[] | undefined
       try {
         const k = await this.engine.request('conditions_keys', { data: COND_TEXT, raw })
@@ -132,6 +141,7 @@ export class ItemEvaluator {
       } catch { /* sem o grafo de condições: o resto da avaliação vale */ }
       return {
         pobRaw: raw,
+        ...(opts.outrosDepois ? { completarOutros } : {}),
         conditions,
         trade,
         semMods,

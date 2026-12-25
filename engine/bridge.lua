@@ -589,7 +589,7 @@ local function calcUmaVez(override, semEhp)
 	return env
 end
 
--- 0.1.104: velocidade da comparação (Ctrl+C). Mesmos números, menos contas repetidas:
+-- 25/12: velocidade da comparação (Ctrl+C). Mesmos números, menos contas repetidas:
 -- 1) dentro de uma conta completa (runCalc), empalamento, build inteira e grafo de condições pediam a mesma conta "grupo
 --    X como principal" cada um por si: C2.rap.grupo faz uma vez e guarda até o fim daquela conta completa;
 -- 2) a build equipada (o "antes") fica guardada entre pedidos que só leem (C2.rap.LEITURA); qualquer outro pedido apaga.
