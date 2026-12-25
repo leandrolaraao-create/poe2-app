@@ -441,16 +441,28 @@ export function maisBarato(a: Anuncio[], preco: PrecoEx): number | undefined {
   return v.length ? Math.min(...v) : undefined
 }
 
-/** busca do item pronto: raro da mesma base com cada mod do alvo no mínimo do tier pedido */
-export function filtrosPronto(c: Craft, a: AlvoCraft, existe: (id: string) => boolean): { filtros: FiltroTrade[]; fora: string[] } {
+/** menor valor que a linha do tier pode ter; undefined = a linha não tem número, ou é redução */
+function minimoDaLinha(linha: string): number | undefined {
+  if (/reduced|less/.test(linha)) return undefined
+  const n = String.raw`(?:\((-?[\d.]+)-[\d.]+\)|(\d+(?:\.\d+)?))`
+  // "Adds (2-3) to (4-5)", "(2-3) to (4-5) Physical Thorns damage": o trade usa a média dos dois números
+  const dois = new RegExp(`${n} to ${n}`).exec(linha)
+  if (dois) return (Number(dois[1] ?? dois[2]) + Number(dois[3] ?? dois[4])) / 2
+  const faixa = /\((-?[\d.]+)-/.exec(linha)
+  if (faixa) return Number(faixa[1])
+  // número fixo ("+3 to Level of all Spell Skills"): só quando é o único da linha
+  const fixos = linha.match(/\d+(?:\.\d+)?/g) ?? []
+  return fixos.length === 1 ? Number(fixos[0]) : undefined
+}
+
+/** busca do item pronto: raro da mesma base com cada mod do alvo no mínimo do tier pedido. `textos`: id do trade -> texto */
+export function filtrosPronto(c: Craft, a: AlvoCraft, textos: ReadonlyMap<string, string>): { filtros: FiltroTrade[]; fora: string[] } {
   const filtros: FiltroTrade[] = [], fora: string[] = []
   for (const id of a.mods) for (const [h, linha] of c.mod(id)?.h ?? []) {
-    const ids = [...(c.mod(id)!.o ? [`desecrated.stat_${h}`] : []), `explicit.stat_${h}`, `crafted.stat_${h}`].filter(existe)
+    const ids = [...(c.mod(id)!.o ? [`desecrated.stat_${h}`] : []), `explicit.stat_${h}`, `crafted.stat_${h}`].filter((i) => textos.has(i))
     if (!ids.length) { fora.push(linha); continue }
-    // "Adds (2-3) to (4-5)": o trade usa a média dos dois números
-    const baixos = [...linha.matchAll(/\((-?[\d.]+)-(-?[\d.]+)\)|(\d+(?:\.\d+)?)/g)].map((m) => Number(m[1] ?? m[3]))
-    const dois = /^Adds /.test(linha) && baixos.length === 2
-    const min = /reduced|less/.test(linha) ? undefined : dois ? (baixos[0]! + baixos[1]!) / 2 : linha.includes('(') ? Number(/\((-?[\d.]+)-/.exec(linha)![1]) : undefined
+    // sem "#" no texto do trade o mod não tem valor para filtrar
+    const min = textos.get(ids[0]!)!.includes('#') ? minimoDaLinha(linha) : undefined
     filtros.push({ id: ids[0]!, texto: linha, ...(min !== undefined && min > 0 ? { min } : {}) })
   }
   return { filtros, fora }

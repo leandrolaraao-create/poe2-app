@@ -150,8 +150,8 @@ describe('preço e trade', () => {
     expect(maisBarato([{ valor: 1, moeda: 'mirror' }, { valor: 1, moeda: 'divine' }, { valor: 250, moeda: 'exalted' }], p)).toBe(200)
   })
   it('busca do item pronto: mínimo do tier pedido, com ids da lista oficial', () => {
-    const ids = new Set((JSON.parse(readFileSync(join(__dirname, '../data/trade2/stats-en.json'), 'utf8')) as { result: { entries: { id: string }[] }[] }).result.flatMap((g) => g.entries.map((e) => e.id)))
-    const f = filtrosPronto(c, plano(['IncreasedLife5', 'FireResist3']), (i) => ids.has(i))
+    const ids = new Map((JSON.parse(readFileSync(join(__dirname, '../data/trade2/stats-en.json'), 'utf8')) as { result: { entries: { id: string; text: string }[] }[] }).result.flatMap((g) => g.entries.map((e) => [e.id, e.text] as const)))
+    const f = filtrosPronto(c, plano(['IncreasedLife5', 'FireResist3']), ids)
     expect(f.fora).toEqual([])
     expect(f.filtros).toEqual([{ id: 'explicit.stat_3299347043', texto: c.mod('IncreasedLife5')!.t[0], min: 60 }, { id: 'explicit.stat_3372524247', texto: '+(16-20)% to Fire Resistance', min: 16 }])
   })

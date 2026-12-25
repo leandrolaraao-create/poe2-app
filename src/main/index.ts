@@ -511,6 +511,9 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
     return { at: new Date().toISOString(), ok: false, error: 'importe a sua build primeiro', skippedLines: [], pobUnsupported: [], mismatches: [] }
   }
   const t0 = Date.now()
+  // "Acabei de equipar" vale para o item desta cópia: se ele não puder ser avaliado, o anterior não entra no lugar
+  lastEquipable = undefined
+  const vez = ++vezDaCopia
   const out = await evaluator.evaluateText(text, { outrosDepois: true })
   lastEvaluationMs = Date.now() - t0
   const record: EvaluationRecord = {
@@ -554,7 +557,7 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
   const parados = (out.conditions ?? []).filter((r) => r.status === 'inativo').length
   if (parados > 0) c.lines.push(`⚠ ${parados} mod${parados > 1 ? 's' : ''} parado${parados > 1 ? 's' : ''} na sua build (nada aplica o estado)`)
   showAndRemember(text, { verdict: c.verdict, title: c.title, lines: c.lines, palavra: c.palavra, tom: c.tom, ttlMs: sealTtl() })
-  if (out.pobRaw) lastEquipable = { key: text, name: nomeItem, raw: out.pobRaw, slots: out.evaluation.slots }
+  if (out.pobRaw && vez === vezDaCopia) lastEquipable = { key: text, name: nomeItem, raw: out.pobRaw, slots: out.evaluation.slots }
   // Janela de análise no overlay: ranking por slot da sessão.
   overlay.addRanked({ key: text, name: nomeItem, at: record.at, slots: out.evaluation.slots }, cursor)
   // a lista "outros efeitos" (mods que não mudam nada) chega depois do selo: é a parte mais demorada e não muda número
@@ -590,6 +593,7 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
 }
 
 /** Fase 4a: último item avaliado, para a tecla "Acabei de equipar". */
+let vezDaCopia = 0
 let lastEquipable: { key: string; name: string; raw: string; slots: SlotEvaluation[] } | undefined
 
 /**

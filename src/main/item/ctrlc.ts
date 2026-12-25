@@ -383,6 +383,13 @@ export function toPobRaw(item: ParsedItem): { raw: string; skipped: ParsedLine[]
   out.push(`Quality: ${item.quality ?? 0}`)
   if (item.sockets) out.push(`Sockets: ${Array(item.sockets).fill('S').join(' ')}`)
   if (item.levelReq) out.push(`LevelReq: ${item.levelReq}`)
+  // Bases de mesmo nome (ex.: as Runeforged): o PoB escolhe a certa pelos atributos exigidos e pelos números da arma.
+  const attrs = Object.entries(item.attrReq)
+  if (attrs.length) out.push(`Requires: Level ${item.levelReq ?? 1}, ${attrs.map(([a, v]) => `${v} ${a}`).join(', ')}`)
+  const s = item.shown
+  if (s.physMin !== undefined && s.physMax !== undefined) out.push(`Physical Damage: ${s.physMin}-${s.physMax}`)
+  if (s.critChance !== undefined) out.push(`Critical Hit Chance: ${s.critChance}%`)
+  if (s.attackRate !== undefined) out.push(`Attacks per Second: ${s.attackRate}`)
   const ok = item.lines.filter((l) => l.status === 'traduzida' && l.en)
   const skipped = item.lines.filter((l) => !(l.status === 'traduzida' && l.en))
   const tag = { rune: '{rune}', corruption: '{enchant}', implicit: '', explicit: '' } as const
