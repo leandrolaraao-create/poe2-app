@@ -73,11 +73,12 @@ function passo(nome, ok, detalhe) {
   // Ctrl+C: o mesmo caminho do texto copiado
   await w.locator('nav.tabs button', { hasText: 'Avaliar itens' }).first().click()
   for (const f of ITENS) {
-    const antes = await w.evaluate(() => window.__avaliacoes.length)
+    // o registro do item anterior pode chegar de novo (bolsa, outros efeitos): vale o primeiro com hora (`at`) nova
+    const antes = await w.evaluate(() => window.__avaliacoes.map((x) => x.at))
     const t0 = Date.now()
     await w.evaluate((txt) => window.app.evaluateText(txt), fs.readFileSync(path.join(FIX, f), 'utf8'))
     let r
-    for (let i = 0; i < 120 && !r; i++) { r = await w.evaluate((n) => window.__avaliacoes[n] && { ok: window.__avaliacoes[n].ok, error: window.__avaliacoes[n].error, mismatches: window.__avaliacoes[n].mismatches }, antes); if (!r) await sleep(500) }
+    for (let i = 0; i < 120 && !r; i++) { r = await w.evaluate((vistos) => { const x = window.__avaliacoes.find((y) => !vistos.includes(y.at)); return x && { ok: x.ok, error: x.error, mismatches: x.mismatches } }, antes); if (!r) await sleep(500) }
     const ok = !!r && r.ok === true
     passo(`Ctrl+C ${f}`, ok, r ? `${r.ok ? 'avaliado' : 'erro: ' + r.error} em ${Date.now() - t0} ms${r.mismatches?.length ? ` · ${r.mismatches.length} diferença(s) jogo x PoB` : ''}` : 'sem resposta em 60 s')
   }

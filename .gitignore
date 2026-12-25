@@ -8,3 +8,4 @@ vendor/
 /build/
 bench/resultado/
 relatorios/
+bench/saida-tempo.json
