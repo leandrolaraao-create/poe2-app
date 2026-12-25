@@ -744,6 +744,18 @@ do
 		end
 		return n
 	end
+	-- skill que roda sozinha (disparada, persistente, contínua, de lacaio, totem, armadilha, mina, balista): mesma regra da
+	-- build inteira (ehPropria). As outras são de uso à mão.
+	-- golpe próprio que roda sozinho (não a conjuração de quem cria lacaio: essa é à mão)
+	function Imp.golpeProprio(ms)
+		local st, f = ms.skillTypes or {}, ms.skillFlags or {}
+		return (st[SkillType.Triggered] or st[SkillType.Persistent] or st[SkillType.OngoingSkill]
+			or f.totem or f.trap or f.mine or f.ballista) and true or false
+	end
+	function Imp.propria(ms)
+		local st, f = ms.skillTypes or {}, ms.skillFlags or {}
+		return (Imp.golpeProprio(ms) or st[SkillType.CreatesMinion] or f.minion) and true or false
+	end
 	function Imp.noEnv(env, override)
 		if Imp.rodando then return end
 		-- 0.1.106: o empalamento só entra na conta de uma skill que participa dele (empala ou extrai). Antes, toda skill
@@ -753,7 +765,7 @@ do
 		local extraTexto = extraDeTexto()
 		local temTexto = #txt.crit + #txt.critMagia > 0
 		local groups = build.skillsTab.socketGroupList
-		local produtores, extratores = {}, {}
+		local produtores, extratores, deMao = {}, {}, {}
 		local temChanceMod = false
 		for _, as in ipairs(env.player.activeSkillList or {}) do
 			if as.skillModList and as.skillCfg and as.skillModList:Sum("BASE", as.skillCfg, "ImpaleChance") > 0 then temChanceMod = true end
@@ -766,7 +778,11 @@ do
 					local okc, genv = pcall(C2.rap.grupo, override, gi)
 					local ms = okc and genv.player.mainSkill
 					-- explosão na morte (explodeCorpse): sem ritmo próprio, não entra como quem empala nem extrai
-					if ms and not ms.disableReason and not (ms.skillData and ms.skillData.explodeCorpse) then
+					-- 0.1.109: skill de uso à mão que não é a principal divide o tempo com ela (mesma regra da build inteira):
+					-- não entra no ritmo de quem empala nem de quem extrai; fica listada em "deMao"
+					local mao = ms and gi ~= principal and not Imp.propria(ms)
+					if mao then deMao[#deMao + 1] = (ms.activeEffect and ms.activeEffect.grantedEffect and ms.activeEffect.grantedEffect.name) or ("grupo " .. gi) end
+					if ms and not mao and not ms.disableReason and not (ms.skillData and ms.skillData.explodeCorpse) then
 						local o = genv.player.output
 						local ge = ms.activeEffect and ms.activeEffect.grantedEffect
 						local nome = ge and ge.name or ("grupo " .. gi)
@@ -786,7 +802,9 @@ do
 						end
 						local inc = ms.skillModList:Sum("INC", ms.skillCfg, "ImpaleEffect") / 100
 						local extra, feitico = Imp.statsDaSkill(ms)
-						-- quem pode empalar não extrai (glossário); extrai: acerto de ataque, ou feitiço com "spells_can_extract_impale"
+						-- quem pode empalar não extrai (glossário); extrai: acerto de ataque, ou feitiço com "spells_can_extract_impale".
+						-- 0.1.109: golpe do próprio personagem só conta na principal ou se roda sozinho (lacaio conta abaixo)
+						if gi ~= principal and not Imp.golpeProprio(ms) then hits = 0 end
 						if chance > 0 and numOk(guardado) and hits > 0 then
 							produtores[#produtores + 1] = { nome = nome, porSeg = hits * chance, guardado = GUARDA * guardado * (1 + inc), motivo = porque, grupo = gi }
 						elseif hits > 0 and (st[SkillType.Attack] or (feitico and st[SkillType.Spell])) then
@@ -810,11 +828,11 @@ do
 		if not ok then error(err, 0) end
 		local o = env.player.output
 		if #produtores == 0 then
-			o.Empalamento = { dps = 0, motivo = "nada na build empala (com fonte lida)", extratores = extratores }
+			o.Empalamento = { dps = 0, motivo = "nada na build empala (com fonte lida)", extratores = extratores, deMao = deMao[1] and deMao or nil }
 			return
 		end
 		if #extratores == 0 then
-			o.Empalamento = { dps = 0, motivo = "a build empala, mas nenhum ataque extrai (precisa de um acerto de ataque)", produtores = produtores }
+			o.Empalamento = { dps = 0, motivo = "a build empala, mas nenhum ataque extrai (precisa de um acerto de ataque)", produtores = produtores, deMao = deMao[1] and deMao or nil }
 			return
 		end
 		-- empalamentos mais fortes primeiro (o jogo extrai o mais forte)
@@ -838,7 +856,7 @@ do
 		local envenenado = env.enemyDB:Flag(nil, "Condition:Poisoned") or (env.enemyDB.conditions and env.enemyDB.conditions.Poisoned)
 		local dps = extr * medio * (1 + (envenenado and ERUPCAO or 0)) * mitig
 		o.Empalamento = { dps = dps, extracoesPorSeg = extr, criadosPorSeg = criados, ataquesPorSeg = ataques, guardadoMedio = medio,
-			mitigacao = mitig, erupcao = envenenado and true or false, produtores = produtores, extratores = extratores }
+			mitigacao = mitig, erupcao = envenenado and true or false, produtores = produtores, extratores = extratores, deMao = deMao[1] and deMao or nil }
 		local participa = false
 		for _, x in ipairs(produtores) do if x.grupo == principal then participa = true end end
 		for _, x in ipairs(extratores) do if x.grupo == principal then participa = true end end

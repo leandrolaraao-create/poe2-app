@@ -51,6 +51,12 @@ describe.skipIf(!hasTestEngine())('Mecânicas do guia Raxx Endgame', () => {
     expect(thorns.CombinedDPS).toBeLessThan(s.empalamento.dps)
   })
 
+  // 0.1.109: skill de uso à mão que não é a principal (Thrashing Vines) divide o tempo com ela: fora do ritmo do empalamento
+  it('uso à mão fora da principal não empala nem extrai', () => {
+    expect(s.empalamento.deMao).toContain('Thrashing Vines')
+    expect((s.empalamento.produtores as any[]).map((p) => p.nome)).not.toContain('Thrashing Vines')
+  })
+
   it('explosão de cadáver fora da build inteira e fora dos produtores', () => {
     const partes = (s.buildInteira.partes as any[]).map((p) => p.nome)
     expect(partes).not.toContain('Bone Shrapnel Explosion')
