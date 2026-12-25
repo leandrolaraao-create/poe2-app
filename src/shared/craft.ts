@@ -23,6 +23,8 @@ export interface ModCraft {
   l: number
   /** famílias: um item não tem dois mods da mesma */
   f: string[]
+  /** marcas do mod que os nós da Genesis Tree usam (life, resistance, caster...) */
+  a?: string[]
   /** tag e 1 (nasce) ou 0; vale a 1ª tag que a base tem */
   w: [string, number][]
   t: string[]
@@ -38,6 +40,8 @@ export interface BaseCraft {
   /** tipos de equipamento da base nas runas: o geral (weapon, armour, caster) e o próprio */
   r?: string[]
 }
+/** Nó da Genesis Tree que garante um tipo de mod, ou o nível mínimo dele (l), no anel, amuleto ou cinto que nasce dela */
+export interface NoGenesis { c: string; n: string; t: string; q: string; l?: number }
 /** Osso do Abyss: profana um raro (põe 1 mod profanado, revelado no Well of Souls) */
 export interface OssoCraft {
   id: string
@@ -79,7 +83,7 @@ export interface EssenciaCraft {
   /** c = classes; b = só esta base (joias) */
   da: { c: string[]; b?: string; m: string[]; w?: number[] }[]
 }
-export interface CraftDados { fonte: string; patch: string; mods: ModCraft[]; bases: BaseCraft[]; essencias: EssenciaCraft[]; minimo: Record<string, number>; runas: RunaCraft[]; ossos: OssoCraft[] }
+export interface CraftDados { fonte: string; patch: string; mods: ModCraft[]; bases: BaseCraft[]; essencias: EssenciaCraft[]; minimo: Record<string, number>; runas: RunaCraft[]; ossos: OssoCraft[]; genesis: { presente: Record<string, string>; nos: NoGenesis[] } }
 
 /** quanto cada runa ou mod de joia rende na build, pelo id; medida na peça usada hoje */
 export interface MedidaCraft {
@@ -145,6 +149,14 @@ const outro = (l: Lado): Lado => (l === 'P' ? 'S' : 'P')
 
 /** o tipo do mod: o texto sem os números (Healthy e Hale são o mesmo tipo em tiers diferentes) */
 export const tipoDoMod = (m: ModCraft): string => `${m.g}|${m.t.join('\n').replace(/\(?-?\d+(?:\.\d+)?(?:--?\d+(?:\.\d+)?\))?/g, '#')}`
+
+/** o mod é do tipo que o nó cita? '' = todos; prefix/suffix = o lado; caster_prefix = os dois */
+function doTipo(m: ModCraft, q: string): boolean {
+  if (!q) return true
+  const x = /^(?:(.+)_)?(prefix|suffix)$/.exec(q)
+  if (x) return (x[2] === 'prefix') === (m.g === 'P') && (!x[1] || doTipo(m, x[1]))
+  return !!m.a?.includes(q) || m.f.some((f) => f.toLowerCase() === q)
+}
 
 export class Craft {
   private readonly porId = new Map<string, ModCraft>()
@@ -242,6 +254,13 @@ export class Craft {
   runasDa(b: BaseCraft): { r: RunaCraft; t: string[]; b: string[] }[] {
     if (!b.e) return []
     return this.dados.runas.flatMap((r) => { const e = this.efeitoRuna(r, b); return e ? [{ r, ...e }] : [] }).sort((x, y) => x.r.k.localeCompare(y.r.k) * -1 || y.r.q - x.r.q || x.r.n[0].localeCompare(y.r.n[0]))
+  }
+  /** nós da Genesis Tree que ajudam cada mod do alvo. Só aponta: qual mod e qual base nascem continuam na sorte */
+  genesis(a: AlvoCraft): { presente: string; mods: { mod: string; nos: NoGenesis[] }[] } | undefined {
+    const b = this.base(a.base), presente = b && this.dados.genesis.presente[b.c]
+    if (!presente) return undefined
+    const mods = a.mods.map((id) => this.mod(id)!).filter((m) => !m.o && this.nasce(m, b)).map((m) => ({ mod: m.t.join(' / '), nos: this.dados.genesis.nos.filter((n) => n.c === b.c && doTipo(m, n.q) && (!n.l || n.l <= m.l)) })).filter((x) => x.nos.length)
+    return mods.length ? { presente, mods } : undefined
   }
   problemasRunas(b: BaseCraft, ids: string[]): string[] {
     if (!ids.length) return []

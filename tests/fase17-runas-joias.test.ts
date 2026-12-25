@@ -157,6 +157,19 @@ describe('ossos do Abyss', () => {
   })
 })
 
+describe('Genesis Tree', () => {
+  it('aponta os nós do tipo do mod, sem nível mínimo acima do mod', () => {
+    const am = c.dados.bases.find((b) => b.c === 'Amulet')!.n[0]
+    const g = c.genesis(plano({ base: am, mods: ['FireResist8', 'Strength1'] }))!
+    expect(g.presente).toBe('Ornate Wombgift')
+    expect(g.mods[0]!.nos.map((n) => n.t)).toEqual(expect.arrayContaining(['Birthed Items always have a Fire Resistance Modifier', 'Birthed Items always have a Resistance Modifier']))
+    expect(g.mods[0]!.nos.some((n) => /Cold|Prefix/.test(n.t))).toBe(false)
+    expect(g.mods[1]!.nos.every((n) => (n.l ?? 0) <= 1)).toBe(true)
+    expect(g.mods[1]!.nos.map((n) => n.n)).toContain('Inherited Talents: Strength')
+    expect(c.genesis(plano({ base: 'Ruby', mods: ['JewelArmour'] }))).toBeUndefined()
+  })
+})
+
 describe.skipIf(!hasTestEngine())('medir na build (motor)', () => {
   const engine = new EngineProcess(testEnginePaths(), 120000)
   beforeAll(async () => { await engine.start(); await engine.request('load_xml', { xml: readFileSync(join(__dirname, 'fixtures/build-a.xml'), 'utf8') }) }, 120000)

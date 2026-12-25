@@ -5,10 +5,12 @@
 // Runas, núcleos e ídolos: SoulCores, SoulCoreStats, SoulCoreStatCategories, SoulCoreTypes e SoulCoreLimits; o texto do efeito vem do PoB e
 // só entra se os números forem os do jogo.
 // Profanação: os Mods do domínio 28 (com a marca de Ulaman, Amanamu, Kurgal ou da Brecha) e AbyssBenchTicketTypes (os ossos).
+// Genesis Tree: nós de PassiveSkills (BrequelTree...) que garantem um tipo de mod ou o nível mínimo dele, com o texto oficial de
+// data/statdescriptions/stat_descriptions.csd (4º argumento). O tipo é a marca do próprio mod (ImplicitTags).
 // O arquivo do jogo só diz SE um mod nasce (1) ou não (0): a frequência não está nele. O script para se isso mudar.
-// Uso: luajit scripts/craft-pob.lua . > /tmp/pob.json && node scripts/craft-dados.mjs <pasta tables> /tmp/pob.json <patch>
+// Uso: luajit scripts/craft-pob.lua . > /tmp/pob.json && node scripts/craft-dados.mjs <pasta tables> /tmp/pob.json <patch> <stat_descriptions.csd>
 import { readFileSync, writeFileSync } from 'node:fs'
-const [, , dir, pobFile, patch] = process.argv
+const [, , dir, pobFile, patch, csdFile] = process.argv
 const ler = (n, l = 'English') => JSON.parse(readFileSync(`${dir}/${l}/${n}.json`, 'utf8'))
 const pob = JSON.parse(readFileSync(pobFile, 'utf8'))
 const mods = ler('Mods'), modsPt = ler('Mods', 'Portuguese'), tags = ler('Tags'), fam = ler('ModFamily')
@@ -16,6 +18,28 @@ const bases = ler('BaseItemTypes'), basesPt = ler('BaseItemTypes', 'Portuguese')
 const trade = JSON.parse(readFileSync('data/trade2/items-en.json', 'utf8'))
 const noTrade = new Set(trade.result.flatMap((g) => g.entries.filter((e) => !e.flags?.unique).map((e) => e.type)))
 const pesos = new Set()
+// nós da Genesis Tree que dizem algo certo sobre os mods do anel, amuleto ou cinto
+const CSD = readFileSync(csdFile), csd = CSD.toString(CSD[0] === 0xff && CSD[1] === 0xfe ? 'utf16le' : 'utf8')
+const limpo = (t) => t.replace(/\[[^\]|]*\|([^\]]*)\]/g, '$1').replace(/[[\]]/g, '')
+const textoStat = (id, v) => {
+  const i = csd.search(new RegExp(`\\s1 ${id}\\s`))
+  const m = i < 0 ? undefined : /"([^"]*)"/.exec(csd.slice(i))
+  return m && limpo(m[1]).replace(/\\n/g, ' ').replace(/\{0(?::[^}]*)?\}/g, String(v))
+}
+const stats = ler('Stats'), NOS = [], tiposNo = new Set()
+const ARVORE = { Rings: 'Ring', Amulets: 'Amulet', Belts: 'Belt' }
+for (const p of ler('PassiveSkills')) {
+  const q = /^BrequelTree(Rings|Amulets|Belts)/.exec(p.Id)
+  if (!q || !p.Name || p.Name.includes('DNT') || p.Stats.length !== 1) continue
+  const id = stats[p.Stats[0]].Id, v = p.Stat1Value
+  const g = /^brequel_reward_guarantee_(.+)_modifier$/.exec(id), n = /^brequel_reward_minimum_(?:(.+)_)?modifier_level[ab]?$/.exec(id)
+  if (!g && !n) continue
+  const tipo = (g ? g[1] : n[1] ?? '').replace(/^defence$/, 'defences')
+  const t = textoStat(id, v)
+  if (!t) { console.log('nó sem texto:', p.Id, id); continue }
+  tiposNo.add(tipo)
+  if (!NOS.some((x) => x.c === ARVORE[q[1]] && x.t === t && x.n === p.Name)) NOS.push({ c: ARVORE[q[1]], n: p.Name, t, q: tipo, ...(n ? { l: v } : {}) })
+}
 const aviso = []
 const arr = (v) => (Array.isArray(v) ? v : [])
 // nome pt com gênero e número ("<if:MS>{Sadio}<elif:FS>{Sadia}...") -> todas as formas que o Ctrl+C pode mostrar
@@ -27,6 +51,7 @@ const daEmocao = (e, j) => [e[`${j}Prefix`], e[`${j}Suffix`]].filter((x) => x !=
 const JOIA = 11, PROFANADO = 28
 const precisa = new Set([...emocoes.flatMap((e) => JOIAS.flatMap((j) => daEmocao(e, j))), ...essMods.flatMap((e) => [e.Mod, ...e.OutcomeMods])].filter((x) => x !== null))
 const valoresDe = (m) => [1, 2, 3, 4].filter((i) => m[`Stat${i}`] != null).flatMap((i) => m[`Stat${i}Value`]).map((v) => Math.abs(v))
+const marcas = (m) => { const a = m.Domain === 1 ? m.ImplicitTags.map((x) => tags[x].Id).filter((x) => tiposNo.has(x)) : []; return a.length ? { a } : {} }
 mods.forEach((m, i) => {
   if (![1, JOIA, PROFANADO].includes(m.Domain) || ![1, 2].includes(m.GenerationType)) return
   m.SpawnWeight_Values.forEach((v) => pesos.add(v))
@@ -49,7 +74,7 @@ mods.forEach((m, i) => {
     aviso.push(`faixa do jogo no lugar da do PoB: ${m.Id} "${txt[0]}" -> "${novo}"`)
     txt = [novo]
   } else if (faltou.length && nums.length) aviso.push(`valor a conferir: ${m.Id} jogo ${valoresDe(m)} x "${arr(p.txt).join(' / ')}"`)
-  usados.set(i, { id: m.Id, n: nomes(m.Name, modsPt[i].Name), g: m.GenerationType === 1 ? 'P' : 'S', ...(m.Domain === JOIA || (m.Domain === PROFANADO && t.some(([n, v]) => v > 0 && /jewel$/.test(n))) ? { j: 1 } : {}), ...(m.Domain === PROFANADO ? { o: 1 } : {}), l: m.Level, f: m.Families.map((x) => fam[x].Id), w: nasce ? t.filter(([n]) => !n.startsWith('genesis_tree')) : [], t: txt, h: arr(p.hash).map(([h, l]) => [h, txt.length === 1 ? txt[0] : l]) })
+  usados.set(i, { id: m.Id, n: nomes(m.Name, modsPt[i].Name), g: m.GenerationType === 1 ? 'P' : 'S', ...(m.Domain === JOIA || (m.Domain === PROFANADO && t.some(([n, v]) => v > 0 && /jewel$/.test(n))) ? { j: 1 } : {}), ...(m.Domain === PROFANADO ? { o: 1 } : {}), l: m.Level, f: m.Families.map((x) => fam[x].Id), ...marcas(m), w: nasce ? t.filter(([n]) => !n.startsWith('genesis_tree')) : [], t: txt, h: arr(p.hash).map(([h, l]) => [h, txt.length === 1 ? txt[0] : l]) })
 })
 if ([...pesos].some((v) => v !== 0 && v !== 1)) throw new Error('os arquivos do jogo agora têm pesos além de 0/1: rever a conta de chance (' + [...pesos] + ')')
 const tagsUsadas = new Set([...usados.values()].flatMap((m) => m.w.map(([n]) => n)))
@@ -81,7 +106,6 @@ for (const e of essMods) {
   r.da.push({ c: alvo[e.TargetItemCategory].ItemClasses.map((c) => classes[c].Id), m: ids.map((i) => usados.get(i).id), ...(e.OutcomeModWeights.length ? { w: e.OutcomeModWeights } : {}) })
 }
 // emoções líquidas: tiram 1 mod ao acaso de uma joia rara e põem o garantido
-const limpo = (t) => t.replace(/\[[^\]|]*\|([^\]]*)\]/g, '$1').replace(/[[\]]/g, '')
 for (const x of emocoes) {
   const b = bases[x.BaseItemType], desc = (cur.get(x.BaseItemType)?.Description ?? '').replace(/\s+/g, ' ').trim()
   const m = /^Removes a random modifi?er and Augments a \S+ (\[BasicJewel\|Basic Jewel\]|Time-Lost \[Jewel\]) with a new guaranteed \[Crafted\]( \[Fracture\|Fractured\])? modifier$/.exec(desc)
@@ -130,8 +154,10 @@ const OSSOS = ler('AbyssBenchTicketTypes').flatMap((x) => {
   if (!noTrade.has(b.Name) || cl.includes('Map')) return []
   return [{ id: b.Id, n: nomes(b.Name, basesPt[x.BaseItemType].Name), c: cl, ...(x.MaximumItemLevel ? { max: x.MaximumItemLevel } : {}), ...(x.MinimumModLevel ? { min: x.MinimumModLevel } : {}), ...(x.Tag != null ? { tag: tags[x.Tag].Id } : {}) }]
 })
+const RECOMP = ler('BrequelFruitRewardTypes'), presente = {}
+for (const x of ler('BrequelFruitTypes')) { const c = ARVORE[RECOMP[x.Reward].Id]; if (c) presente[c] = bases[x.BaseItemType].Name }
 const moedas = {}
 for (const t of ler('TieredCurrency')) if (t.MinimumModLevel > 0) moedas[bases[t.BaseItemType].Id] = t.MinimumModLevel
-writeFileSync('data/craft/craft.json', JSON.stringify({ fonte: `arquivos oficiais do jogo, patch ${patch}; texto dos mods e tags das bases pelo PoB`, patch, mods: [...usados.values()], bases: B, essencias: Object.values(E), minimo: moedas, runas: R, ossos: OSSOS }))
-console.log(usados.size, 'mods;', B.length, 'bases;', Object.keys(E).length, 'essências;', R.length, 'runas;', OSSOS.length, 'ossos;', moedas)
+writeFileSync('data/craft/craft.json', JSON.stringify({ fonte: `arquivos oficiais do jogo, patch ${patch}; texto dos mods e tags das bases pelo PoB`, patch, mods: [...usados.values()], bases: B, essencias: Object.values(E), minimo: moedas, runas: R, ossos: OSSOS, genesis: { presente, nos: NOS } }))
+console.log(usados.size, 'mods;', B.length, 'bases;', Object.keys(E).length, 'essências;', R.length, 'runas;', OSSOS.length, 'ossos;', NOS.length, 'nós da Genesis Tree;', moedas)
 console.log(aviso.length, 'avisos'); console.log(aviso.slice(0, 40).join('\n'))

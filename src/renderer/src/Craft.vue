@@ -98,6 +98,7 @@ async function medir(): Promise<void> {
   } finally { medindo.value = false }
 }
 const pararMedida = (): void => { void window.app.craftPararMedida() }
+const genesis = computed(() => (c.value && baseOk.value && !problemas.value.length ? c.value.genesis(alvo.value) : undefined))
 const num = (v: unknown): number | undefined => (typeof v === 'number' && isFinite(v) && v >= 0 ? v : undefined)
 const prontoEx = computed(() => num(prontoManual.value) ?? (pronto.value?.ok ? maisBarato(pronto.value.anuncios, preco.value) : undefined))
 const cor: Record<string, string> = { craft: 'bom', comprar: 'ruim', depende: 'meio', 'sem-dado': 'muted' }
@@ -223,6 +224,13 @@ function usarColado(): void {
       <p v-if="mods.length" class="muted mini">As runas custam o mesmo no item feito e no comprado, por isso ficam fora da comparação abaixo.</p>
     </div>
 
+    <details v-if="genesis" class="cam">
+      <summary>Outro caminho: Genesis Tree ({{ genesis.presente }})</summary>
+      <p class="muted mini">Nós da árvore que ajudam cada mod, com o texto do jogo. É só indicação: a base e o mod exatos que nascem continuam na sorte, e esse custo é sem dado.</p>
+      <div v-for="g in genesis.mods" :key="g.mod" class="gen"><strong>{{ g.mod }}</strong>
+        <div v-for="n in g.nos" :key="n.n + n.t"><span :class="{ garante: !n.l }">{{ n.n }}</span> <span class="muted">{{ n.t }}</span></div></div>
+    </details>
+
     <template v-if="lista.length">
       <h3>Craft ou trade?</h3>
       <div class="form">
@@ -262,7 +270,7 @@ function usarColado(): void {
           </tbody>
         </table>
       </div>
-      <p class="muted mini">Preços em exalted, média da última hora do câmbio oficial. Regras e mods: {{ c?.dados.fonte }}. Fora desta conta: Genesis Tree.</p>
+      <p class="muted mini">Preços em exalted, média da última hora do câmbio oficial. Regras e mods: {{ c?.dados.fonte }}.</p>
     </template>
   </section>
 </template>
@@ -281,6 +289,8 @@ function usarColado(): void {
 .runa > span:nth-last-child(3) { grid-column: 3; }
 .runa.on { border-color: var(--ouro); }
 .runa .n { white-space: nowrap; }
+.gen { margin: 6px 0; }
+.garante { color: #3ccf6e; }
 .medida { color: #e8c77a; }
 .cam { border: 1px solid var(--bronze); border-radius: var(--raio-borda); padding: 8px 12px; margin: 8px 0; }
 .cam.on { border-color: var(--ouro); }
