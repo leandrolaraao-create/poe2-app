@@ -201,6 +201,7 @@ export interface EngineCommands {
   skills: { params: Record<string, never>; result: SkillList }
   set_main_skill: { params: { group: number; active?: number }; result: BuildSummary }
   equipped: { params: Record<string, never>; result: EquippedSlot[] }
+  joias_na_arvore: { params: Record<string, never>; result: EquippedSlot[] }
   gem_catalog: { params: { supportLevel?: number }; result: GemCatalog }
   base_arma: { params: { type: string; level: number }; result: { name?: string } }
   from_planner: { params: Record<string, unknown> & { level?: number }; result: PlannerConv }

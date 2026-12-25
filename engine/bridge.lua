@@ -1511,6 +1511,17 @@ function commands.equipped()
 	return list
 end
 
+-- Fase 17: joias nos encaixes alocados da árvore (para medir mods de joia no lugar).
+function commands.joias_na_arvore()
+	requireBuild()
+	local list = {}
+	for _, slot in ipairs(build.itemsTab.orderedSlots) do
+		local item = slot.nodeId and build.spec.allocNodes[slot.nodeId] and build.itemsTab.items[slot.selItemId]
+		if item and item.base and item.type == "Jewel" then list[#list + 1] = { slot = slot.slotName, item = itemInfo(item) } end
+	end
+	return list
+end
+
 -- Valores de base (sem mods, sem qualidade) para reconhecer uma base pelas propriedades do Ctrl+C.
 function commands.base_info(p)
 	local out = {}

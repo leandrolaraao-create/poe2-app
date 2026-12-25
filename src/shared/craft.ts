@@ -15,25 +15,85 @@ export interface ModCraft {
   /** nome do mod: inglês primeiro, depois as formas em português */
   n: [string, ...string[]]
   g: Lado
+  /** 1 = mod de joia (só nasce em joia; os outros só nascem em equipamento) */
+  j?: 1
+  /** 1 = profanado: só vem de osso do Abyss, nunca de moeda */
+  o?: 1
   /** nível do mod (nível de item mínimo) */
   l: number
   /** famílias: um item não tem dois mods da mesma */
   f: string[]
+  /** marcas do mod que os nós da Genesis Tree usam (life, resistance, caster...) */
+  a?: string[]
   /** tag e 1 (nasce) ou 0; vale a 1ª tag que a base tem */
   w: [string, number][]
   t: string[]
   /** ids do mod no trade oficial e a linha de cada um */
   h: [string, string][]
 }
-export interface BaseCraft { n: [string, ...string[]]; c: string; t: string[]; d: number }
+export interface BaseCraft {
+  n: [string, ...string[]]; c: string; t: string[]; d: number
+  /** 1 = joia: raro com 2 prefixos e 2 sufixos */
+  j?: 1
+  /** máximo de encaixes de runa da base no PoB (conta também os que só vêm por corrupção) */
+  e?: number
+  /** tipos de equipamento da base nas runas: o geral (weapon, armour, caster) e o próprio */
+  r?: string[]
+}
+/** Nó da Genesis Tree que garante um tipo de mod, ou o nível mínimo dele (l), no anel, amuleto ou cinto que nasce dela */
+export interface NoGenesis { c: string; n: string; t: string; q: string; l?: number }
+/** Osso do Abyss: profana um raro (põe 1 mod profanado, revelado no Well of Souls) */
+export interface OssoCraft {
+  id: string
+  n: [string, ...string[]]
+  c: string[]
+  /** nível de item máximo e nível mínimo do mod */
+  max?: number
+  min?: number
+  /** marca que o osso acrescenta (ex.: breach_desecration, os mods da Brecha) */
+  tag?: string
+}
+/** Runa, núcleo, ídolo ou outro item de encaixe (o jogo chama todos de Augment) */
+export interface RunaCraft {
+  id: string
+  n: [string, ...string[]]
+  /** Rune, Soul Core, Idol, Abyssal Eye, Congealed Mist */
+  k: string
+  /** nível exigido */
+  q: number
+  /** quantas iguais podem estar encaixadas; com lt, o limite é do grupo inteiro (ex.: Ancient Augment) */
+  l?: number
+  lt?: string
+  /** 1 = presa ao encaixe: não sai nem pode ser trocada */
+  presa?: 1
+  /** 1 = entra também em item corrompido ou santificado */
+  cor?: 1
+  /** efeito por tipo de equipamento: t = linhas; b = linhas "Bonded" (só com a ascensão do Shaman) */
+  em: Record<string, { t: string[]; b?: string[] }>
+}
 export interface EssenciaCraft {
   id: string
   n: [string, ...string[]]
   /** magico = passa um mágico para raro com 1 mod garantido; raro = tira 1 mod ao acaso e põe o garantido */
   tipo: 'magico' | 'raro'
-  da: { c: string[]; m: string[]; w?: number[] }[]
+  /** emoção líquida (joias): o presságio Crystallisation não vale para ela */
+  emocao?: 1
+  /** o mod garantido entra fixo (Fractured) */
+  fixo?: 1
+  /** c = classes; b = só esta base (joias) */
+  da: { c: string[]; b?: string; m: string[]; w?: number[] }[]
 }
-export interface CraftDados { fonte: string; patch: string; mods: ModCraft[]; bases: BaseCraft[]; essencias: EssenciaCraft[]; minimo: Record<string, number> }
+export interface CraftDados { fonte: string; patch: string; mods: ModCraft[]; bases: BaseCraft[]; essencias: EssenciaCraft[]; minimo: Record<string, number>; runas: RunaCraft[]; ossos: OssoCraft[]; genesis: { presente: Record<string, string>; nos: NoGenesis[] } }
+
+/** quanto cada runa ou mod de joia rende na build, pelo id; medida na peça usada hoje */
+export interface MedidaCraft {
+  base: string
+  slot: string
+  item: string
+  linhas: Record<string, { nota?: number; dps?: number; golpes?: number; extras: string[]; semDado?: string }>
+  ms: number
+  parou?: boolean
+}
 
 /** nível das moedas aleatórias: 0 = comum, 1 = Greater, 2 = Perfect */
 export type NivelMoeda = 0 | 1 | 2
@@ -42,6 +102,8 @@ export interface AlvoCraft {
   ilvl: number
   /** ids dos mods: o menor tier que serve de cada um */
   mods: string[]
+  /** ids das runas a encaixar (pode repetir) */
+  runas?: string[]
 }
 export interface PlanoCraft extends AlvoCraft {
   /** essência ou liga que garante um dos mods */
@@ -64,7 +126,12 @@ export const PRESSAGIO = {
   anular: { P: 'Omen of Sinistral Annulment', S: 'Omen of Dextral Annulment' },
   apagar: { P: 'Omen of Sinistral Erasure', S: 'Omen of Dextral Erasure' },
   cristalizar: { P: 'Omen of Sinistral Crystallisation', S: 'Omen of Dextral Crystallisation' },
-  menor: 'Omen of Whittling'
+  menor: 'Omen of Whittling',
+  profanar: { P: 'Omen of Sinistral Necromancy', S: 'Omen of Dextral Necromancy' },
+  /** "next Weapon or Jewellery Desecration attempt will guarantee a random ... modifier" */
+  senhor: { ulaman_mod: 'Omen of the Sovereign', amanamu_mod: 'Omen of the Liege', kurgal_mod: 'Omen of the Blackblooded' } as Record<string, string>,
+  /** o próximo Annulment tira só o mod profanado */
+  luz: 'Omen of Light'
 } as const
 const NOMES: Record<string, string> = {
   [MOEDA.transmutacao[0]]: 'Orb of Transmutation', [MOEDA.transmutacao[1]]: 'Greater Orb of Transmutation', [MOEDA.transmutacao[2]]: 'Perfect Orb of Transmutation',
@@ -75,11 +142,21 @@ const NOMES: Record<string, string> = {
   [MOEDA.anular]: 'Orb of Annulment'
 }
 const LADO: Record<Lado, string> = { P: 'prefixo', S: 'sufixo' }
-const LIMITE = { MAGIC: 1, RARE: 3 } as const
+/** prefixos (e sufixos) que cabem num raro: 3 no equipamento (glossário do jogo) e 2 na joia (PoB: 4 mods no total) */
+export const limiteRaro = (b: BaseCraft): number => (b.j ? 2 : 3)
+export const ARTIFICE = "Artificer's Orb"
 const outro = (l: Lado): Lado => (l === 'P' ? 'S' : 'P')
 
 /** o tipo do mod: o texto sem os números (Healthy e Hale são o mesmo tipo em tiers diferentes) */
 export const tipoDoMod = (m: ModCraft): string => `${m.g}|${m.t.join('\n').replace(/\(?-?\d+(?:\.\d+)?(?:--?\d+(?:\.\d+)?\))?/g, '#')}`
+
+/** o mod é do tipo que o nó cita? '' = todos; prefix/suffix = o lado; caster_prefix = os dois */
+function doTipo(m: ModCraft, q: string): boolean {
+  if (!q) return true
+  const x = /^(?:(.+)_)?(prefix|suffix)$/.exec(q)
+  if (x) return (x[2] === 'prefix') === (m.g === 'P') && (!x[1] || doTipo(m, x[1]))
+  return !!m.a?.includes(q) || m.f.some((f) => f.toLowerCase() === q)
+}
 
 export class Craft {
   private readonly porId = new Map<string, ModCraft>()
@@ -93,8 +170,24 @@ export class Craft {
   essencia(id?: string): EssenciaCraft | undefined { return id ? this.dados.essencias.find((e) => e.id === id) : undefined }
 
   nasce(m: ModCraft, b: BaseCraft): boolean {
-    for (const [t, v] of m.w) if (t === 'default' || b.t.includes(t)) return v > 0
+    return !m.o && this.cabe(m, b.t, b)
+  }
+  /** a regra de nascimento do jogo: vale a primeira marca que a base tem */
+  private cabe(m: ModCraft, marcas: string[], b: BaseCraft): boolean {
+    if (!!m.j !== !!b.j) return false
+    for (const [t, v] of m.w) if (t === 'default' || marcas.includes(t)) return v > 0
     return false
+  }
+  /** ossos que podem pôr este mod profanado na base com este nível de item */
+  ossosDe(m: ModCraft, b: BaseCraft, ilvl: number): OssoCraft[] {
+    if (!m.o || m.l > ilvl) return []
+    return this.dados.ossos.filter((o) => o.c.includes(b.c) && (!o.max || ilvl <= o.max) && (!o.min || m.l >= o.min) && this.cabe(m, o.tag ? [...b.t, o.tag] : b.t, b))
+  }
+  /** o presságio que garante um mod do senhor do Abyss deste mod: só em arma e joalheria (anel e amuleto), pelo texto dele */
+  pressagioSenhor(m: ModCraft, b: BaseCraft): string | undefined {
+    if (!['Ring', 'Amulet'].includes(b.c) && !['weapon', 'caster'].includes(b.r?.[0] ?? '')) return undefined
+    const t = m.w.find(([n, v]) => v > 0 && PRESSAGIO.senhor[n])?.[0]
+    return t ? PRESSAGIO.senhor[t] : undefined
   }
   /** mods que podem nascer na base com o nível de item, sem as famílias que o item já tem */
   possiveis(b: BaseCraft, ilvl: number, lado?: Lado, familias: ReadonlySet<string> = new Set()): ModCraft[] {
@@ -102,7 +195,7 @@ export class Craft {
   }
   /** o que a essência ou liga põe na base. Mais de um = o jogo escolhe */
   resultado(e: EssenciaCraft, b: BaseCraft): { mods: ModCraft[]; partes?: number[] } {
-    const d = e.da.find((x) => x.c.includes(b.c))
+    const d = e.da.find((x) => x.c.includes(b.c) && (!x.b || x.b === b.n[0]))
     if (!d) return { mods: [] }
     let ids = d.m.map((id, i) => ({ m: this.porId.get(id)!, w: d.w?.[i] }))
     // lista de defesas: só vale a que nasce na base (armadura, evasão ou escudo)
@@ -110,24 +203,25 @@ export class Craft {
     return { mods: ids.map((x) => x.m), partes: ids.every((x) => x.w) ? ids.map((x) => x.w!) : undefined }
   }
   /** o mod serve para o desejado? mesmo tipo, tier igual ou melhor */
-  serve(m: ModCraft, desejado: ModCraft): boolean { return m.id === desejado.id || (tipoDoMod(m) === tipoDoMod(desejado) && m.l >= desejado.l) }
+  serve(m: ModCraft, desejado: ModCraft): boolean { return m.id === desejado.id || (!m.o === !desejado.o && tipoDoMod(m) === tipoDoMod(desejado) && m.l >= desejado.l) }
   /** essências e ligas que garantem (só um resultado possível) o mod desejado na base */
   garantem(desejado: ModCraft, b: BaseCraft): EssenciaCraft[] {
     return this.dados.essencias.filter((e) => { const r = this.resultado(e, b).mods; return r.length === 1 && this.serve(r[0]!, desejado) })
   }
   /** opções de mod para a tela: tipos que nascem na base (ou só vêm de essência), com os tiers do maior para o menor */
-  opcoes(nomeBase: string, ilvl: number): { tipo: string; lado: Lado; soEssencia: boolean; tiers: ModCraft[] }[] {
+  opcoes(nomeBase: string, ilvl: number): { tipo: string; lado: Lado; soEssencia: boolean; soOsso?: boolean; tiers: ModCraft[] }[] {
     const b = this.base(nomeBase)
     if (!b) return []
-    const g = new Map<string, { tipo: string; lado: Lado; soEssencia: boolean; tiers: ModCraft[] }>()
+    const g = new Map<string, { tipo: string; lado: Lado; soEssencia: boolean; soOsso?: boolean; tiers: ModCraft[] }>()
     const add = (m: ModCraft, so: boolean) => {
-      const k = tipoDoMod(m)
+      const k = tipoDoMod(m) + (m.o ? '|osso' : '')
       const x = g.get(k)
-      if (!x) g.set(k, { tipo: k, lado: m.g, soEssencia: so, tiers: [m] })
+      if (!x) g.set(k, { tipo: k, lado: m.g, soEssencia: so, ...(m.o ? { soOsso: true } : {}), tiers: [m] })
       else if (!x.tiers.includes(m)) x.tiers.push(m)
     }
     for (const m of this.possiveis(b, ilvl)) add(m, false)
     for (const e of this.dados.essencias) { const r = this.resultado(e, b).mods; if (r.length === 1) add(r[0]!, !this.nasce(r[0]!, b)) }
+    for (const m of this.dados.mods) if (m.o && this.ossosDe(m, b, ilvl).length) add(m, false)
     for (const x of g.values()) x.tiers.sort((a, c) => c.l - a.l)
     return [...g.values()].sort((a, c) => a.lado.localeCompare(c.lado) || a.tiers[0]!.t[0]!.localeCompare(c.tiers[0]!.t[0]!))
   }
@@ -137,16 +231,55 @@ export class Craft {
     if (!b) return [`base "${a.base}" fora dos dados: sem dado`]
     const out: string[] = []
     const ms = a.mods.map((id) => this.mod(id)).filter((m): m is ModCraft => !!m)
-    if (!ms.length) out.push('escolha pelo menos um mod')
-    for (const l of ['P', 'S'] as const) if (ms.filter((m) => m.g === l).length > 3) out.push(`um raro tem no máximo 3 ${LADO[l]}s`)
+    if (!ms.length && !a.runas?.length) out.push('escolha pelo menos um mod')
+    for (const l of ['P', 'S'] as const) if (ms.filter((m) => m.g === l).length > limiteRaro(b)) out.push(`${b.j ? 'uma joia rara' : 'um raro'} tem no máximo ${limiteRaro(b)} ${LADO[l]}s`)
     ms.forEach((m, i) => {
       if (ms.slice(0, i).some((x) => x.f.some((f) => m.f.includes(f)))) out.push(`"${m.t[0]}" é da mesma família de outro mod escolhido: não cabem no mesmo item`)
+      if (m.o) { if (!this.ossosDe(m, b, a.ilvl).length) out.push(m.l > a.ilvl ? `"${m.t[0]}" pede item de nível ${m.l} (o seu: ${a.ilvl})` : `nenhum osso põe "${m.t[0]}" em ${b.n[0]}`); return }
       const natural = this.nasce(m, b) && m.l <= a.ilvl
       if (!natural && !this.garantem(m, b).length) out.push(this.nasce(m, b) ? `"${m.t[0]}" pede item de nível ${m.l} (o seu: ${a.ilvl})` : `"${m.t[0]}" não nasce em ${b.n[0]}`)
     })
-    const so = ms.filter((m) => !(this.nasce(m, b) && m.l <= a.ilvl))
-    if (so.length > 1) out.push('mais de um mod só vem de essência ou liga, e um item só pode ter 1 mod Crafted')
-    return out
+    if (ms.filter((m) => m.o).length > 1) out.push('mais de um mod profanado: o item com um deles não pode ser profanado de novo')
+    const so = ms.filter((m) => !m.o && !(this.nasce(m, b) && m.l <= a.ilvl))
+    if (so.length > 1) out.push(`mais de um mod só vem de ${b.j ? 'emoção líquida' : 'essência ou liga'}, e um item só pode ter 1 mod Crafted`)
+    return [...out, ...this.problemasRunas(b, a.runas ?? [])]
+  }
+  runa(id: string): RunaCraft | undefined { return this.dados.runas.find((r) => r.id === id) }
+  /** o que a runa faz nesta base: o efeito do tipo geral e o do tipo próprio somam (regra do PoB) */
+  efeitoRuna(r: RunaCraft, b: BaseCraft): { t: string[]; b: string[] } | undefined {
+    const x = [...new Set(b.r ?? [])].flatMap((k) => (r.em[k] ? [r.em[k]!] : []))
+    return x.length ? { t: x.flatMap((e) => e.t), b: x.flatMap((e) => e.b ?? []) } : undefined
+  }
+  /** runas que entram na base, com o efeito de cada uma nela */
+  runasDa(b: BaseCraft): { r: RunaCraft; t: string[]; b: string[] }[] {
+    if (!b.e) return []
+    return this.dados.runas.flatMap((r) => { const e = this.efeitoRuna(r, b); return e ? [{ r, ...e }] : [] }).sort((x, y) => x.r.k.localeCompare(y.r.k) * -1 || y.r.q - x.r.q || x.r.n[0].localeCompare(y.r.n[0]))
+  }
+  /** nós da Genesis Tree que ajudam cada mod do alvo. Só aponta: qual mod e qual base nascem continuam na sorte */
+  genesis(a: AlvoCraft): { presente: string; mods: { mod: string; nos: NoGenesis[] }[] } | undefined {
+    const b = this.base(a.base), presente = b && this.dados.genesis.presente[b.c]
+    if (!presente) return undefined
+    const mods = a.mods.map((id) => this.mod(id)!).filter((m) => !m.o && this.nasce(m, b)).map((m) => ({ mod: m.t.join(' / '), nos: this.dados.genesis.nos.filter((n) => n.c === b.c && doTipo(m, n.q) && (!n.l || n.l <= m.l)) })).filter((x) => x.nos.length)
+    return mods.length ? { presente, mods } : undefined
+  }
+  problemasRunas(b: BaseCraft, ids: string[]): string[] {
+    if (!ids.length) return []
+    if (!b.e) return [`${b.n[0]} não tem encaixe de runa`]
+    const out: string[] = []
+    if (ids.length > b.e) out.push(`${b.n[0]} tem no máximo ${b.e} encaixes`)
+    const usos = new Map<string, { n: number; l: number; nome: string }>()
+    for (const id of ids) {
+      const r = this.runa(id)
+      if (!r) { out.push('runa fora dos dados: sem dado'); continue }
+      if (!this.efeitoRuna(r, b)) out.push(`${r.n[0]} não tem efeito em ${b.n[0]}`)
+      if (!r.l) continue
+      const k = r.lt ?? r.id
+      const u = usos.get(k) ?? { n: 0, l: r.l, nome: r.lt ?? r.n[0] }
+      u.n++
+      usos.set(k, u)
+    }
+    for (const u of usos.values()) if (u.n > u.l) out.push(`limite de ${u.l} para ${u.nome}`)
+    return [...new Set(out)]
   }
   /** a versão da moeda que ainda pode dar os mods que faltam (o nível mínimo não pode passar do nível deles nem do item) */
   moeda(tipo: 'transmutacao' | 'aumento' | 'regal' | 'exalted' | 'chaos', nivel: NivelMoeda, ilvl: number): { id: string; nome: string; min: number } {
@@ -171,6 +304,8 @@ export interface PassoCaminho { nome: string; vezes: number; preco?: number; por
 export interface CaminhoCraft {
   garantida?: string
   titulo: string
+  /** quantos mods ao acaso ainda cabem no raro depois dos passos certos */
+  livres: number
   /** passos que acontecem uma vez e fazem o que dizem */
   certos: PassoCaminho[]
   /** soma dos certos; undefined = falta preço de algum */
@@ -180,6 +315,8 @@ export interface CaminhoCraft {
   /** o que sobra para a sorte, um por mod desejado */
   sorte: { mod: string; texto: string; lado: Lado; moeda: PassoCaminho; /** tipos de mod que podem vir sem presságio (os dois lados) */ tipos: number
     /** opcional: o presságio que prende o lado, o custo de um uso com ele e quantos tipos sobram */ pressagio: PassoCaminho; custoCom?: number; tiposCom: number }[]
+  /** mod profanado: o osso (1 uso por item), e os presságios que ajudam */
+  osso?: { mod: string; texto: string; osso: PassoCaminho; pressagios: PassoCaminho[]; /** tipos de mod profanado que esta base aceita deste lado */ tipos: number }
   semPreco: string[]
 }
 
@@ -187,10 +324,22 @@ const somar = (p: PassoCaminho[]): number | undefined => (p.every((x) => x.preco
 
 export function caminhos(c: Craft, a: AlvoCraft, nivel: NivelMoeda, preco: PrecoEx): CaminhoCraft[] {
   const b = c.base(a.base)
-  if (!b || c.problemas(a).length) return []
-  const desejados = a.mods.map((id) => c.mod(id)!)
+  if (!b || !a.mods.length || c.problemas(a).length) return []
+  const todos = a.mods.map((id) => c.mod(id)!)
+  const desejados = todos.filter((m) => !m.o)
   const passo = (nome: string, porque: string): PassoCaminho => ({ nome, vezes: 1, preco: preco(nome), porque })
   const natural = (m: ModCraft) => c.nasce(m, b) && m.l <= a.ilvl
+  const profanado = todos.find((m) => m.o)
+  const osso = profanado ? (() => {
+    const m = profanado
+    const op = c.ossosDe(m, b, a.ilvl).map((o) => passo(o.n[0], 'põe 1 mod profanado, revelado no Well of Souls; 1 por item'))
+    const melhor = op.sort((x, y) => (x.preco ?? Infinity) - (y.preco ?? Infinity))[0]!
+    const senhor = c.pressagioSenhor(m, b)
+    return {
+      mod: m.id, texto: m.t.join(' / '), osso: melhor, tipos: c.opcoes(b.n[0], a.ilvl).filter((o) => o.soOsso && o.lado === m.g).length,
+      pressagios: [passo(PRESSAGIO.profanar[m.g], `garante que o mod seja ${LADO[m.g]}`), ...(senhor ? [passo(senhor, 'garante um mod do senhor do Abyss certo, ao acaso entre os dele')] : [])]
+    }
+  })() : undefined
   const montar = (e: EssenciaCraft | undefined, ganho: ModCraft | undefined): CaminhoCraft => {
     const certos: PassoCaminho[] = [passo(c.moeda('transmutacao', 0, a.ilvl).nome, 'o item normal vira mágico com 1 mod ao acaso')]
     if (e?.tipo === 'magico') certos.push(passo(e.n[0], `vira raro com o mod garantido: ${ganho!.t.join(' / ')}`))
@@ -207,8 +356,8 @@ export function caminhos(c: Craft, a: AlvoCraft, nivel: NivelMoeda, preco: Preco
     const chaos = preco('Chaos Orb'), anular = preco('Orb of Annulment'), ex = preco('Exalted Orb')
     const trocas = [...(chaos !== undefined ? [{ nome: 'trocar com Chaos Orb', custo: chaos }] : []), ...(anular !== undefined && ex !== undefined ? [{ nome: 'Annulment + Exalted', custo: anular + ex }] : [])]
     return {
-      garantida: e?.id, titulo: e ? e.n[0] : 'Sem essência', certos, custoCerto: somar(certos), trocas, sorte,
-      semPreco: [...new Set([...certos, ...sorte.flatMap((s) => [s.moeda, s.pressagio])].filter((p) => p.preco === undefined).map((p) => p.nome))]
+      garantida: e?.id, titulo: e ? e.n[0] : b.j ? 'Sem emoção líquida' : 'Sem essência', livres: 2 * limiteRaro(b) - 2 - (osso ? 1 : 0), ...(osso ? { osso } : {}), certos, custoCerto: somar(certos), trocas, sorte,
+      semPreco: [...new Set([...certos, ...(osso ? [osso.osso, ...osso.pressagios] : []), ...sorte.flatMap((s) => [s.moeda, s.pressagio])].filter((p) => p.preco === undefined).map((p) => p.nome))]
     }
   }
   const out: CaminhoCraft[] = []
@@ -222,6 +371,15 @@ export function caminhos(c: Craft, a: AlvoCraft, nivel: NivelMoeda, preco: Preco
     out.push(montar(e, c.resultado(e, b).mods[0]!))
   }
   return out.sort((x, y) => x.sorte.length - y.sorte.length || (x.custoCerto ?? Infinity) - (y.custoCerto ?? Infinity))
+}
+
+/** Runas do alvo: preço de cada uma e dos encaixes. Valem o mesmo no item craftado e no comprado, por isso ficam fora do veredito. */
+export function custoRunas(c: Craft, a: AlvoCraft, preco: PrecoEx): { linhas: PassoCaminho[]; total?: number } | undefined {
+  if (!a.runas?.length) return undefined
+  const n = new Map<string, number>()
+  for (const id of a.runas) n.set(id, (n.get(id) ?? 0) + 1)
+  const linhas: PassoCaminho[] = [...n].map(([id, vezes]) => { const r = c.runa(id)!; return { nome: r.n[0], vezes, preco: preco(r.n[0]), porque: (c.efeitoRuna(r, c.base(a.base)!)?.t ?? []).join(' / ') } })
+  return { linhas, total: somar(linhas) }
 }
 
 export interface Comparacao {
@@ -238,24 +396,29 @@ export const numEx = (v: number): string => v.toLocaleString('pt-BR', { maximumF
 export function comparar(k: CaminhoCraft, pronto?: number, base?: number): Comparacao {
   if (pronto === undefined) return { veredito: 'sem-dado', texto: 'sem o preço do item pronto' }
   if (k.custoCerto === undefined) return { veredito: 'sem-dado', texto: `sem preço de ${k.semPreco.join(', ')} no câmbio da última hora` }
-  const certo = k.custoCerto + (base ?? 0)
+  if (k.osso && k.osso.osso.preco === undefined) return { veredito: 'sem-dado', texto: `sem preço de ${k.osso.osso.nome} no câmbio da última hora` }
+  const certo = k.custoCerto + (base ?? 0) + (k.osso?.osso.preco ?? 0)
   const semBase = base === undefined ? ', sem contar a base' : ''
   if (certo >= pronto) return { veredito: 'comprar', texto: `Compre pronto: só os passos certos já custam ${numEx(certo)} ex${semBase}, e o item pronto sai por ${numEx(pronto)} ex.` }
+  if (k.osso && !k.sorte.length) {
+    const itens = Math.floor(pronto / certo + 1e-9)
+    return { veredito: 'depende', usos: itens, texto: `Depende da sorte: cada item custa ${numEx(certo)} ex${semBase} com 1 osso, e dá 1 chance do mod profanado. O craft só sai mais barato se ele vier em até ${itens} item(ns). A chance é sem dado.` }
+  }
   if (!k.sorte.length) return { veredito: 'craft', texto: `O craft sai mais barato: ${numEx(certo)} ex${semBase}, contra ${numEx(pronto)} ex do item pronto. Todos os passos são garantidos.` }
   if (k.sorte.some((s) => s.moeda.preco === undefined)) return { veredito: 'sem-dado', texto: `sem preço de ${k.semPreco.join(', ')} no câmbio da última hora` }
   const sobra = pronto - certo
   const minimo = k.sorte.reduce((t, s) => t + s.moeda.preco!, 0)
   if (minimo > sobra) return { veredito: 'comprar', texto: `Compre pronto: os passos certos custam ${numEx(certo)} ex${semBase} e o que sobra até ${numEx(pronto)} ex não paga nem 1 uso por mod que falta. Só compensaria se eles já viessem nos primeiros passos.` }
-  // teto de tentativas: depois dos passos certos o raro tem 2 mods, então cabem 4 Exalted; daí em diante, a mais barata entre
+  // teto de tentativas: depois dos passos certos o raro tem 2 mods, então cabem 4 Exalted (2 na joia); daí em diante, a mais barata entre
   // trocar um mod e recomeçar do zero. É um teto: a troca ao acaso também pode levar um mod bom.
   const ex = Math.min(...k.sorte.map((s) => s.moeda.preco!))
-  const LIVRES = 4
+  const LIVRES = k.livres
   const extra = [...k.trocas, { nome: 'recomeçar com outra base', custo: (certo + LIVRES * ex) / LIVRES }].reduce((a, b) => (b.custo < a.custo ? b : a))
   const usos = sobra <= LIVRES * ex ? Math.floor(sobra / ex + 1e-9) : LIVRES + Math.floor((sobra - LIVRES * ex) / extra.custo + 1e-9)
   const usosCom = k.sorte.filter((s) => s.custoCom !== undefined).map((s) => ({ mod: s.mod, n: Math.max(0, Math.floor((sobra - (minimo - s.moeda.preco!)) / s.custoCom! + 1e-9)) }))
   return {
     veredito: 'depende', usos, usosCom,
-    texto: `Depende da sorte: sobram ${numEx(sobra)} ex depois dos passos certos${semBase}. O craft só sai mais barato se ${k.sorte.length > 1 ? `os ${k.sorte.length} mods que faltam vierem` : 'o mod que falta vier'} em até ${usos.toLocaleString('pt-BR')} tentativa(s)${usos > LIVRES ? ` (${LIVRES} de ${k.sorte[0]!.moeda.nome} no mesmo item; depois, ${extra.nome}, a ${numEx(extra.custo)} ex cada)` : ` de ${k.sorte[0]!.moeda.nome}`}. A chance é sem dado.`
+    texto: `Depende da sorte: sobram ${numEx(sobra)} ex depois dos passos certos${semBase}. O craft só sai mais barato se ${k.sorte.length > 1 ? `os ${k.sorte.length} mods que faltam vierem` : 'o mod que falta vier'} em até ${usos.toLocaleString('pt-BR')} tentativa(s)${usos > LIVRES ? ` (${LIVRES} de ${k.sorte[0]!.moeda.nome} no mesmo item; depois, ${extra.nome}, a ${numEx(extra.custo)} ex cada)` : ` de ${k.sorte[0]!.moeda.nome}`}.${k.osso ? ' E o mod profanado precisa vir no osso: cabe 1 por item.' : ''} A chance é sem dado.`
   }
 }
 
@@ -282,7 +445,7 @@ export function maisBarato(a: Anuncio[], preco: PrecoEx): number | undefined {
 export function filtrosPronto(c: Craft, a: AlvoCraft, existe: (id: string) => boolean): { filtros: FiltroTrade[]; fora: string[] } {
   const filtros: FiltroTrade[] = [], fora: string[] = []
   for (const id of a.mods) for (const [h, linha] of c.mod(id)?.h ?? []) {
-    const ids = [`explicit.stat_${h}`, `crafted.stat_${h}`].filter(existe)
+    const ids = [...(c.mod(id)!.o ? [`desecrated.stat_${h}`] : []), `explicit.stat_${h}`, `crafted.stat_${h}`].filter(existe)
     if (!ids.length) { fora.push(linha); continue }
     // "Adds (2-3) to (4-5)": o trade usa a média dos dois números
     const baixos = [...linha.matchAll(/\((-?[\d.]+)-(-?[\d.]+)\)|(\d+(?:\.\d+)?)/g)].map((m) => Number(m[1] ?? m[3]))
@@ -307,6 +470,10 @@ export interface EstadoItem {
   travado?: string
   /** o item muda o limite de prefixos ou sufixos */
   limiteMudado: boolean
+  /** encaixes de runa que a cópia mostra */
+  encaixes: number
+  /** linhas dadas pelas runas encaixadas (já somadas pelo jogo) */
+  runas: string[]
 }
 
 const RAR: Record<string, EstadoItem['raridade']> = { Normal: 'NORMAL', Magic: 'MAGIC', Rare: 'RARE', Unique: 'UNIQUE', 'Mágico': 'MAGIC', Raro: 'RARE', 'Único': 'UNIQUE' }
@@ -351,7 +518,7 @@ export function lerItem(c: Craft, texto: string): EstadoItem | undefined {
     const nomeOk = c.dados.mods.filter((x) => x.g === m.lado && m.nome && x.n.includes(m.nome))
     const f = faixas(m.texto.join('\n')).join('|')
     const nb = base
-    const naBase = nb ? nomeOk.filter((x) => c.nasce(x, nb)) : nomeOk
+    const naBase = nb ? nomeOk.filter((x) => c.nasce(x, nb) || c.ossosDe(x, nb, 100).length > 0) : nomeOk
     for (const lista of [naBase, nomeOk]) {
       // mesmo nome em mais de um mod: decide pela faixa que o jogo mostra; sem um só, fica sem dado
       const igual = lista.filter((x) => faixas(x.t.join('\n')).join('|') === f)
@@ -362,8 +529,27 @@ export function lerItem(c: Craft, texto: string): EstadoItem | undefined {
   const trava = linhas.find((l) => /^(?:Corrupted|Corrompido|Sanctified|Santificado|Mirrored|Espelhado)$/.test(l))
   return {
     raridade, base, ilvl: il ? Number(il[1]) : undefined, mods, avancado, travado: trava,
-    limiteMudado: linhas.some((l) => /(?:Prefix|Suffix) Modifiers? allowed/i.test(l))
+    limiteMudado: linhas.some((l) => /(?:Prefix|Suffix) Modifiers? allowed/i.test(l)),
+    encaixes: (linhas.map((l) => /^(?:Sockets|Encaixes): (.+)$/.exec(l)?.[1]).find(Boolean) ?? '').split(/\s+/).filter((x) => x === 'S').length,
+    runas: linhas.flatMap((l) => (/\s\(rune\)$/.test(l) ? [l.replace(/\s\(rune\)$/, '')] : []))
   }
+}
+
+const semNumero = (l: string): string => l.replace(/\d+(?:\.\d+)?/g, '#')
+const valores = (l: string): number[] => (l.match(/\d+(?:\.\d+)?/g) ?? []).map(Number)
+/** As runas do alvo já estão no item? O jogo só mostra a soma dos efeitos: compara linha a linha. undefined = não dá para conferir. */
+export function runasPostas(c: Craft, b: BaseCraft, ids: string[], it: EstadoItem): boolean | undefined {
+  const soma = new Map<string, number[]>()
+  for (const id of ids) for (const l of c.efeitoRuna(c.runa(id)!, b)?.t ?? []) {
+    const v = valores(l), k = semNumero(l), a = soma.get(k)
+    soma.set(k, a ? a.map((x, i) => x + v[i]!) : v)
+  }
+  if (!it.runas.length) return false
+  if (!soma.size) return undefined
+  const tem = new Map(it.runas.map((l) => [semNumero(l), valores(l)]))
+  // cópia em português: o texto oficial das runas que o app tem é em inglês
+  if (![...tem.keys()].some((k) => c.dados.runas.some((r) => (c.efeitoRuna(r, b)?.t ?? []).some((l) => semNumero(l) === k)))) return undefined
+  return [...soma].every(([k, v]) => { const t = tem.get(k); return !!t && v.every((x, i) => (t[i] ?? 0) >= x - 0.05) })
 }
 
 export interface ConselhoCraft {
@@ -388,7 +574,7 @@ export function proximoPasso(c: Craft, plano: PlanoCraft, it: EstadoItem): Conse
   const tem = (d: ModCraft) => it.mods.some((m) => m.mod && c.serve(m.mod, d))
   const faltam = desejados.filter((d) => !tem(d))
   const placar = `${desejados.length - faltam.length} de ${desejados.length} mods do alvo`
-  if (desejados.length && !faltam.length) return { palavra: 'PRONTO', tom: 'agora', linhas: [`${placar}: pare aqui`] }
+  if (!faltam.length && (desejados.length || plano.runas?.length)) return passoRunas(c, plano.runas ?? [], b, it, desejados.length ? `${placar}: pare aqui` : undefined)
   if (it.travado) return nao(`${it.travado}: as moedas não mexem mais neste item`, placar)
   if (it.limiteMudado) return semDado('este item muda o limite de prefixos ou sufixos; o app não calcula esse caso')
   if (it.ilvl === undefined) return semDado('sem o nível do item na cópia')
@@ -398,12 +584,14 @@ export function proximoPasso(c: Craft, plano: PlanoCraft, it: EstadoItem): Conse
   const ganho = ganhos.length === 1 ? ganhos[0] : undefined
   const daEss = ganho ? faltam.find((d) => c.serve(ganho, d)) : undefined
   const criado = it.mods.some((m) => m.criado)
+  const daOsso = faltam.find((d) => d.o)
   for (const d of faltam) {
+    if (d.o) { if (!c.ossosDe(d, b, ilvl).length) return nao(d.l > ilvl ? `${d.t[0]} pede item de nível ${d.l}; este é ${ilvl}` : `nenhum osso põe ${d.t[0]} em ${b.n[0]}`, 'recomece com outra base'); continue }
     if (d === daEss && !criado && (ess!.tipo === 'raro' || it.raridade !== 'RARE')) continue
     if (!c.nasce(d, b)) return nao(`${d.t[0]} não nasce em ${b.n[0]}${d === daEss ? ' e a essência não cabe mais' : ''}`, 'recomece com outra base')
     if (d.l > ilvl) return nao(`${d.t[0]} pede item de nível ${d.l}; este é ${ilvl}`, 'recomece com outra base')
   }
-  const naturais = faltam.filter((d) => d !== daEss || criado || (ess!.tipo === 'magico' && it.raridade === 'RARE'))
+  const naturais = faltam.filter((d) => !d.o).filter((d) => d !== daEss || criado || (ess!.tipo === 'magico' && it.raridade === 'RARE'))
   const desejado = (m: ModNoItem) => !!m.mod && desejados.some((d) => c.serve(m.mod!, d))
   const desconhecidos = it.mods.filter((m) => !m.mod)
   const avisos = desconhecidos.map((m) => `mod não reconhecido: ${m.nome || m.texto[0] || '?'}`)
@@ -440,7 +628,7 @@ export function proximoPasso(c: Craft, plano: PlanoCraft, it: EstadoItem): Conse
   }
 
   // raro
-  const max = LIMITE.RARE
+  const max = limiteRaro(b)
   const saem = (l?: Lado) => it.mods.filter((m) => !m.fixo && (!l || m.lado === l))
   /** como tirar 1 mod do lado l (ou o que trava): só o que é certo; senão mostra o risco */
   const tirar = (l: Lado, motivo: string, alvo?: ModNoItem): ConselhoCraft => {
@@ -468,7 +656,7 @@ export function proximoPasso(c: Craft, plano: PlanoCraft, it: EstadoItem): Conse
     if (t) return tirar(t.lado, `"${t.nome}" é da mesma família do mod garantido`, t)
     const lg = ganho!.g
     // depois da troca o lado do mod garantido precisa ter espaço
-    const op: { pres?: string; r: ModNoItem[]; lado?: Lado }[] = [{ r: saem() }, { pres: PRESSAGIO.cristalizar[lg], r: saem(lg), lado: lg }, { pres: PRESSAGIO.cristalizar[outro(lg)], r: saem(outro(lg)), lado: outro(lg) }]
+    const op: { pres?: string; r: ModNoItem[]; lado?: Lado }[] = [{ r: saem() }, ...(ess.emocao ? [] : [{ pres: PRESSAGIO.cristalizar[lg], r: saem(lg), lado: lg }, { pres: PRESSAGIO.cristalizar[outro(lg)], r: saem(outro(lg)), lado: outro(lg) }])]
     const validas = op.filter((o) => o.r.length > 0 && (conta(lg) < max || o.r.every((m) => m.lado === lg)))
     const risco = (o: { r: ModNoItem[] }) => o.r.filter(desejado).length / o.r.length
     const melhor = validas.sort((x, y) => risco(x) - risco(y))[0]
@@ -476,6 +664,20 @@ export function proximoPasso(c: Craft, plano: PlanoCraft, it: EstadoItem): Conse
     const bons = melhor.r.filter(desejado).length
     const r = usar([ess.n[0], ...(melhor.pres ? [melhor.pres] : [])], `põe ${ganho!.t.join(' / ')} garantido`, bons ? `RISCO: ${bons} dos ${melhor.r.length} mods que podem sair são do seu alvo` : 'o mod que sai não é do seu alvo')
     return { ...r, tom: bons ? 'pior' : 'agora' }
+  }
+  if (daOsso) {
+    const d = daOsso
+    const feito = it.mods.find((m) => m.profanado)
+    // só dá para profanar uma vez: o errado sai com Annulment e Omen of Light
+    if (feito && !feito.mod) return semDado('o item já está profanado e o app não reconheceu o mod', 'se ainda não revelou, revele no Well of Souls e copie de novo', placar)
+    if (feito) return usar([NOMES[MOEDA.anular]!, PRESSAGIO.luz], `veio "${feito.mod!.t[0]}", não ${d.t[0]}`, 'com o presságio, sai só o mod profanado; depois use outro osso')
+    const t = trava(d)
+    if (t) return t.fixo ? nao(`"${t.nome}" está fixo (Fractured) e é da mesma família de ${d.t[0]}`, 'recomece com outra base') : tirar(t.lado, `"${t.nome}" impede ${d.t[0]} (mesma família)`, t)
+    if (conta(d.g) >= max) return tirar(d.g, `os ${max} ${LADO[d.g]}s estão cheios e falta ${d.t[0]}`)
+    const senhor = c.pressagioSenhor(d, b)
+    const pres = conta(outro(d.g)) < max ? PRESSAGIO.profanar[d.g] : undefined
+    const r = usar([c.ossosDe(d, b, ilvl)[0]!.n[0]], `tenta ${d.t[0]}; revele no Well of Souls`, 'o que aparece para escolher é sem dado', ...(pres ? [`opcional: com ${pres}, só vem ${LADO[d.g]}`] : []), ...(senhor ? [`opcional: ${senhor} garante um mod do senhor certo`] : []))
+    return pres ? { ...r, opcional: pres } : r
   }
   const livres = naturais.filter((d) => !trava(d) && conta(d.g) < max)
   if (livres.length) {
@@ -489,7 +691,29 @@ export function proximoPasso(c: Craft, plano: PlanoCraft, it: EstadoItem): Conse
   const d = naturais[0]!
   const t = trava(d)
   return t ? (t.fixo ? nao(`"${t.nome}" está fixo (Fractured) e é da mesma família de ${d.t[0]}`, 'recomece com outra base') : tirar(t.lado, `"${t.nome}" impede ${d.t[0]} (mesma família)`, t))
-    : tirar(d.g, `os 3 ${LADO[d.g]}s estão cheios e falta ${d.t[0]}`)
+    : tirar(d.g, `os ${max} ${LADO[d.g]}s estão cheios e falta ${d.t[0]}`)
+}
+
+/** depois dos mods: abre os encaixes que faltam e põe as runas do alvo */
+function passoRunas(c: Craft, ids: string[], b: BaseCraft, it: EstadoItem, pronto?: string): ConselhoCraft {
+  const ok = pronto ? [pronto] : []
+  if (!ids.length) return { palavra: 'PRONTO', tom: 'agora', linhas: ok }
+  const postas = runasPostas(c, b, ids, it)
+  if (postas) return { palavra: 'PRONTO', tom: 'agora', linhas: [...ok, 'as runas do alvo já estão no item'] }
+  const rs = ids.map((id) => c.runa(id)!)
+  if (it.encaixes < ids.length) {
+    const falta = `${it.encaixes} de ${ids.length} encaixes`
+    if (it.travado) return { palavra: 'NÃO SERVE', tom: 'pior', linhas: [...ok, `${it.travado}: ${falta}, e a moeda de encaixe não funciona mais neste item`] }
+    return { palavra: `USE ${ARTIFICE.toUpperCase()}`, tom: 'agora', usar: [ARTIFICE], linhas: [...ok, `abre mais 1 encaixe (${falta})`, 'até quantos ela abre nesta base: sem dado; se o jogo recusar, o item já está no máximo'] }
+  }
+  const naoEntra = it.travado ? rs.filter((r) => !r.cor) : []
+  if (naoEntra.length) return { palavra: 'NÃO SERVE', tom: 'pior', linhas: [...ok, `${naoEntra.map((r) => r.n[0]).join(', ')} não entra em item corrompido ou santificado`] }
+  const presas = [...new Set(rs.filter((r) => r.presa).map((r) => r.n[0]))]
+  const linhas = [...ok, `encaixe: ${[...new Set(rs.map((r) => r.n[0]))].map((n) => { const q = rs.filter((r) => r.n[0] === n).length; return q > 1 ? `${q}× ${n}` : n }).join(', ')}`]
+  if (postas === undefined) linhas.push('se já encaixou, ignore: o app só confere o efeito das runas na cópia em inglês')
+  else if (it.runas.length) linhas.push('a runa nova toma o lugar da que estiver no encaixe')
+  if (presas.length) linhas.push(`${presas.join(', ')} não sai mais nem pode ser trocada`)
+  return { palavra: 'ENCAIXE AS RUNAS', tom: 'agora', usar: rs.map((r) => r.n[0]), linhas }
 }
 
 /** maior versão da moeda até a escolhida cujo nível mínimo não corta nenhum tier que serve */

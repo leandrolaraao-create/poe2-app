@@ -19,8 +19,9 @@ export interface CraftDeps {
 
 const alvoValido = (v: unknown): AlvoCraft => {
   const x = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
-  if (typeof x.base !== 'string' || typeof x.ilvl !== 'number' || !(x.ilvl >= 1 && x.ilvl <= 100) || !Array.isArray(x.mods) || x.mods.length > 6 || !x.mods.every((m) => typeof m === 'string')) throw new Error('alvo do craft inválido')
-  return { base: x.base, ilvl: Math.floor(x.ilvl), mods: x.mods as string[] }
+  if (typeof x.base !== 'string' || typeof x.ilvl !== 'number' || !(x.ilvl >= 1 && x.ilvl <= 100) || !Array.isArray(x.mods) || x.mods.length > 6 || !x.mods.every((m) => typeof m === 'string')
+    || (x.runas !== undefined && (!Array.isArray(x.runas) || x.runas.length > 6 || !x.runas.every((m) => typeof m === 'string')))) throw new Error('alvo do craft inválido')
+  return { base: x.base, ilvl: Math.floor(x.ilvl), mods: x.mods as string[], ...((x.runas as string[] | undefined)?.length ? { runas: x.runas as string[] } : {}) }
 }
 
 export class CraftApp {
