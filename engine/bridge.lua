@@ -593,7 +593,7 @@ end
 -- 1) dentro de uma conta completa (runCalc), empalamento, build inteira e grafo de condições pediam a mesma conta "grupo
 --    X como principal" cada um por si: C2.rap.grupo faz uma vez e guarda até o fim daquela conta completa;
 -- 2) a build equipada (o "antes") fica guardada entre pedidos que só leem (C2.rap.LEITURA); qualquer outro pedido apaga.
-C2.rap = { LEITURA = { compare = true, compare_linhas = true, conditions_keys = true, base_info = true } }
+C2.rap = { LEITURA = { compare = true, compare_linhas = true, compare_lista = true, conditions_keys = true, base_info = true, equipped = true, summary = true } }
 do
 	local BASE = {}
 	-- troca de equipamento, nó etc.: sem nada disso (só mainSocketGroup) a conta é a da build como está
@@ -7119,7 +7119,7 @@ end
 function commands.compare_lista(p)
 	requireBuild()
 	assert(type(p.slot) == "string" and build.itemsTab.slots[p.slot], "lugar desconhecido: " .. tostring(p.slot))
-	local res = { slot = p.slot, before = pickStats(runCalc().player.output), itens = {} }
+	local res = { slot = p.slot, before = C2.rap.antes().before, itens = {} }
 	for i, raw in ipairs(p.raws or {}) do
 		local ok, r = pcall(function()
 			local item = new("Item"):Item(raw)
