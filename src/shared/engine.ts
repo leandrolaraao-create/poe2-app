@@ -203,7 +203,8 @@ export interface EngineCommands {
   summary: { params: Record<string, never>; result: BuildSummary }
   skills: { params: Record<string, never>; result: SkillList }
   set_main_skill: { params: { group: number; active?: number }; result: BuildSummary }
-  equipped: { params: Record<string, never>; result: EquippedSlot[] }
+  /** troca = inclui o segundo conjunto de armas */
+  equipped: { params: { troca?: boolean }; result: EquippedSlot[] }
   joias_na_arvore: { params: Record<string, never>; result: EquippedSlot[] }
   gem_catalog: { params: { supportLevel?: number }; result: GemCatalog }
   base_arma: { params: { type: string; level: number }; result: { name?: string } }

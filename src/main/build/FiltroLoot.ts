@@ -53,7 +53,7 @@ export class FiltroLoot {
       }
       w = await this.d.motor(xml, nome)
       const nivel = (await w.request('summary', {})).level
-      const equipado = await w.request('equipped', {})
+      const equipado = await w.request('equipped', { troca: true })
       let rank: ModRankSlot[] | undefined
       if (o.mods) {
         const st = this.d.settings()

@@ -22,8 +22,17 @@ export interface ParsedLine {
   en?: string
   status: 'traduzida' | 'sem-traducao' | 'ambigua'
   candidates?: string[]
+  /** corruption = "Melhoria"/"Enhancement": encantamento da corrupção ou unção */
   kind: 'implicit' | 'explicit' | 'rune' | 'corruption'
+  /** marcas do mod no jogo; no trade cada uma é um grupo separado */
+  marcas?: MarcaMod[]
+  /** "— 20% Increased" no cabeçalho (catalisador, efeito de sufixos...): o texto mostra o valor SEM esse aumento */
+  aumento?: number
+  /** o cabeçalho do mod não é de nenhum tipo conhecido: a linha fica à vista, fora das contas */
+  tipoDesconhecido?: boolean
 }
+
+export type MarcaMod = 'fractured' | 'crafted' | 'desecrated'
 
 export interface ParsedItem {
   /** idioma do cliente que copiou o texto */
@@ -38,7 +47,12 @@ export interface ParsedItem {
   sockets?: number
   levelReq?: number
   attrReq: { str?: number; dex?: number; int?: number }
+  /** corrompido uma ou duas vezes */
   corrupted: boolean
+  /** espelhado ou santificado: as moedas não mexem mais (texto como o PoB lê) */
+  travado?: 'Mirrored' | 'Sanctified'
+  /** o jogo ainda não mostra os mods */
+  unidentified: boolean
   /** "Você não pode usar este item." veio no texto */
   cannotUseNotice: boolean
   lines: ParsedLine[]
@@ -54,6 +68,7 @@ export interface ParsedItem {
 
 export interface ShownProps {
   armour?: number
+  evasion?: number
   energyShield?: number
   spirit?: number
   physMin?: number
@@ -81,18 +96,26 @@ interface Labels {
   requires: string
   reqLevel: RegExp
   attrs: Record<string, 'str' | 'dex' | 'int'>
-  corrupted: string
-  grantsSkill: string
+  corrupted: RegExp
+  mirrored: string
+  sanctified: string
+  unidentified: string
+  grantsSkill: RegExp
+  /** nome com o aviso de qualidade ou de base excepcional -> nome da base */
+  semQualidade: (nome: string) => string
+  /** tipo do mod pelo cabeçalho, sem o nome do mod (que vem entre aspas) */
   header: (h: string) => ParsedLine['kind'] | 'unknown'
+  marcas: [RegExp, MarcaMod][]
   props: [RegExp, (item: ParsedItem, m: RegExpMatchArray) => (keyof ShownProps)[]][]
 }
 
 const num = (v: string) => Number(v.replace(',', '.'))
 type PropRow = Labels['props'][number]
 /** as mesmas propriedades nos dois idiomas; só o rótulo muda */
-function propRows(l: { armour: string; es: string; spirit: string; phys: string; aps: string; crit: string; reload: string }): PropRow[] {
+function propRows(l: { armour: string; evasion: string; es: string; spirit: string; phys: string; aps: string; crit: string; reload: string }): PropRow[] {
   return [
     [new RegExp(`^${l.armour}: (\\d+)`), (i, m) => { i.shown.armour = Number(m[1]); return ['armour'] }],
+    [new RegExp(`^${l.evasion}: (\\d+)`), (i, m) => { i.shown.evasion = Number(m[1]); return ['evasion'] }],
     [new RegExp(`^${l.es}: (\\d+)`), (i, m) => { i.shown.energyShield = Number(m[1]); return ['energyShield'] }],
     [new RegExp(`^${l.spirit}: (\\d+)`), (i, m) => { i.shown.spirit = Number(m[1]); return ['spirit'] }],
     [new RegExp(`^${l.phys}: (\\d+)-(\\d+)`), (i, m) => { i.shown.physMin = Number(m[1]); i.shown.physMax = Number(m[2]); return ['physMin', 'physMax'] }],
@@ -102,7 +125,8 @@ function propRows(l: { armour: string; es: string; spirit: string; phys: string;
   ]
 }
 
-// Cliente pt-BR: rótulos vistos nas amostras reais (tests/fixtures/ctrlc-ptbr). Destreza ("Des") ainda não apareceu.
+// Cliente pt-BR: rótulos das amostras reais (tests/fixtures/ctrlc-ptbr) e, para o que nelas não aparece, os textos do
+// próprio jogo: tabela ClientStrings do patch 1.0.1.2.2 (ItemPopup*, ModDescriptionLine*, ItemDisplay*, QualityItem...).
 const PT: Labels = {
   lang: 'pt',
   itemClass: 'Classe do Item: ',
@@ -115,15 +139,21 @@ const PT: Labels = {
   requires: 'Requer: ',
   reqLevel: /^Nível (\d+)$/,
   attrs: { For: 'str', Des: 'dex', Int: 'int' },
-  corrupted: 'Corrompido',
-  grantsSkill: 'Concede Habilidade: ',
+  corrupted: /^Corrompido(?: Duas Vezes)?$/,
+  mirrored: 'Espelhado',
+  sanctified: 'Santificado',
+  unidentified: 'Sem Identificação',
+  grantsSkill: /^Concede (?:a )?Habilidade: /,
+  semQualidade: (n) => n.replace(/ de Qualidade Superior$/, '').replace(/ Excepciona(?:l|is)$/, ''),
+  // "Criou Modificador de Prefixo", "Rompido: Modificador de Sufixo", "Profanado: ...", "Modificador Único Vaal"
   header: (h) => {
-    if (/^\{\s*Modificador Implícito/.test(h)) return 'implicit'
-    if (/^\{\s*Modificador (?:de Prefixo|de Sufixo|Único)/.test(h)) return 'explicit'
-    if (/^\{\s*Melhoria de Corrupção/.test(h)) return 'corruption'
+    if (/Modificador Implícito/.test(h)) return 'implicit'
+    if (/Modificador (?:de Prefixo|de Sufixo|Único)/.test(h)) return 'explicit'
+    if (/^\{\s*Melhoria/.test(h)) return 'corruption'
     return 'unknown'
   },
-  props: propRows({ armour: 'Armadura', es: 'Escudo de Energia', spirit: 'Espírito', phys: 'Dano Físico', aps: 'Ataques por Segundo', crit: 'Chance de Golpe Crítico', reload: 'Tempo de Recarregamento' })
+  marcas: [[/\bRompido:/, 'fractured'], [/\bCriou\b/, 'crafted'], [/\bProfanado:/, 'desecrated']],
+  props: propRows({ armour: 'Armadura', evasion: 'Evasão', es: 'Escudo de Energia', spirit: 'Espírito', phys: 'Dano Físico', aps: 'Ataques por Segundo', crit: 'Chance de Golpe Crítico', reload: 'Tempo de (?:Recarregamento|Recarga)' })
 }
 
 // Cliente em inglês (padrão desde 17/12/2026). Rótulos tirados dos itens copiados do jogo que o próprio PoB usa nos
@@ -142,15 +172,21 @@ const EN: Labels = {
   requires: 'Requires: ',
   reqLevel: /^Level (\d+)$/,
   attrs: { Str: 'str', Dex: 'dex', Int: 'int' },
-  corrupted: 'Corrupted',
-  grantsSkill: 'Grants Skill: ',
+  corrupted: /^(?:Twice )?Corrupted$/,
+  mirrored: 'Mirrored',
+  sanctified: 'Sanctified',
+  unidentified: 'Unidentified',
+  grantsSkill: /^Grants Skill: /,
+  semQualidade: (n) => n.replace(/^(?:Superior|Exceptional) /, ''),
+  // "Crafted Prefix Modifier", "Fractured Crafted Prefix Modifier", "Desecrated Suffix Modifier", "Vaal Unique Modifier"
   header: (h) => {
-    if (/^\{\s*Implicit Modifier/.test(h)) return 'implicit'
-    if (/^\{\s*(?:Prefix|Suffix|Unique) Modifier/.test(h)) return 'explicit'
-    if (/^\{\s*Corruption Enhancement/.test(h)) return 'corruption'
+    if (/\bImplicit Modifier/.test(h)) return 'implicit'
+    if (/\b(?:Prefix|Suffix|Unique) Modifier/.test(h)) return 'explicit'
+    if (/\bEnhancement\b/.test(h)) return 'corruption'
     return 'unknown'
   },
-  props: propRows({ armour: 'Armour', es: 'Energy Shield', spirit: 'Spirit', phys: 'Physical Damage', aps: 'Attacks per Second', crit: 'Critical Hit Chance', reload: 'Reload Time' })
+  marcas: [[/\bFractured\b/, 'fractured'], [/\bCrafted\b/, 'crafted'], [/\bDesecrated\b/, 'desecrated']],
+  props: propRows({ armour: 'Armour', evasion: 'Evasion Rating', es: 'Energy Shield', spirit: 'Spirit', phys: 'Physical Damage', aps: 'Attacks per Second', crit: 'Critical Hit Chance', reload: 'Reload Time' })
 }
 
 /** idioma do texto copiado pela primeira linha; undefined = não é item do PoE2 */
@@ -166,9 +202,25 @@ export function stripRanges(line: string): string {
   return line.replace(/([+-]?\d+(?:[.,]\d+)?)\((?:[+-]?\d+(?:[.,]\d+)?)(?:-[+-]?\d+(?:[.,]\d+)?)?\)/g, '$1')
 }
 
+// "— Valor não escalável" (pt, visto nas amostras) / "— Unscalable Value" (en)
+const SEM_ESCALA = /\s*—\s*(?:Valor não escalável|Unscalable Value)\s*$/
+
 function cleanModLine(line: string): string {
-  // "— Valor não escalável" (pt, visto nas amostras) / "— Unscalable Value" (en)
-  return stripRanges(line).replace(/\s*—\s*(?:Valor não escalável|Unscalable Value)\s*$/, '').trim()
+  return stripRanges(line).replace(SEM_ESCALA, '').trim()
+}
+
+/** Marcas que o Ctrl+C simples põe no fim da linha, em inglês nos dois idiomas do cliente: "(rune)", "(implicit)", "(crafted)"... */
+const MARCA_FIM = /\s\((rune|implicit|enchant|crafted|fractured|desecrated)\)$/
+function tirarMarcas(l: string): { texto: string; kind: ParsedLine['kind']; marcas: MarcaMod[]; tem: boolean } {
+  let texto = l, kind: ParsedLine['kind'] = 'explicit', m: RegExpMatchArray | null
+  const marcas: MarcaMod[] = []
+  while ((m = texto.match(MARCA_FIM))) {
+    texto = texto.slice(0, m.index)
+    if (m[1] === 'rune' || m[1] === 'implicit') kind = m[1]
+    else if (m[1] === 'enchant') kind = 'corruption'
+    else marcas.push(m[1] as MarcaMod)
+  }
+  return { texto, kind, marcas, tem: texto !== l }
 }
 
 /**
@@ -183,7 +235,7 @@ export function parseCtrlC(text: string, dict: ModDictionary, bases?: BaseResolv
     if (SEP.test(l)) sections.push([])
     else if (l.trim() !== '') sections[sections.length - 1]!.push(l)
   }
-  const item: ParsedItem = { attrReq: {}, corrupted: false, cannotUseNotice: false, lines: [], warnings: [], advanced: false, shown: {}, augmented: [] }
+  const item: ParsedItem = { attrReq: {}, corrupted: false, unidentified: false, cannotUseNotice: false, lines: [], warnings: [], advanced: false, shown: {}, augmented: [] }
 
   // Cabeçalho: classe, raridade, aviso de uso e (às vezes) os nomes.
   const head = sections[0] ?? []
@@ -194,6 +246,7 @@ export function parseCtrlC(text: string, dict: ModDictionary, bases?: BaseResolv
   item.itemClass = cls.replace(/^\uFEFF/, '').slice(L.itemClass.length).trim()
   const rarTxt = rar.slice(L.rarity.length).trim()
   item.rarity = L.rarities[rarTxt]
+  if (/^(?:Gem|Gema|Currency|Moeda|Divination Card|Carta de Adivinhação)$/.test(rarTxt)) throw new CtrlCError('moeda ou gema: não é peça de equipamento, o app não compara')
   if (!item.rarity) throw new CtrlCError(`raridade "${rarTxt}" ainda não vista nas amostras: sem dado`)
   let names = head.filter((l) => l !== cls && l !== rar && !L.cannotUse.test(l))
   item.cannotUseNotice = head.some((l) => L.cannotUse.test(l))
@@ -210,6 +263,8 @@ export function parseCtrlC(text: string, dict: ModDictionary, bases?: BaseResolv
   } else {
     item.name = names.length > 1 ? names[0] : undefined
     item.basePt = names[names.length - 1]
+    // "Superior Hermit Garb" / "Coroa do Deserto de Qualidade Superior": o nome da base vem dentro do aviso de qualidade
+    if (item.basePt && !bases?.exact(item.basePt)) item.basePt = L.semQualidade(item.basePt)
     item.baseEn = item.basePt ? bases?.exact(item.basePt) : undefined
   }
 
@@ -221,28 +276,43 @@ export function parseCtrlC(text: string, dict: ModDictionary, bases?: BaseResolv
     if (sec.some((l) => l.startsWith('{'))) {
       item.advanced = true
       let kind: ParsedLine['kind'] | 'unknown' = 'unknown'
+      let extra: Partial<ParsedLine> = {}
       for (const l of sec) {
-        if (l.startsWith('{')) { kind = L.header(l); if (kind === 'unknown') item.warnings.push(`tipo de mod desconhecido: ${l}`); continue }
-        if (kind === 'unknown') continue
-        addLine(item, dict, cleanModLine(l), kind, L.lang)
+        if (l.startsWith('{')) {
+          const tipo = l.split('"')[0]!
+          kind = L.header(tipo)
+          if (kind === 'unknown') item.warnings.push(`tipo de mod desconhecido: ${l}`)
+          const marcas = L.marcas.filter(([re]) => re.test(tipo)).map(([, m]) => m)
+          const mais = l.match(/—\s*(\d+)% (?:Increased|Aumentad[ao])\s*\}$/)
+          extra = { ...(marcas.length ? { marcas } : {}), ...(mais ? { aumento: Number(mais[1]) } : {}) }
+          continue
+        }
+        // antes estas linhas sumiam das contas sem aviso
+        if (kind === 'unknown') { item.lines.push({ pt: cleanModLine(l), status: 'sem-traducao', kind: 'explicit', tipoDesconhecido: true }); continue }
+        const { aumento, ...resto } = extra
+        addLine(item, dict, cleanModLine(l), kind, L.lang, aumento && !SEM_ESCALA.test(l) ? extra : resto)
       }
       continue
     }
     // seção de mods = tem pelo menos um mod da lista oficial do trade; as outras linhas dela ficam como "sem dado", à vista
-    const deMods = simples && item.itemLevel !== undefined && sec.some((l) => !/\((?:rune|implicit)\)$/.test(l) && dict.conheceMod(cleanModLine(l), L.lang))
+    const deMods = simples && item.itemLevel !== undefined && sec.some((l) => { const t = tirarMarcas(l); return t.kind === 'explicit' && dict.conheceMod(cleanModLine(t.texto), L.lang) })
     for (const l of sec) {
       let m: RegExpMatchArray | null
       if ((m = l.match(L.itemLevel))) item.itemLevel = Number(m[1])
       else if ((m = l.match(L.quality))) item.quality = Number(m[1])
       else if ((m = l.match(L.sockets))) item.sockets = m[1]!.trim().split(/\s+/).filter((s) => s === 'S').length
       else if (l.startsWith(L.requires)) parseReq(item, l.slice(L.requires.length), L)
-      else if (l === L.corrupted) item.corrupted = true
+      else if (L.corrupted.test(l)) item.corrupted = true
+      else if (l === L.mirrored) item.travado = 'Mirrored'
+      else if (l === L.sanctified) item.travado = 'Sanctified'
+      else if (l === L.unidentified) item.unidentified = true
       // Propriedades: só os rótulos vistos nas amostras.
       else if (parseProp(item, l, L)) continue
-      else if (/\s\(rune\)$/.test(l)) addLine(item, dict, cleanModLine(l.replace(/\s\(rune\)$/, '')), 'rune', L.lang)
-      // Ctrl+C simples do cliente em inglês: o jogo marca o implícito com "(implicit)" (item do teste do PoB)
-      else if (L.lang === 'en' && /\s\(implicit\)$/.test(l)) addLine(item, dict, cleanModLine(l.replace(/\s\(implicit\)$/, '')), 'implicit', L.lang)
-      else if (l.startsWith(L.grantsSkill)) addGrantedSkill(item, dict, l, L.lang)
+      else if (MARCA_FIM.test(l)) {
+        const t = tirarMarcas(l)
+        addLine(item, dict, cleanModLine(t.texto), t.kind, L.lang, t.marcas.length ? { marcas: t.marcas } : {})
+      }
+      else if (L.grantsSkill.test(l)) addGrantedSkill(item, dict, l, L.lang)
       else if (deMods) addLine(item, dict, cleanModLine(l), 'explicit', L.lang)
     }
   }
@@ -273,21 +343,22 @@ function addGrantedSkill(item: ParsedItem, dict: ModDictionary, l: string, lang:
     return
   }
   const pt = l.replace(/\s*\(Nível máx\.[^)]*\)\s*$/, '').trim()
-  const m = /^Concede Habilidade: (?:Nível (\d+) (.+)|(.+) nível (\d+))$/.exec(pt)
+  const m = /^Concede (?:a )?Habilidade: (?:Nível (\d+) (.+)|(.+) nível (\d+)|(.+))$/.exec(pt)
   const level = m?.[1] ?? m?.[4]
-  const en = m ? dict.grantedSkill((m[2] ?? m[3])!) : undefined
-  item.lines.push(en && level ? { pt, en: `Grants Skill: Level ${level} ${en}`, status: 'traduzida', kind: 'implicit' } : { pt, status: 'sem-traducao', kind: 'implicit' })
+  const en = m ? dict.grantedSkill((m[2] ?? m[3] ?? m[5])!) : undefined
+  // sem nível no texto ("Erguer Escudo"): o PoB também lê "Grants Skill: Raise Shield"
+  item.lines.push(en ? { pt, en: `Grants Skill: ${level ? `Level ${level} ` : ''}${en}`, status: 'traduzida', kind: 'implicit' } : { pt, status: 'sem-traducao', kind: 'implicit' })
 }
 
-function addLine(item: ParsedItem, dict: ModDictionary, pt: string, kind: ParsedLine['kind'], lang: 'pt' | 'en' = 'pt'): void {
+function addLine(item: ParsedItem, dict: ModDictionary, pt: string, kind: ParsedLine['kind'], lang: 'pt' | 'en' = 'pt', extra: Partial<ParsedLine> = {}): void {
   // cliente em inglês: a linha já é o texto que o PoB lê (se ele não entender, volta em "o PoB não calcula")
-  if (lang === 'en') { item.lines.push({ pt, en: pt, status: 'traduzida', kind }); return }
+  if (lang === 'en') { item.lines.push({ pt, en: pt, status: 'traduzida', kind, ...extra }); return }
   const t = dict.translateLine(pt)
-  item.lines.push({ pt, en: t.en, status: t.status, candidates: t.candidates, kind })
+  item.lines.push({ pt, en: t.en, status: t.status, candidates: t.candidates, kind, ...extra })
 }
 
 function parseReq(item: ParsedItem, s: string, L: Labels): void {
-  for (const part of s.split(',').map((p) => p.replace(/\s*\(unmet\)\s*/g, ' ').trim())) {
+  for (const part of s.split(',').map((p) => p.replace(/\s*\((?:unmet|augmented)\)\s*/g, ' ').trim())) {
     let m: RegExpMatchArray | null
     if ((m = part.match(L.reqLevel))) item.levelReq = Number(m[1])
     else if ((m = part.match(/^(\d+) (\S+)$/))) {
@@ -317,11 +388,14 @@ export function toPobRaw(item: ParsedItem): { raw: string; skipped: ParsedLine[]
   const tag = { rune: '{rune}', corruption: '{enchant}', implicit: '', explicit: '' } as const
   const implicits = ok.filter((l) => l.kind !== 'explicit')
   out.push(`Implicits: ${implicits.length}`)
+  // o aumento do cabeçalho vai como o PoB escreve: ele sabe que número da linha escala e com que precisão
+  const linha = (l: ParsedLine) => tag[l.kind] + (l.aumento ? `{corruptedRange:${(100 + l.aumento) / 100}}` : '') + l.en
   for (const kind of ['rune', 'corruption', 'implicit'] as const) {
-    for (const l of implicits.filter((x) => x.kind === kind)) out.push(tag[kind] + l.en)
+    for (const l of implicits.filter((x) => x.kind === kind)) out.push(linha(l))
   }
-  for (const l of ok.filter((x) => x.kind === 'explicit')) out.push(l.en!)
+  for (const l of ok.filter((x) => x.kind === 'explicit')) out.push(linha(l))
   if (item.corrupted) out.push('Corrupted')
+  if (item.travado) out.push(item.travado)
   return { raw: out.join('\n'), skipped }
 }
 
