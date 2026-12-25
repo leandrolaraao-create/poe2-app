@@ -1041,7 +1041,7 @@ function C2.missoes.linhasAntigas(spec)
 	runCallback("OnFrame") -- conta de novo: "+1 Charm Slot" da missão abre o encaixe na lista de slots
 	return { modo = "linhas", entradas = entradas, motivo = "árvore " .. tostring(spec.treeVersion) .. " não tem nós de missão: as linhas foram para os Custom Modifiers da Configuração" }
 end
-function C2.missoes.converter()
+function C2.missoes.converter(novas)
 	if not C2.missoes.ligado then return nil end
 	local spec = build and build.spec
 	if not (spec and spec.tree and spec.nodes) then return nil end
@@ -1105,6 +1105,17 @@ function C2.missoes.converter()
 				if feito then break end
 			end
 			if not feito then out.semNo[#out.semNo + 1] = k:gsub("^quest", "") .. ": " .. v end
+		end
+	end
+	-- 3) build nova feita pelo app (new_build): o 0.26 ligava todas as missões que conhecia; hoje = todas as de linha
+	-- fixa da árvore, inclusive as que a 1.0.1 trouxe (Uhtred's Boon, Medved's Boon, Vorana's Boon). Build salva antes
+	-- não ganha essas (o autor não tinha). Ato sem dado na árvore: a calibração conta como da última parte.
+	if novas then
+		for _, id in ipairs(qr) do
+			local tn = spec.tree.nodes[id]
+			if not usados[id] and tn and not tn.isMultipleChoiceVariant and tn.stats and #tn.stats > 0 then
+				pegar(id, nil, table.concat(tn.stats, " / "), "questNova " .. tostring(tn.name))
+			end
 		end
 	end
 	table.sort(out.semNo)
@@ -2918,7 +2929,7 @@ function commands.new_build(p)
 	pcall(commands.set_config, { name = "enemyIsBoss", value = "None" })
 	-- PoB 0.28: a build do zero ganha as recompensas de missão que o PoB 0.26 ligava por padrão
 	C2.missoes.ultima = nil
-	pcall(C2.missoes.converter)
+	pcall(C2.missoes.converter, true)
 	commands.set_level(p)
 	return refresh()
 end
@@ -7327,7 +7338,9 @@ end
 			if #missoes == 0 and conv then
 				local lista2 = {}
 				for _, e2 in ipairs(conv.modo == "nos" and conv.nos or conv.entradas or {}) do
-					local ato = tonumber(tostring(e2.chave or ""):match("^questAct (%d+)")) or (tostring(e2.chave or ""):match("^questInterlude") and 5) or nil
+					local ch2 = tostring(e2.chave or "")
+					-- questNova = missão da 1.0.1 sem ato na árvore: sai em todo corte (conta como da última parte)
+					local ato = tonumber(ch2:match("^questAct (%d+)")) or (ch2:match("^questInterlude") and 5) or (ch2:match("^questNova") and 6) or nil
 					if ato then lista2[#lista2 + 1] = { e = e2, ato = ato } end
 				end
 				for ate = 0, 4 do
