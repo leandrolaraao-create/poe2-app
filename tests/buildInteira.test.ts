@@ -23,6 +23,11 @@ describe.skipIf(!hasTestEngine())('Build inteira e habilitadora', () => {
     expect(parte('Comet').dps).toBeGreaterThan(20000)
     expect(parte('Orb of Storms').soma).toBe(false)
     expect(parte('Firestorm').soma).toBe(false)
+    // Heart of Ice: o PoB 0.28 mostra o golpe médio (sem dano por segundo); golpe não entra em soma de dano por segundo
+    expect(parte('Heart of Ice')).toBeUndefined()
+    // o motivo "fora da soma" só aparece em quem ficou fora
+    expect(parte('Comet').motivo).toBeUndefined()
+    expect(parte('Firestorm').motivo).toContain('fora da soma')
     const somados = bi.partes.filter((p: any) => p.principal || p.soma).reduce((a: number, p: any) => a + p.dps, 0)
     expect(s.stats.CombinedDPS).toBeCloseTo(somados, 0)
     expect(s.stats.CombinedDPS).toBeGreaterThan(so * 1.5)
