@@ -806,7 +806,7 @@ do
 						-- 0.1.109: golpe do próprio personagem só conta na principal ou se roda sozinho (lacaio conta abaixo)
 						if gi ~= principal and not Imp.golpeProprio(ms) then hits = 0 end
 						-- skill disparada sem o ritmo calculado pelo PoB, ou que dispara ao matar: fora do ritmo (mesma regra da build inteira)
-						if Inteira.disparoSemRitmo(ms) then hits = 0 end
+						if Imp.disparoSemRitmo(ms) then hits = 0 end
 						if chance > 0 and numOk(guardado) and hits > 0 then
 							produtores[#produtores + 1] = { nome = nome, porSeg = hits * chance, guardado = GUARDA * guardado * (1 + inc), motivo = porque, grupo = gi }
 						elseif hits > 0 and (st[SkillType.Attack] or (feitico and st[SkillType.Spell])) then
@@ -911,7 +911,7 @@ do
 	-- com o número do PoB, fora da soma. Regra única: a build inteira (semRitmo) e o empalamento (Imp) leem daqui.
 	-- 2º retorno: o PoB nunca calcula o ritmo desta skill (não há por que recalcular nas comparações).
 	local ritmos
-	function Inteira.disparoSemRitmo(ms)
+	function Imp.disparoSemRitmo(ms)
 		if not (ms.skillTypes or {})[SkillType.Triggered] then return nil end
 		if ritmos == nil then
 			ritmos = false
@@ -931,7 +931,7 @@ do
 	-- na soma, lacaio fica: o número dele já é o dano por segundo dos lacaios
 	function Inteira.semRitmo(env, ms)
 		if env.player.output.Lacaio then return nil end
-		return Inteira.disparoSemRitmo(ms)
+		return Imp.disparoSemRitmo(ms)
 	end
 	function Inteira.dpsUm(override, gi)
 		local ok, genv = pcall(C2.rap.grupo, override, gi)
