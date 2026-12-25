@@ -115,6 +115,23 @@ describe.skipIf(!hasTestEngine)('caçada nos cálculos', () => {
     expect(l.flatMap((c) => c.pecas.map((x) => x.nome))).not.toContain('Escape Shot')
     for (const c of l) expect(c.tudoLigado!.dpsSeg!).toBeGreaterThanOrEqual(c.real.dpsSeg! - 1e-6)
   }, 120000)
+
+  it('únicos: não põe arma que a habilidade principal não usa, nem mede outra skill no lugar dela', async () => {
+    await abrir(ler(MONGE), { potencial: true, buildInteira: true, missoes: true })
+    const tracks = await principal()
+    const antes = (await engine.request('summary', {})).mainSkill!
+    expect(antes.disableReason).toBeFalsy()
+    await engine.request('unique_auto_prepare', { slots: ['Weapon 1', 'Weapon 2'], range: 0.5 })
+    // antes: Matsya (bastão) entrava no lugar do arco e o dano da build ia a 0
+    for (let i = 0; i < 4; i++) {
+      const p = await engine.request('unique_auto_step', { tracks, metas: { res: ['Fire', 'Cold', 'Lightning'], req: true, spirit: 0 }, pesos: { dano: 0.5, defesa: 0.5 } })
+      if (p.done) break
+    }
+    const s = await engine.request('summary', {})
+    expect(s.mainSkill!.name).toBe(antes.name)
+    expect(s.mainSkill!.disableReason).toBeFalsy()
+    expect(s.stats.CombinedDPS as number).toBeGreaterThan(0)
+  }, 120000)
 })
 
 describe('3 caminhos', () => {
