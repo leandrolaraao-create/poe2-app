@@ -6,7 +6,7 @@ import type { EngineProcess } from '../engine/EngineProcess'
 import { evaluate, MOSTRADOS, type ItemEvaluation } from '@shared/evaluate'
 import type { CompareResult } from '@shared/engine'
 import { ModDictionary, type TradeStatsFile } from './modDictionary'
-import { crossCheck, ctrlcLang, parseCtrlC, toPobRaw, type BaseResolver, type ParsedItem, type ParsedLine, type PropMismatch } from './ctrlc'
+import { NaoEItemError, crossCheck, ctrlcLang, parseCtrlC, toPobRaw, type BaseResolver, type ParsedItem, type ParsedLine, type PropMismatch } from './ctrlc'
 import { loadBaseResolver, loadBaseResolverEn } from './baseNames'
 import { pesosDe, type Pesos } from '@shared/nota'
 import { Craft, type CraftDados } from '@shared/craft'
@@ -37,6 +37,8 @@ export interface EvaluationOutcome {
   itemName?: string
   /** fase 7: item mágico, raro ou único cuja cópia veio sem nenhum mod explícito */
   semMods?: boolean
+  /** o texto não é a cópia de um item: não entra na lista da bolsa */
+  naoEItem?: boolean
   /** fase 6b: busca do item no trade oficial */
   trade?: BuscaDoItem
 }
@@ -115,7 +117,7 @@ export class ItemEvaluator {
     try {
       parsed = parseCtrlC(text, this.dict, en ? this.basesEn : this.bases)
     } catch (err) {
-      return { ok: false, error: (err as Error).message, skippedLines: [], pobUnsupported: [], mismatches: [], warnings: [] }
+      return { ok: false, error: (err as Error).message, skippedLines: [], pobUnsupported: [], mismatches: [], warnings: [], naoEItem: err instanceof NaoEItemError }
     }
     // sem os mods, a comparação diria "pior" e a busca acharia o item mais barato da base: os dois enganam
     if (parsed.unidentified) return { ok: false, error: 'item não identificado: identifique e copie de novo', skippedLines: [], pobUnsupported: [], mismatches: [], warnings: parsed.warnings, itemName: parsed.name ?? parsed.basePt }

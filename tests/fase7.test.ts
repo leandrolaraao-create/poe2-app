@@ -44,19 +44,26 @@ describe('fase 7: o destino', () => {
   })
   it('jogar fora só com todas as respostas: faltou uma, sem dado com o motivo', () => {
     const sem = (o: Partial<EntradaBolsa>, txt: RegExp) => { const r = destino(o); expect(r.destino).toBe('sem-dado'); expect(r.motivos.join(' ')).toMatch(txt) }
-    sem({ preco: { estado: 'desligado' } }, /ligue/)
-    sem({ preco: preco() }, /nenhum item parecido/)
-    sem({ preco: preco({ valor: 3, moeda: 'alch' }) }, /moeda sem par/)
     sem({ linhasSemDado: 2 }, /2 linha/)
     sem({ slots: undefined, erroAvaliacao: 'base sem par' }, /base sem par/)
     sem({ alvo: { estado: 'sem-dado', motivo: 'motor' } }, /motor/)
     sem({ base: { estado: 'sem-dado', motivo: 'sem nível' } }, /sem nível/)
     sem({ semMods: true, preco: preco(ex(0.1)) }, /não trouxe os mods/)
-    sem({ modsForaDaBusca: 1 }, /fora da busca/)
     sem({ identificado: false, slots: [slot({ nota: 8, verdict: 'melhor' })] }, /identifique/)
     sem({ nome: 'Novo', slots: [slot({ nota: 0, verdict: 'igual', nome: 'Novo, Twig Circlet', seal: ['sem mudança'] })] }, /você usa/)
     // sem comparação com a build, mas com preço bom: vender continua valendo
     expect(destino({ slots: undefined, erroAvaliacao: 'x', preco: preco(ex(9)) }).destino).toBe('vender')
+  })
+  it('faltou só o preço: "não é upgrade", sem desmentir o selo PIOR; faltou mais, sem dado com os dois motivos', () => {
+    const np = (o: Partial<EntradaBolsa>, txt: RegExp) => { const r = destino(o); expect(r.destino).toBe('sem-preco'); expect(r.motivos.join(' ')).toMatch(txt) }
+    np({ preco: { estado: 'desligado' } }, /ligue.*nota/)
+    np({ preco: { estado: 'sem-dado', motivo: 'limite' } }, /limite/)
+    np({ preco: preco() }, /nenhum item parecido/)
+    np({ preco: preco({ valor: 3, moeda: 'alch' }) }, /moeda sem par/)
+    np({ modsForaDaBusca: 1 }, /fora da busca/)
+    const r = destino({ preco: { estado: 'desligado' }, linhasSemDado: 2 })
+    expect(r.destino).toBe('sem-dado')
+    expect(r.motivos.join(' ')).toMatch(/2 linha.*sem preço: ligue/)
   })
   it('enquanto a resposta não chega, pendente; sem referência não trava a decisão', () => {
     expect(destino({ alvo: { estado: 'pendente' } }).destino).toBe('pendente')

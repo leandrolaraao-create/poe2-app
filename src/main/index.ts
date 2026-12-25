@@ -531,13 +531,13 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
   for (const k of registroDe.keys()) { if (registroDe.size <= BolsaSessao.MAX) break; registroDe.delete(k) }
   const nomeItem = out.itemName ?? out.evaluation?.item.name ?? 'item'
   const identificado = !naoIdentificado(text)
-  bolsa.por({
+  if (!out.naoEItem) bolsa.por({
     key: text, nome: nomeItem, identificado, slots: out.ok ? out.evaluation?.slots : undefined, erroAvaliacao: out.error,
     linhasSemDado: out.skippedLines.length + out.pobUnsupported.length,
     semMods: out.semMods, modsForaDaBusca: out.trade?.explicitosFora,
     alvo: out.pobRaw && identificado ? { estado: 'pendente' } : { estado: 'sem-dado', motivo: 'item não comparado' },
     base: out.pobRaw && identificado ? { estado: 'pendente' } : { estado: 'sem-dado', motivo: 'item não comparado' },
-    preco: vaiConsultar ? { estado: 'pendente' } : !record.trade ? { estado: 'sem-dado', motivo: 'sem busca no trade para este item' } : { estado: 'desligado' }
+    preco: vaiConsultar ? { estado: 'pendente' } : !record.trade ? { estado: 'sem-dado', motivo: 'sem busca no trade para este item' } : !settings.get().tradeNoOverlay ? { estado: 'desligado' } : { estado: 'sem-dado', motivo: 'toque em "Consultar preços aqui" no item' }
   })
   if (out.pobRaw && /^(Rarity|Raridade): (Unique|Única|Únic[oa])\s*$/m.test(text)) void complementarUnico(out.pobRaw)
   // fase 6c: uma consulta ao trade por tecla (só a tecla no jogo; no app, o botão do item)
