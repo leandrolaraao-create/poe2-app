@@ -132,6 +132,23 @@ describe.skipIf(!hasTestEngine)('caçada nos cálculos', () => {
     expect(s.mainSkill!.disableReason).toBeFalsy()
     expect(s.stats.CombinedDPS as number).toBeGreaterThan(0)
   }, 120000)
+
+  it('únicos: testar uma joia não solta nós da árvore', async () => {
+    await abrir(ler('bench/builds/infernalist-lacaios-minionliger-poeninja.xml'), { potencial: true, buildInteira: true, missoes: true })
+    const tracks = await principal()
+    const pegos = async (): Promise<number[]> => (await engine.request('tree_state', {})).nodes.filter((n) => n.alloc).map((n) => n.id).sort((a, b) => a - b)
+    const antes = await pegos()
+    await engine.request('unique_auto_prepare', { slots: [], jewels: true, range: 0.5 })
+    let ultimo: Record<string, number> | undefined
+    for (let i = 0; i < 4; i++) {
+      const p = await engine.request('unique_auto_step', { tracks, metas: { res: ['Fire', 'Cold', 'Lightning'], req: true, spirit: 0 }, pesos: { dano: 0.5, defesa: 0.5 } })
+      if (p.done) break
+      ultimo = p.after as Record<string, number>
+    }
+    // antes: a joia testada tirava a que segura nós fora do caminho, e desfazer o teste não os pegava de volta
+    expect(await pegos()).toEqual(antes)
+    if (ultimo) expect((await stats()).CombinedDPS).toBeCloseTo(ultimo.CombinedDPS!, 3)
+  }, 240000)
 })
 
 describe('3 caminhos', () => {
