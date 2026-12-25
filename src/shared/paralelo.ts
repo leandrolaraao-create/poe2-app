@@ -4,7 +4,7 @@
 //   3. A melhor variação: o guia com trocas que a pessoa pode fazer (itens que ela TEM equipados, trocas de nós da
 //      árvore com os mesmos pontos, pontos que o guia ainda não usa no nível dela e os suportes da habilidade principal).
 //      Uma troca só entra se, medida no PoB, sobe a nota sobre o guia e não piora o resto: as metas tiradas do guia
-//      (vida, mana e escudo dele, resistência no limite onde ele está no limite, 80% do dano e 90% do tempo de
+//      (vida, mana e escudo dele, resistência no limite onde ele está no limite, 100% do dano e 100% do tempo de
 //      sobrevivência, padrão da E4) continuam batidas.
 // Nenhum número novo: tudo vem do PoB (tree_measure, compare). Aqui ficam só a ordem das trocas e as contas de leitura.
 import { metasDe } from './treeSolver'
