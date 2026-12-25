@@ -875,14 +875,38 @@ do
 		local g = build.skillsTab.socketGroupList[gi]
 		local antes = g.mainActiveSkill
 		if idx then g.mainActiveSkill = idx end
-		local okR, v, nome, tipos, flags = pcall(function() return Inteira.dpsUm(override, gi) end)
+		local okR, v, nome, tipos, flags, semRitmo, nunca = pcall(function() return Inteira.dpsUm(override, gi) end)
 		g.mainActiveSkill = antes
 		if not okR then return nil end
-		return v, nome, tipos, flags
+		return v, nome, tipos, flags, semRitmo, nunca
 	end
 	-- quantas skills ativas o grupo tem (ex.: Cast on Elemental Ailment + Snap + Comet = 3; cada uma é uma conta)
 	local function ativasDoGrupo(override, gi)
 		return math.max(1, C2.grupos.ativas(C2.rap.grupo(override, gi), gi))
+	end
+	-- Skill disparada: o dano por segundo só existe se o PoB calcula quantas vezes por segundo ela dispara (triggerRate,
+	-- Modules/CalcTriggers.lua). Sem isso ele usa a velocidade da arma ou o golpe solto no lugar, como se ela saísse a cada
+	-- ataque (Implosion, Gale Force, Battershout), e o otimizador enchia a build desses suportes. As que disparam ao matar
+	-- (assumingEveryHitKills) o PoB conta como se todo golpe matasse. Nos dois casos o ritmo é "sem dado": a skill aparece
+	-- com o número do PoB, fora da soma. Lacaio fica: o número dele já é o dano por segundo dos lacaios.
+	-- 2º retorno: o PoB nunca calcula o ritmo desta skill (não há por que recalcular nas comparações).
+	local ritmos
+	function Inteira.semRitmo(env, ms)
+		if not (ms.skillTypes or {})[SkillType.Triggered] or env.player.output.Lacaio then return nil end
+		if ritmos == nil then
+			ritmos = false
+			local temRitmo = build.calcsTab.calcs.hasTriggerConfig
+			for i = 1, temRitmo and 10 or 0 do
+				local nome, v = debug.getupvalue(temRitmo, i)
+				if nome == "configTable" then ritmos = v end
+			end
+		end
+		local ge = ms.activeEffect and ms.activeEffect.grantedEffect
+		local regra = ritmos and ge and ritmos[ge.id]
+		if regra and regra.assumingEveryHitKills then return "dispara ao matar: quantas mortes por segundo = sem dado (fora da soma)", true end
+		local rate = ms.skillData and ms.skillData.triggerRate
+		if type(rate) == "number" and rate == rate and rate < math.huge then return nil end
+		return "disparada: o PoB não calcula quantas vezes por segundo ela sai (fora da soma)", not regra and not ms.triggeredBy
 	end
 	function Inteira.dpsUm(override, gi)
 		local ok, genv = pcall(C2.rap.grupo, override, gi)
@@ -901,7 +925,7 @@ do
 		local tipos = {}
 		for nome, id in pairs(SkillType) do if st[id] then tipos[#tipos + 1] = nome end end
 		table.sort(tipos)
-		return v, ge and ge.name or ("grupo " .. gi), table.concat(tipos, ","), ms.skillFlags
+		return v, ge and ge.name or ("grupo " .. gi), table.concat(tipos, ","), ms.skillFlags, Inteira.semRitmo(genv, ms)
 	end
 	-- soma só o que não divide o seu tempo com a principal: skill disparada, de lacaio, de totem, persistente.
 	-- Skill de uso à mão aparece com o dano dela, fora da soma (quanto tempo vai nela = ritmo, sem dado).
@@ -919,8 +943,8 @@ do
 			if g.enabled ~= false and #(g.gemList or {}) > 0 and (gi == principal or not soMarcados or g.includeInFullDPS) then
 				for idx = 1, ativasDoGrupo(override, gi) do
 					if gi ~= principal or idx ~= (g.mainActiveSkill or 1) then
-						local v, _, tipos, flags = dpsGrupo(override, gi, idx)
-						if v then lista[#lista + 1] = { gi, idx, ehPropria(tipos, flags) } end
+						local v, _, tipos, flags, _, nunca = dpsGrupo(override, gi, idx)
+						if v then lista[#lista + 1] = { gi, idx, ehPropria(tipos, flags) and not nunca } end
 					end
 				end
 			end
@@ -948,12 +972,12 @@ do
 				local gi = par[1]
 				-- a de uso à mão não muda o total: só é calculada quando a tela mostra as partes (resumo). Nas comparações de
 				-- item, árvore e gema ela era uma conta inteira do PoB jogada fora a cada candidato.
-				local v, nome, tipos, flags
-				if par[3] or Inteira.detalhe then v, nome, tipos, flags = dpsGrupo(override, gi, par[2]) end
+				local v, nome, tipos, flags, semRitmo
+				if par[3] or Inteira.detalhe then v, nome, tipos, flags, semRitmo = dpsGrupo(override, gi, par[2]) end
 				if v then
-					local proprio = ehPropria(tipos, flags)
+					local proprio = ehPropria(tipos, flags) and not semRitmo
 					partes[#partes + 1] = { grupo = gi, nome = nome, dps = v, soma = proprio and true or false,
-						motivo = not proprio and "uso à mão: divide o seu tempo com a principal (fora da soma)" or nil }
+						motivo = semRitmo or not proprio and "uso à mão: divide o seu tempo com a principal (fora da soma)" or nil }
 					if proprio then total = total + v end
 				end
 			end
@@ -5559,16 +5583,21 @@ function commands.unique_auto_step(p)
 		local oldId = slot.selItemId
 		local t = new("Item"):Item(pick.item:BuildRaw())
 		if not t.quality then t.quality = 0 end
+		-- a joia que está no soquete pode ser a que segura nós fora do caminho: sem ela o PoB solta esses nós, e pôr a
+		-- joia de volta não os pega de novo
+		local arvore = build.spec:CreateUndoState()
 		build.itemsTab:AddItem(t, true)
 		slot:SetSelItemId(t.id)
 		build.itemsTab:PopulateSlots()
 		recalcPrincipal()
 		-- a skill X saiu junto com o item antigo (era ele que dava): não vale
 		local existe = not tracks[1] or tracks[1].group > 0
+		local soltou = false
+		for _, id in ipairs(arvore.hashList) do if not build.spec.allocNodes[id] then soltou = true; break end end
 		local envDepois = existe and calcComX(tracks) or base
 		local after = envDepois.player.output
 		local r2 = resultado15d(after, metas, bFalta, bF, bHits, pesos)
-		local vale = existe and not r2.piora and not quebra(envDepois) and ((modo == "meta" and r2.ganhoMeta > 1e-9) or (r2.nota or 0) > 1e-9)
+		local vale = existe and not soltou and not r2.piora and not quebra(envDepois) and ((modo == "meta" and r2.ganhoMeta > 1e-9) or (r2.nota or 0) > 1e-9)
 		if vale then
 			uniqAuto.dirty = pick.slot
 			if antigo and antigo.name then uniqAuto.saiu[pick.slot .. "|" .. antigo.name] = true end
@@ -5581,6 +5610,7 @@ function commands.unique_auto_step(p)
 		slot:SetSelItemId(oldId)
 		build.itemsTab:DeleteItem(t)
 		build.itemsTab:PopulateSlots()
+		if soltou then build.spec:RestoreUndoState(arvore) end
 		recalcPrincipal()
 		uniqAuto.ruins[pick.key] = true
 		for i, c in ipairs(cands) do if c == pick then table.remove(cands, i); break end end
