@@ -98,6 +98,18 @@ it('banco de provas', async () => {
     const doNo = /^Tree:(\d+)$/.exec(principal.source ?? '')
     if (doNo) await req('tree_alloc', { id: Number(doNo[1]) })
     else await req('gem_group_set', { gems: ativas.map((m: any) => ({ id: m.id, level: m.level, quality: Math.min(20, m.quality ?? 0) })) })
+    // 0.1.112: a parte da skill que o criador escolheu no PoB (StatSetIndex; ex.: Poisonburst Arrow na parte "Poison
+    // Burst", só veneno) vai também para a gema que o app recria. Sem isso o app media outra parte (o golpe da flecha) e a
+    // comparação misturava as duas (Monge: 1813%). Mesma regra dos dois lados.
+    const partes = [...xml.matchAll(/<Gem [^>]*skillId="([^"]+)"[^>]*>\s*<StatSetIndex index="(\d+)" grantedEffect="([^"]+)"\/>/g)]
+    if (!doNo && partes.length) {
+      let x = (await req('export_xml', {})).xml as string
+      for (const [, skillId, idx, ge] of partes) {
+        x = x.replace(new RegExp(`(<Gem [^>]*skillId="${skillId}"[^>]*?)\\s*/>`, 'g'), `$1><StatSetIndex index="${idx}" grantedEffect="${ge}"/></Gem>`)
+      }
+      await req('load_xml', { xml: x })
+      LOG(`${d.nome}: parte da skill do criador mantida (${partes.map((m) => `${m[1]} = ${m[2]}`).join(', ')})`)
+    }
     const gg = await req('gem_groups', {})
     const grupo = doNo ? gg.groups.find((g: any) => g.source === principal.source).index : gg.groups.filter((g: any) => !g.source).at(-1).index
     const sk = await req('skills', {})
