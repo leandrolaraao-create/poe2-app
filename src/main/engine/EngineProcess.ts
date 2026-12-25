@@ -26,6 +26,9 @@ export class EngineError extends Error {}
  * Um processo LuaJIT com o PoB. Um pedido por linha (JSON), respostas casadas por id.
  * Se o processo morrer, todos os pedidos pendentes falham e quem usa decide reiniciar.
  */
+/** primeira linha do erro do motor, sem o "arquivo.lua:123:" da frente */
+export const fraseDoErro = (msg: string): string => (msg.split('\n')[0] ?? msg).replace(/^.*?\.lua"?\]?:\d+: /, '') || 'erro sem mensagem'
+
 export class EngineProcess {
   private child?: ChildProcessWithoutNullStreams
   private nextId = 1
@@ -41,6 +44,8 @@ export class EngineProcess {
   static potencial = false
   /** 0.1.91 (P2): chave "Build inteira" (soma as skills de dano que não dividem o seu tempo com a principal) */
   static buildInteira = false
+  /** para onde vai o erro completo do motor (o log do app) */
+  static log?: (m: string) => void
   /** 0.1.91 (P7): inimigo andando (fora do padrão) */
   static inimigoAndando = false
   /** 0.1.91 (P4 regra 3): lançamentos por rajada (0 = máximo da gema) */
@@ -106,7 +111,12 @@ export class EngineProcess {
     this.pending.delete(msg.id)
     clearTimeout(p.timer)
     if (msg.ok) p.resolve(msg.result)
-    else p.reject(new EngineError(msg.error ?? 'erro sem mensagem'))
+    else {
+      // a tela recebe só a frase; o caminho do arquivo e a pilha do Lua ficam no log
+      const cru = msg.error ?? 'erro sem mensagem'
+      if (cru.includes('.lua:')) EngineProcess.log?.(`ERRO do motor: ${cru.split('\n').slice(0, 12).map((x) => x.trim()).join(' | ')}`)
+      p.reject(new EngineError(fraseDoErro(cru)))
+    }
   }
 
   private failAll(err: Error): void {

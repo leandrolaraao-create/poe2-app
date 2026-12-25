@@ -34,7 +34,7 @@ import { supportView } from '@shared/supportRanking'
 import { electronAccelerator } from '@shared/hotkeys'
 import { rankGems } from './build/GemRanker'
 import { rankMods } from './build/ModRanker'
-import { decodePobCode, encodePobCode } from './build/pobCode'
+import { checkXml, decodePobCode, encodePobCode } from './build/pobCode'
 import type { GemRankMode } from '@shared/gemRank'
 import { EngineProcess } from './engine/EngineProcess'
 import { resolveEnginePaths } from './engine/paths'
@@ -747,7 +747,7 @@ async function loadPobFile(file: string, keepRanking: boolean): Promise<ImportRe
   if (!builds) throw new Error(engineStatus.message ?? 'motor não está pronto')
   let xml: string
   try { xml = await readFile(file, 'utf8') } catch { throw new Error('não achei o arquivo da build (foi movido ou apagado?); escolha de novo') }
-  if (!/<PathOfBuilding/.test(xml)) throw new Error('esse arquivo não é uma build do Path of Building')
+  checkXml(xml, 'o arquivo')
   const r = await builds.importPobFile(xml, file)
   log(`build importada (arquivo do PoB${keepRanking ? ', atualização' : ''})`)
   if (!keepRanking) { const novo = await afterImport(r); await historico.importou(novo); return novo }
@@ -760,6 +760,13 @@ async function loadPobFile(file: string, keepRanking: boolean): Promise<ImportRe
   await recalcRanked()
   paralelo.mudou()
   return out
+}
+
+/** Arquivo escolhido pela pessoa: só fica lembrado (tecla de atualizar) depois que abriu. */
+async function abrirPobFile(file: string): Promise<ImportResult> {
+  const r = await loadPobFile(file, false)
+  settings.set({ ...settings.get(), pobBuildFile: file })
+  return r
 }
 
 async function refreshPobFile(): Promise<Result<ImportResult>> {
@@ -993,6 +1000,7 @@ if (firstInstance) app.whenReady().then(() => {
   EngineProcess.inimigoAndando = settings.get().inimigoAndando
   EngineProcess.rajada = settings.get().rajada
   EngineProcess.missoes = true
+  EngineProcess.log = log
   EngineProcess.unicosComplemento = join(app.getPath('userData'), 'unicos-complemento.json')
   setGameTermsLang(settings.get().gameTerms)
   applyMarkerMode()
@@ -1436,14 +1444,17 @@ if (firstInstance) app.whenReady().then(() => {
   }
   ipcMain.handle('ref:carregar', async (_e, code: unknown) => {
     if (typeof code !== 'string' || !code.trim()) return { ok: false, error: 'cole o código do PoB da build de referência' }
+    const antes = refXml
     try { refXml = decodePobCode(code.trim()) } catch (err) { return { ok: false, error: `código inválido: ${(err as Error).message}` } }
     const r = await comRef(async (w) => {
       const sets = await w.request('ref_sets', {})
       const profile = await w.request('ref_profile', {})
       return { sets, profile }
     })
-    if (r.ok) log(`build de referência carregada (${r.value.sets.specs.length} árvore(s))`)
-    else refXml = undefined
+    // código que não abriu: fica a referência de antes. Código que abriu toma o lugar do guia .build que estava aberto
+    if (!r.ok) { refXml = antes; return r }
+    guia = refArquivo = undefined
+    log(`build de referência carregada (${r.value.sets.specs.length} árvore(s))`)
     bolsaReferenciaMudou()
     return r
   })
@@ -1462,11 +1473,12 @@ if (firstInstance) app.whenReady().then(() => {
       await w.start()
       conv = await w.request('from_planner', { ...et.dados, level: nivelPedido })
     } catch (err) { return { ok: false, error: (err as Error).message.replace(/^.*?:\d+: /, '') } } finally { w.stop() }
+    const antes = { refXml, refArquivo, atual: guia.atual }
     refXml = conv.xml
     refArquivo = { file: et.file, level: conv.nivel }
     guia.atual = idx
     const r = await comRef(async (x) => ({ sets: await x.request('ref_sets', {}), profile: await x.request('ref_profile', {}) }))
-    if (!r.ok) { refXml = undefined; return r }
+    if (!r.ok) { refXml = antes.refXml; refArquivo = antes.refArquivo; guia.atual = antes.atual; return r }
     bolsaReferenciaMudou()
     const lista = <T,>(v: T[] | Record<string, never> | undefined): T[] => (Array.isArray(v) ? v : [])
     log(`guia .build: etapa ${et.nome} no nível ${conv.nivel}${conv.nivelAuto ? ' (automático)' : ''}, ${lista(conv.faltam).length} sem dado, ${lista(conv.planejados).length} nó(s) para depois`)
@@ -1485,8 +1497,11 @@ if (firstInstance) app.whenReady().then(() => {
       etapas.push({ nome: typeof d.name === 'string' && d.name ? d.name : basename(f), file: f, dados: d, tam: nos.size })
     }
     etapas.sort((x, y) => x.tam - y.tam || x.nome.localeCompare(y.nome))
+    const antes = guia
     guia = { etapas: etapas.map(({ nome, file, dados }) => ({ nome, file, dados })), atual: 0 }
-    return montarEtapa(0, level)
+    const r = await montarEtapa(0, level)
+    if (!r.ok) guia = antes // o guia que não abriu não toma o lugar do que estava aberto
+    return r
   })
   ipcMain.handle('ref:etapaGuia', (_e, idx: unknown, level: unknown) => montarEtapa(typeof idx === 'number' ? idx : 0, level))
   // 0.1.76 (Leandro 17/12): o .build como a build da pessoa; o Ctrl+C passa a comparar os itens com a build do guia
@@ -2142,8 +2157,7 @@ if (firstInstance) app.whenReady().then(() => {
     })
     const file = pick.filePaths[0]
     if (pick.canceled || !file) return undefined
-    settings.set({ ...settings.get(), pobBuildFile: file })
-    try { return { ok: true, value: await loadPobFile(file, false) } } catch (err) { return { ok: false, error: (err as Error).message } }
+    try { return { ok: true, value: await abrirPobFile(file) } } catch (err) { return { ok: false, error: (err as Error).message } }
   })
   ipcMain.handle('build:refreshPobFile', () => refreshPobFile())
   // U3 (assistente da primeira vez): os arquivos de build mais novos da pasta padrão do PoB (PoE2), para escolher sem procurar
@@ -2166,8 +2180,7 @@ if (firstInstance) app.whenReady().then(() => {
   ipcMain.handle('build:usarPobRecente', async (_e, caminho: unknown): Promise<Result<ImportResult>> => {
     const pasta = pastaPob()
     if (typeof caminho !== 'string' || !resolve(caminho).startsWith(pasta + sep) || !caminho.toLowerCase().endsWith('.xml')) return { ok: false, error: 'arquivo fora da pasta do PoB' }
-    settings.set({ ...settings.get(), pobBuildFile: caminho })
-    try { return { ok: true, value: await loadPobFile(caminho, false) } } catch (err) { return { ok: false, error: (err as Error).message } }
+    try { return { ok: true, value: await abrirPobFile(caminho) } } catch (err) { return { ok: false, error: (err as Error).message } }
   })
   ipcMain.handle('app:abrirPaginaPob', () => shell.openExternal('https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases'))
   Menu.setApplicationMenu(menuPt())

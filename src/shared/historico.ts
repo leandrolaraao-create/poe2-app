@@ -127,18 +127,21 @@ export function conteudoDe(equip: EquippedSlot[], gemas: GemGroups, arvore: Tree
 
 export function medidaDe(s: BuildSummary, sk: SkillList, contexto: FotoContexto): FotoMedida {
   const m = new Map<string, number | undefined>()
+  const golpes = new Set<string>()
   for (const g of arr(sk.groups)) {
     if (g.enabled === false) continue
     for (const a of arr(g.actives)) {
       if (!a.name) continue
-      const dps = a.disableReason ? undefined : a.CombinedDPS
+      if (a.golpe) golpes.add(a.name)
+      // golpe médio não é dano por segundo: fica sem dado
+      const dps = a.disableReason || a.golpe ? undefined : a.CombinedDPS
       const antes = m.get(a.name)
       m.set(a.name, dps === undefined ? antes : antes === undefined ? dps : Math.max(antes, dps))
     }
   }
   const skill = s.mainSkill?.name
   // a principal usa o número do resumo (o mesmo da lateral)
-  if (skill && !s.mainSkill?.disableReason && s.stats.CombinedDPS !== undefined) m.set(skill, s.stats.CombinedDPS)
+  if (skill && !s.mainSkill?.disableReason && !golpes.has(skill) && s.stats.CombinedDPS !== undefined) m.set(skill, s.stats.CombinedDPS)
   return { stats: s.stats, skill, habilidades: [...m].map(([nome, dps]) => ({ nome, dps })), contexto }
 }
 
