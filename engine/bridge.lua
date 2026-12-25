@@ -5583,16 +5583,21 @@ function commands.unique_auto_step(p)
 		local oldId = slot.selItemId
 		local t = new("Item"):Item(pick.item:BuildRaw())
 		if not t.quality then t.quality = 0 end
+		-- a joia que está no soquete pode ser a que segura nós fora do caminho: sem ela o PoB solta esses nós, e pôr a
+		-- joia de volta não os pega de novo
+		local arvore = build.spec:CreateUndoState()
 		build.itemsTab:AddItem(t, true)
 		slot:SetSelItemId(t.id)
 		build.itemsTab:PopulateSlots()
 		recalcPrincipal()
 		-- a skill X saiu junto com o item antigo (era ele que dava): não vale
 		local existe = not tracks[1] or tracks[1].group > 0
+		local soltou = false
+		for _, id in ipairs(arvore.hashList) do if not build.spec.allocNodes[id] then soltou = true; break end end
 		local envDepois = existe and calcComX(tracks) or base
 		local after = envDepois.player.output
 		local r2 = resultado15d(after, metas, bFalta, bF, bHits, pesos)
-		local vale = existe and not r2.piora and not quebra(envDepois) and ((modo == "meta" and r2.ganhoMeta > 1e-9) or (r2.nota or 0) > 1e-9)
+		local vale = existe and not soltou and not r2.piora and not quebra(envDepois) and ((modo == "meta" and r2.ganhoMeta > 1e-9) or (r2.nota or 0) > 1e-9)
 		if vale then
 			uniqAuto.dirty = pick.slot
 			if antigo and antigo.name then uniqAuto.saiu[pick.slot .. "|" .. antigo.name] = true end
@@ -5605,6 +5610,7 @@ function commands.unique_auto_step(p)
 		slot:SetSelItemId(oldId)
 		build.itemsTab:DeleteItem(t)
 		build.itemsTab:PopulateSlots()
+		if soltou then build.spec:RestoreUndoState(arvore) end
 		recalcPrincipal()
 		uniqAuto.ruins[pick.key] = true
 		for i, c in ipairs(cands) do if c == pick then table.remove(cands, i); break end end
