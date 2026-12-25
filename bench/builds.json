@@ -46,6 +46,20 @@
    "arquivo": "infernalist-lacaios-minionliger-poeninja.xml",
    "origem": "personagem real 1.0 (poe.ninja), não é guia de criador",
    "travas": []
+  },
+  {
+   "nome": "raxx-endgame-screamcatcher",
+   "arquivo": "raxx-endgame-screamcatcher.xml",
+   "origem": "guia Endgame do Raxx (Mobalytics .build, 1.0), nível 97, refeito em 25/12 pelo from_planner da 0.1.107 sobre o PoB 0.28 (Screamcatcher no PoB, Eternal Screams num grupo só, recompensas de missão)",
+   "travas": [],
+   "condicoesJogo": [
+    "conditionEnemyPinned",
+    "conditionEnemyHindered",
+    "conditionCritRecently",
+    "conditionTriggeredSkillRecently",
+    "buffArcaneSurge",
+    "conditionKilledRecently"
+   ]
   }
  ]
 }
