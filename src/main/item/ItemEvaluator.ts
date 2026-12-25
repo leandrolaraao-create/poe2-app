@@ -9,6 +9,7 @@ import { ModDictionary, type TradeStatsFile } from './modDictionary'
 import { crossCheck, ctrlcLang, parseCtrlC, toPobRaw, type BaseResolver, type ParsedItem, type ParsedLine, type PropMismatch } from './ctrlc'
 import { loadBaseResolver, loadBaseResolverEn } from './baseNames'
 import { pesosDe, type Pesos } from '@shared/nota'
+import { Craft, type CraftDados } from '@shared/craft'
 import { buscaDoItem, type BuscaDoItem } from '../precos/buscaItem'
 
 export interface EvaluationOutcome {
@@ -40,7 +41,7 @@ export interface EvaluationOutcome {
   trade?: BuscaDoItem
 }
 
-const BASE_KEYS = ['physMin', 'physMax', 'attackRate', 'critChance', 'reloadTime', 'armour', 'energyShield', 'spirit'] as const
+const BASE_KEYS = ['physMin', 'physMax', 'attackRate', 'critChance', 'reloadTime', 'armour', 'evasion', 'energyShield', 'spirit'] as const
 
 /**
  * Base pt sem par certo: entre as bases en do mesmo trecho da lista do trade, fica a única cujos valores de base
@@ -75,7 +76,22 @@ export class ItemEvaluator {
   /** cliente em inglês: nomes de base do trade en */
   private basesEn?: BaseResolver
 
-  constructor(private readonly engine: EngineProcess, dataDir: string) {
+  /** dados do craft (mods que nascem em cada base), lidos na primeira busca do trade */
+  private craft?: Craft | null
+  private modsDaBase = new Map<string, ReadonlySet<string>>()
+
+  private busca(parsed: ParsedItem): BuscaDoItem | undefined {
+    if (this.craft === undefined) {
+      try { this.craft = new Craft(JSON.parse(readFileSync(join(this.dataDir, '..', 'craft', 'craft.json'), 'utf8')) as CraftDados) } catch { this.craft = null /* sem os dados: vale só o tipo do item */ }
+    }
+    const nome = parsed.baseEn ?? parsed.basePt ?? ''
+    let ids = this.modsDaBase.get(nome)
+    const base = ids ? undefined : this.craft?.base(nome)
+    if (base) this.modsDaBase.set(nome, (ids = new Set(this.craft!.possiveis(base, 100).flatMap((m) => m.h.map(([h]) => h)))))
+    return buscaDoItem(parsed, this.dict, this.liga, this.tradeFracao, ids)
+  }
+
+  constructor(private readonly engine: EngineProcess, private readonly dataDir: string) {
     const read = (f: string) => JSON.parse(readFileSync(join(dataDir, f), 'utf8')) as TradeStatsFile
     this.dict = new ModDictionary(read('stats-ptbr.json'), read('stats-en.json'))
     const pt = join(dataDir, 'items-ptbr.json'), en = join(dataDir, 'items-en.json')
@@ -87,7 +103,7 @@ export class ItemEvaluator {
   buscaDoTexto(text: string): BuscaDoItem | undefined {
     try {
       const parsed = parseCtrlC(text, this.dict, ctrlcLang(text) === 'en' ? this.basesEn : this.bases)
-      return buscaDoItem(parsed, this.dict, this.liga, this.tradeFracao)
+      return parsed.unidentified ? undefined : this.busca(parsed)
     } catch { return undefined }
   }
 
@@ -101,9 +117,11 @@ export class ItemEvaluator {
     } catch (err) {
       return { ok: false, error: (err as Error).message, skippedLines: [], pobUnsupported: [], mismatches: [], warnings: [] }
     }
+    // sem os mods, a comparação diria "pior" e a busca acharia o item mais barato da base: os dois enganam
+    if (parsed.unidentified) return { ok: false, error: 'item não identificado: identifique e copie de novo', skippedLines: [], pobUnsupported: [], mismatches: [], warnings: parsed.warnings, itemName: parsed.name ?? parsed.basePt }
     const semMods = parsed.rarity !== 'NORMAL' && !parsed.lines.some((l) => l.kind === 'explicit')
     let trade: BuscaDoItem | undefined
-    try { trade = buscaDoItem(parsed, this.dict, this.liga, this.tradeFracao) } catch { /* sem busca: o resto vale */ }
+    try { trade = this.busca(parsed) } catch { /* sem busca: o resto vale */ }
     // cliente em inglês: base de item raro/único que não está na lista do trade (ex.: base nova) vai como veio; o PoB diz se conhece
     if (en && !parsed.baseEn && parsed.basePt && parsed.rarity !== 'MAGIC') parsed.baseEn = parsed.basePt
     if (!en && !parsed.baseEn && parsed.basePt && this.bases) {

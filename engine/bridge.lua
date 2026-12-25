@@ -1687,12 +1687,18 @@ function commands.set_main_skill(p)
 	return commands.summary()
 end
 
-function commands.equipped()
+-- p.troca: também o segundo conjunto de armas (equipmentSlots deixa de fora).
+function commands.equipped(p)
 	requireBuild()
 	local list = {}
 	for _, slot in ipairs(equipmentSlots()) do
 		local item = build.itemsTab.items[slot.selItemId]
 		list[#list + 1] = { slot = slot.slotName, item = item and itemInfo(item) or nil, raw = item and item:BuildRaw() or nil }
+	end
+	for _, nome in ipairs(p and p.troca and { "Weapon 1 Swap", "Weapon 2 Swap" } or {}) do
+		local slot = build.itemsTab.slots[nome]
+		local item = slot and build.itemsTab.items[slot.selItemId]
+		if item then list[#list + 1] = { slot = nome, item = itemInfo(item) } end
 	end
 	return list
 end

@@ -72,8 +72,8 @@ describe('joias: conta e próximo passo', () => {
     expect(r.linhas.join()).toContain('os 2 prefixos')
   })
   it('busca no trade: os filtros das joias existem na lista oficial', () => {
-    const ids = new Set((ler('data/trade2/stats-en.json') as { result: { entries: { id: string }[] }[] }).result.flatMap((g) => g.entries.map((e) => e.id)))
-    const fora = c.dados.mods.filter((m) => m.j && m.w.length).flatMap((m) => filtrosPronto(c, { base: 'Ruby', ilvl: 1, mods: [m.id] }, (i) => ids.has(i)).fora)
+    const ids = new Map((ler('data/trade2/stats-en.json') as { result: { entries: { id: string; text: string }[] }[] }).result.flatMap((g) => g.entries.map((e) => [e.id, e.text] as const)))
+    const fora = c.dados.mods.filter((m) => m.j && m.w.length).flatMap((m) => filtrosPronto(c, { base: 'Ruby', ilvl: 1, mods: [m.id] }, ids).fora)
     if (fora.length) console.log('fora do trade:', fora)
     expect(fora.length).toBeLessThan(5)
   })

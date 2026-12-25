@@ -52,7 +52,7 @@ async function consultar(): Promise<void> {
 }
 const MOEDA: Record<string, string> = { exalted: 'Orbe Exaltado', divine: 'Orbe Divino', chaos: 'Orbe do Caos' }
 const PROP_PT: Record<string, string> = {
-  armour: 'armadura', energyShield: 'escudo de energia', spirit: 'espírito', physMin: 'dano físico mín.', physMax: 'dano físico máx.',
+  armour: 'armadura', evasion: 'evasão', energyShield: 'escudo de energia', spirit: 'espírito', physMin: 'dano físico mín.', physMax: 'dano físico máx.',
   attackRate: 'ataques por segundo', critChance: 'chance de crítico'
 }
 </script>

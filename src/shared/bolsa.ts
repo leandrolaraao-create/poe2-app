@@ -82,7 +82,7 @@ export interface ItemBolsa {
 
 /** Texto do Ctrl+C de item não identificado: os mods não aparecem, então nada pode ser dito dele. */
 export function naoIdentificado(texto: string): boolean {
-  return /^(?:Unidentified|Não identificado)\s*$/im.test(texto)
+  return /^(?:Unidentified|Sem Identificação)\s*$/im.test(texto)
 }
 
 /** Valor em outra moeda pelo par direto do câmbio oficial (média da hora). Sem par direto = sem dado. */
@@ -195,7 +195,7 @@ export function agruparBolsa(itens: ItemBolsa[]): GrupoBolsa[] {
 // ---------------------------------------------------------------------------------------------------------------
 // Guardar como base
 
-export interface DadosBase { raridade: string; base: string; nivelItem?: number; corrompido: boolean; implicitos: string[] }
+export interface DadosBase { raridade: string; base: string; nivelItem?: number; corrompido: boolean; /** espelhado ou santificado */ travado?: boolean; implicitos: string[] }
 
 /** Lê do texto no formato do PoB (toPobRaw do app ou BuildRaw do PoB) só o que a base precisa. */
 export function dadosDaBase(raw: string): DadosBase | undefined {
@@ -210,6 +210,7 @@ export function dadosDaBase(raw: string): DadosBase | undefined {
     raridade, base,
     nivelItem: Number(/^Item Level: (\d+)/m.exec(raw)?.[1]) || undefined,
     corrompido: l.includes('Corrupted'),
+    ...(l.includes('Mirrored') || l.includes('Sanctified') ? { travado: true } : {}),
     // runa e corrupção não são da base
     implicitos: l.slice(i + 1, i + 1 + n).filter((x) => !/\{(?:rune|enchant)\}/.test(x))
   }
@@ -225,6 +226,7 @@ export function foraDeBase(d: DadosBase | undefined): string | undefined {
   if (!d) return 'o app não leu a base do item'
   if (d.raridade !== 'NORMAL' && d.raridade !== 'MAGIC') return 'raro ou único já tem os mods: não é base para começar'
   if (d.corrompido) return 'corrompido: não dá mais para mudar os mods'
+  if (d.travado) return 'espelhado ou santificado: não dá mais para mudar os mods'
   return undefined
 }
 
