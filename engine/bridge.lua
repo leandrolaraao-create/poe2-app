@@ -5964,6 +5964,182 @@ do
 	end
 end
 
+-- 0.1.108: cartão "quem extrai o empalamento" (P1b + P3, regras do Leandro 24/12: até 3 peças, só aplica no clique).
+-- Quando a build empala e nada extrai (Imp.noEnv: "nenhum ataque extrai"), o empalamento vale 0. Por mecânica: cada gema
+-- ativa que ataca (a própria skill ou os lacaios dela, etiquetas do PoB) entra num grupo novo e é medida no PoB com a
+-- regra do glossário; as melhores ganham até 2 suportes que extraem mais (stat oficial
+-- "extract_up_to_X_additional_impale_stacks_on_hit"). Mede o dano da skill X (que empala), sem a build inteira somada.
+-- Recusa gema que o PoB desliga (disableReason) e peça que aumenta a falta de atributo. Só leitura.
+do
+	local function extraDoSuporte(gd)
+		local maior = 0
+		for _, ss in ipairs(gd.grantedEffect and gd.grantedEffect.statSets or {}) do
+			for _, cs in ipairs(ss.constantStats or {}) do
+				if cs[1] == "extract_up_to_X_additional_impale_stacks_on_hit" and tonumber(cs[2]) then maior = math.max(maior, tonumber(cs[2])) end
+			end
+		end
+		return maior
+	end
+	local function ataca(ge)
+		local st, mst = ge.skillTypes or {}, ge.minionSkillTypes or {}
+		return (st[SkillType.Attack] or mst[SkillType.Attack]) and true or false
+	end
+	function commands.pacotes_empalamento(p)
+		requireBuild()
+		local tracks = validTracks(p)
+		if not tracks[1] and build.mainSocketGroup then
+			local g = build.skillsTab.socketGroupList[build.mainSocketGroup]
+			if g then tracks = { { group = build.mainSocketGroup, active = g.mainActiveSkill or 1 } } end
+		end
+		assert(tracks[1], "escolha a skill X")
+		local vazio = { pacotes = {}, cortados = { dano = 0, defesa = 0 }, minDano = 100, minDefesa = 100, medidas = 0, estadosOlhados = 0 }
+		if not danoNoAlvo then vazio.motivo = "ligue o Dano no alvo (o empalamento só é contado nele)"; return vazio end
+		local minDano = tonumber(p and p.minDano) or 100
+		local minDefesa = tonumber(p and p.minDefesa) or 100
+		local porEstado = math.floor(tonumber(p and p.porEstado) or 4)
+		local maxMedidas = math.floor(tonumber(p and p.maxMedidas) or 200)
+		local maxCards = math.floor(tonumber(p and p.maxCards) or 4)
+		local groups = build.skillsTab.socketGroupList
+		local charLevel = build.characterLevel or 1
+		local potAntes, inteiraAntes = Pot.on, Inteira.on
+		local medidas = 0
+		local ok, res = pcall(function()
+			Pot.on, Inteira.on = false, false
+			local base = calcComX(tracks)
+			local bOut = base.player.output
+			local imp = bOut.Empalamento
+			if not imp or not imp.produtores or #imp.produtores == 0 or (imp.extratores and #imp.extratores > 0) then return vazio end
+			local bD, bF, bReq = dpsOf(base), defesaDe(bOut), faltaReq(bOut)
+			Pot.on = true
+			local okT, baseT = pcall(calcComX, tracks)
+			Pot.on = false
+			local bDT = okT and dpsOf(baseT) or nil
+			local attrs = { Str = bOut.Str, Dex = bOut.Dex, Int = bOut.Int }
+			local supLevel = math.min(5, maxSkillGemLevel(charLevel))
+			local presentes = {}
+			for _, g in ipairs(groups) do
+				if g.enabled ~= false then for _, gem in ipairs(g.gemList or {}) do if gem.gemId then presentes[gem.gemId] = true end end end
+			end
+			-- mede o grupo novo (gemas) contra a build de agora; nil = o PoB desliga a skill ou a conta falha
+			local function medir(gemas, tudo)
+				medidas = medidas + 1
+				local g = { enabled = true, label = "", gemList = {}, mainActiveSkill = 1, mainActiveSkillCalcs = 1 }
+				for _, x in ipairs(gemas) do g.gemList[#g.gemList + 1] = buffGemOf(x.id, data.gems[x.id], x.nivel) end
+				groups[#groups + 1] = g
+				local okP = pcall(function() build.skillsTab:ProcessSocketGroup(g) end)
+				Pot.on = tudo and true or false
+				local okM, env = false, nil
+				if okP then okM, env = pcall(calcComX, tracks) end
+				Pot.on = false
+				local desligada = false
+				if okM then
+					for _, as in ipairs(env.player.activeSkillList or {}) do
+						if as.socketGroup == g and as.disableReason then desligada = true end
+					end
+				end
+				for i = #groups, 1, -1 do if groups[i] == g then table.remove(groups, i) end end
+				if not okM or desligada then return nil end
+				local o = env.player.output
+				local e = o.Empalamento
+				return { dps = pctOf(tudo and bDT or bD, dpsOf(env)), defesa = pctOf(bF, defesaDe(o)), spiritLivre = finito(o.SpiritUnreserved),
+					manaLivre = finito(o.ManaUnreserved), falta = faltaReq(o), extracoes = e and finito(e.extracoesPorSeg), empalamento = e and finito(e.dps) }
+			end
+			-- 1) gemas ativas que atacam, usáveis no nível e com os atributos de agora
+			local ativas, sups = {}, {}
+			for id, gd in pairs(data.gems) do
+				local ge = gd.grantedEffect
+				if ge and not ge.hidden and gd.name and (gd.Tier or 0) >= 1 and not presentes[id] then
+					local info = gemInfo(id, gd, charLevel, attrs, supLevel)
+					if info.usable then
+						if ge.support then
+							local x = extraDoSuporte(gd)
+							if x > 0 then sups[#sups + 1] = { id = id, nome = gd.name, nivel = info.level, extra = x } end
+						elseif ataca(ge) then
+							ativas[#ativas + 1] = { id = id, nome = gd.name, nivel = info.level }
+						end
+					end
+				end
+			end
+			table.sort(ativas, function(a, b) return a.id < b.id end)
+			table.sort(sups, function(a, b) return a.extra > b.extra or (a.extra == b.extra and a.id < b.id) end)
+			local function aceita(m)
+				return m and m.dps and m.dps > 0 and (m.empalamento or 0) > 0 and (m.falta or 0) <= bReq + 1e-9
+					and (m.spiritLivre == nil or m.spiritLivre >= 0)
+			end
+			local cortados = { dano = 0, defesa = 0 }
+			local sozinhas = {}
+			for _, a in ipairs(ativas) do
+				if medidas >= maxMedidas then break end
+				local m = medir({ a })
+				if aceita(m) then a.m = m; sozinhas[#sozinhas + 1] = a end
+			end
+			table.sort(sozinhas, function(a, b) return a.m.dps > b.m.dps or (a.m.dps == b.m.dps and a.id < b.id) end)
+			while #sozinhas > porEstado do table.remove(sozinhas) end
+			-- 2) com até 2 suportes que extraem mais (que caibam na skill nova: regra do PoB)
+			local cards = {}
+			for _, a in ipairs(sozinhas) do
+				local melhor = { gemas = { a }, m = a.m }
+				-- suporte que não cabe na skill o PoB não aplica: sem ganho, fica fora. Com o Potencial ligado no app, a escolha
+				-- do suporte olha a conta com os estados ligados (mais críticos = mais empalamentos criados, e aí extrair 2
+				-- por acerto rende); o número do cartão continua o "real" (desligado) e o "tudo ligado"
+				local function nota(gemas, m)
+					if not potAntes then return m and m.dps end
+					local t = medir(gemas, true)
+					return t and t.dps
+				end
+				local notaA = nota({ a }, a.m) or a.m.dps
+				local bons = {}
+				for _, s in ipairs(sups) do
+					if medidas >= maxMedidas then break end
+					local m = medir({ a, s })
+					local n = aceita(m) and nota({ a, s }, m)
+					if n and n > notaA then bons[#bons + 1] = { s = s, m = m, n = n } end
+				end
+				table.sort(bons, function(x, y) return x.n > y.n or (x.n == y.n and x.s.id < y.s.id) end)
+				local melhorN = notaA
+				if bons[1] then melhor = { gemas = { a, bons[1].s }, m = bons[1].m }; melhorN = bons[1].n end
+				if bons[2] and medidas < maxMedidas then
+					local gemas = { a, bons[1].s, bons[2].s }
+					local m = medir(gemas)
+					local n = aceita(m) and nota(gemas, m)
+					if n and n > melhorN then melhor = { gemas = gemas, m = m } end
+				end
+				local m = melhor.m
+				if (100 + m.dps) < minDano then cortados.dano = cortados.dano + 1
+				elseif m.defesa and (100 + m.defesa) < minDefesa then cortados.defesa = cortados.defesa + 1
+				else
+					local tudo = medir(melhor.gemas, true)
+					local lista, todas = {}, {}
+					for _, x in ipairs(melhor.gemas) do todas[#todas + 1] = { id = x.id, level = x.nivel, quality = 0 } end
+					for i, x in ipairs(melhor.gemas) do
+						if i == 1 then
+							lista[#lista + 1] = { tipo = "gema", id = x.id, nome = x.nome, nivel = x.nivel, gemas = todas,
+								motivo = string.format("ataca e extrai o empalamento (%.1f extrações/s)", m.extracoes or 0) }
+						else
+							lista[#lista + 1] = { tipo = "suporte", id = x.id, nome = x.nome, nivel = x.nivel, noGrupoNovo = true,
+								motivo = string.format("extrai até %d a mais por acerto", x.extra) }
+						end
+					end
+					local enc = #melhor.gemas
+					cards[#cards + 1] = { estado = "empalamento", var = "empalamento", rotulo = "Empalamento (quem extrai)", pecas = lista,
+						pontos = 0, encaixes = enc, real = { dps = m.dps, defesa = m.defesa, spiritLivre = m.spiritLivre, manaLivre = m.manaLivre },
+						tudoLigado = tudo and { dps = tudo.dps, defesa = tudo.defesa, spiritLivre = tudo.spiritLivre, manaLivre = tudo.manaLivre } or nil,
+						porCusto = m.dps / math.max(1, enc), alternativas = {} }
+				end
+			end
+			table.sort(cards, function(a, b) return a.porCusto > b.porCusto or (a.porCusto == b.porCusto and a.real.dps > b.real.dps) end)
+			while #cards > maxCards do table.remove(cards) end
+			local ms = base.player.mainSkill
+			return { skill = ms and ms.activeEffect and ms.activeEffect.grantedEffect.name, pacotes = cards, cortados = cortados,
+				minDano = minDano, minDefesa = minDefesa, medidas = medidas, limiteMedidas = medidas >= maxMedidas or nil, estadosOlhados = 1 }
+		end)
+		Pot.on, Inteira.on = potAntes, inteiraAntes
+		build.configTab:BuildModList()
+		if not ok then error(res, 0) end
+		return res
+	end
+end
+
 -- =============================================================================================
 -- Varredura por mecânica (Leandro 18/12/2026, regra "fale comigo antes de pensar"): a partir das TAGs e mecânicas da
 -- skill X, todos os únicos com nível exigido até o da etapa e os nós da árvore que tocam qualquer uma delas, em 4 tipos:

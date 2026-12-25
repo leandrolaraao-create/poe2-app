@@ -7,7 +7,7 @@ import { computed, ref } from 'vue'
 import type { SkillRef } from '@shared/ascRank'
 import type { ImportResult } from '@shared/ipc'
 import type { BuildSummary } from '@shared/engine'
-import type { PacoteGrafo, PacotesGrafoResult } from '@shared/pacotes'
+import { gemasDaPeca, type PacoteGrafo, type PacotesGrafoResult } from '@shared/pacotes'
 import { gemPt } from '@shared/gemNames'
 import { nodePt } from '@shared/nodeNames'
 import { gameNum } from '@shared/numFormat'
@@ -56,9 +56,10 @@ async function seguir(c: PacoteGrafo): Promise<void> {
   let ultimo: ImportResult | undefined
   try {
     for (const x of c.pecas) {
+      if (x.tipo === 'suporte' && x.noGrupoNovo) continue // já foi no grupo novo da peça "gema"
       let r
       if (x.tipo === 'no') r = await window.app.montarPegar(x.id as number)
-      else if (x.tipo === 'gema') r = await window.app.montarGrupo(null, [{ id: x.id as string, level: x.nivel ?? 1, quality: 0 }])
+      else if (x.tipo === 'gema') r = await window.app.montarGrupo(null, gemasDaPeca(x))
       else r = await window.app.aplicarAutoItens({ group: props.skills[0]!.group, supports: x.suportesDepois ?? [{ id: x.id as string, level: x.nivel }] })
       if (!r.ok) { error.value = `${x.nome}: ${r.error}`; break }
       ultimo = r.value

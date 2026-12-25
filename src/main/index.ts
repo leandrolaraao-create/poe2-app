@@ -31,6 +31,7 @@ import type { ConditionBoxOff, ConditionBoxOn, ConditionGain } from '@shared/eng
 import type { PlannerConv, PotencialInfo } from '@shared/engine'
 import { COND_ESTADOS, COND_TEXT } from './build/condData'
 import { supportView } from '@shared/supportRanking'
+import { juntarPacotesGrafo } from '@shared/pacotes'
 import { electronAccelerator } from '@shared/hotkeys'
 import { rankGems } from './build/GemRanker'
 import { rankMods } from './build/ModRanker'
@@ -1721,7 +1722,15 @@ if (firstInstance) app.whenReady().then(() => {
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }
     const tracks = (Array.isArray(trk) ? trk : []).filter((t) => t && typeof t.group === 'number' && typeof t.active === 'number').map((t) => ({ group: t.group as number, active: t.active as number }))
     const num = (v: unknown) => (typeof v === 'number' && isFinite(v) ? v : undefined)
-    try { return { ok: true, value: await engine.request('pacotes_grafo', { tracks, condData: COND_TEXT, minDano: num(minDano), minDefesa: num(minDefesa) }) } } catch (err) { return { ok: false, error: (err as Error).message } }
+    try {
+      const r = await engine.request('pacotes_grafo', { tracks, condData: COND_TEXT, minDano: num(minDano), minDefesa: num(minDefesa) })
+      // 0.1.108: cartão "quem extrai o empalamento" (a build empala e nada extrai), mesma régua e mesmo clique
+      try {
+        const imp = await engine.request('pacotes_empalamento', { tracks, minDano: num(minDano), minDefesa: num(minDefesa) })
+        juntarPacotesGrafo(r, imp)
+      } catch (err) { log(`pacotes_empalamento: ${(err as Error).message}`) }
+      return { ok: true, value: r }
+    } catch (err) { return { ok: false, error: (err as Error).message } }
   })
   ipcMain.handle('build:pacotes', async (_e, trk: unknown) => {
     if (!engine || !buildLoaded) return { ok: false, error: 'importe a build primeiro' }

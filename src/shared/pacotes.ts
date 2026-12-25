@@ -1,5 +1,11 @@
 /** 0.1.91 (P3): pacote do grafo (quem produz um estado + quem consome), até 3 peças */
-export interface PacoteGrafoPeca { tipo: 'no' | 'suporte' | 'gema' | 'unico'; slot?: string; raw?: string; sai?: string; id: number | string; nome: string; nivel?: number; custo?: number; motivo?: string; suportesDepois?: { id: string; level?: number }[] }
+export interface PacoteGrafoPeca {
+  tipo: 'no' | 'suporte' | 'gema' | 'unico'; slot?: string; raw?: string; sai?: string; id: number | string; nome: string; nivel?: number; custo?: number; motivo?: string; suportesDepois?: { id: string; level?: number }[]
+  /** 0.1.108: gema que vira grupo novo com os suportes dela (a peça "suporte" com noGrupoNovo já vai junto aqui) */
+  gemas?: { id: string; level?: number; quality?: number }[]
+  /** 0.1.108: suporte que vai no grupo novo da peça "gema" do mesmo cartão (não na skill X) */
+  noGrupoNovo?: boolean
+}
 export interface PacoteGrafoMedida { dps?: number; defesa?: number; spiritLivre?: number; manaLivre?: number }
 export interface PacoteGrafo {
   estado: string; var: string; rotulo: string; pecas: PacoteGrafoPeca[]; pontos: number; encaixes: number
@@ -50,3 +56,19 @@ export function buracos(p: Pacote): string[] {
 export const ehSinergia = (p: Pacote): boolean => typeof p.sinergia === 'number' && p.sinergia > 1.05
 export const listaPacotes = (r: PacotesResult): Pacote[] => arr(r.pacotes)
 export const listaPapeis = (v: PacotePapel[] | Record<string, never>): PacotePapel[] => arr(v)
+
+/** 0.1.108: junta os cartões do empalamento (pacotes_empalamento) aos do grafo, na mesma ordem por ganho por custo */
+export function juntarPacotesGrafo(r: PacotesGrafoResult, imp: PacotesGrafoResult): PacotesGrafoResult {
+  const extra = Array.isArray(imp.pacotes) ? imp.pacotes : []
+  if (!extra.length) return r
+  const lista = [...(Array.isArray(r.pacotes) ? r.pacotes : []), ...extra]
+  lista.sort((a, b) => b.porCusto - a.porCusto || (b.real.dps ?? 0) - (a.real.dps ?? 0))
+  r.pacotes = lista
+  r.medidas += imp.medidas
+  r.estadosOlhados += imp.estadosOlhados
+  r.cortados = { dano: r.cortados.dano + imp.cortados.dano, defesa: r.cortados.defesa + imp.cortados.defesa }
+  return r
+}
+/** 0.1.108: as gemas do grupo novo de uma peça "gema" (ela e os suportes do cartão que vão com ela) */
+export const gemasDaPeca = (x: PacoteGrafoPeca): { id: string; level: number; quality: number }[] =>
+  (x.gemas ?? [{ id: x.id as string, level: x.nivel ?? 1 }]).map((g) => ({ id: g.id, level: g.level ?? 1, quality: g.quality ?? 0 }))
