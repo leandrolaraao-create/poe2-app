@@ -78,9 +78,9 @@ describe('fase 15c (tela)', async () => {
     const o = metasDaRef(ref, 'Arc')
     expect([o.metas.dps, o.semDano]).toEqual([undefined, 'Arc'])
   })
-  it('E5b: padrão 80% do dano e 90% do tempo de sobrevivência da referência; 0 desliga', () => {
+  it('padrão 100% do dano e 100% do tempo de sobrevivência da referência (antes 80/90); 0 desliga', () => {
     const r2 = prof({ Life: 1000, Mana: 500, EnergyShield: 0, EHPSurvivalTime: 10 }, 60, [['Spark', 10000]], { Fire: 0 })
-    expect([metasDaRef(r2, 'Spark').metas.dps, metasDaRef(r2, 'Spark').metas.tempo]).toEqual([8000, 9])
+    expect([metasDaRef(r2, 'Spark').metas.dps, metasDaRef(r2, 'Spark').metas.tempo]).toEqual([10000, 10])
     expect([metasDaRef(r2, 'Spark', { dps: 0, tempo: 0 }).metas.dps, metasDaRef(r2, 'Spark', { dps: 0, tempo: 0 }).metas.tempo]).toEqual([undefined, undefined])
   })
 })
