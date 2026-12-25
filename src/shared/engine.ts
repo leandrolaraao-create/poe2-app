@@ -89,8 +89,9 @@ export interface BuildSummary {
   inimigoAndando?: boolean
   /** 0.1.91 (P4 regra 3): segurar e soltar */
   rajada?: { porRajada: number; maximo: number; bonusPorAnterior: number; fator: number; dps: number; escolhido?: boolean }
-  /** PoB 0.28: recompensas de missão da build antiga convertidas (nós da árvore 1_0, ou linhas na conta em árvore antiga) */
-  missoesConvertidas?: { modo: 'nos' | 'linhas'; nos?: { id: number; nome?: string; linha?: string }[]; semNo?: string[]; linhas?: string[]; motivo?: string }
+  /** PoB 0.28: recompensas de missão da build antiga convertidas (nós da árvore 1_0, ou linhas na conta em árvore antiga).
+   * linhas = escolhas sem nó equivalente, postas na Configuração. 'nenhuma' = build salva no PoB 0.28 sem recompensa marcada. */
+  missoesConvertidas?: { modo: 'nos' | 'linhas' | 'nenhuma'; entradas?: { chave: string; linha: string }[]; nos?: { id: number; nome?: string; linha?: string }[]; semNo?: string[]; linhas?: string[]; motivo?: string }
   /** 0.1.91 (P7): skill que o PoB mostra como golpe médio. Usada à mão sem recarga = dano por segundo (golpe × usos/s);
    * com recarga, disparada ou canalizada segue como golpe (comoMedia + motivo). */
   mediaPorSegundo?: { golpe?: number; usosPorSeg?: number; dps?: number; nome?: string; comoMedia?: boolean; motivo?: string }

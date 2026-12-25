@@ -770,6 +770,9 @@ do
 		local ok, genv = pcall(calcUmaVez, o2)
 		local ms = ok and genv.player.mainSkill
 		if not ms or ms.disableReason or (ms.skillFlags and ms.skillFlags.showAverage) then return nil end
+		-- golpe médio, não dano por segundo (ex.: Heart of Ice, que no PoB 0.28 passou a mostrar o golpe): o PoB guarda a
+		-- marca no skillData; na skill de lacaio o número já é o dano por segundo dos lacaios
+		if ms.skillData and ms.skillData.showAverage and not genv.player.output.Lacaio then return nil end
 		local v = genv.player.output.CombinedDPS
 		if type(v) ~= "number" or v ~= v or v == math.huge or v <= 0 then return nil end
 		local ge = ms.activeEffect and ms.activeEffect.grantedEffect
@@ -829,7 +832,7 @@ do
 				if v then
 					local proprio = ehPropria(tipos, flags)
 					partes[#partes + 1] = { grupo = gi, nome = nome, dps = v, soma = proprio and true or false,
-						motivo = proprio and nil or "uso à mão: divide o seu tempo com a principal (fora da soma)" }
+						motivo = not proprio and "uso à mão: divide o seu tempo com a principal (fora da soma)" or nil }
 					if proprio then total = total + v end
 				end
 			end
@@ -978,17 +981,19 @@ end
 -- Configuração sumiram. Build salva antes (guia, .xml, banco) perde vida, resistência e espírito. Conversão (só quando
 -- a build não tem nenhum nó de missão): pega os nós que repetem o que o PoB 0.26 aplicava. Fonte: Data/QuestRewards.lua
 -- do PoB 0.26 (missões com linha fixa vinham LIGADAS por padrão; as de escolha vinham em "Nothing" e valem o texto que a
--- build guardou). Missão sem nó equivalente na árvore 0.28 fica de fora e é listada (semNo).
+-- build guardou). Missão sem nó equivalente na árvore 0.28 vira linha dos Custom Modifiers, como na árvore antiga.
+-- nivel = AreaLevel da missão no mesmo arquivo: a build montada no app (do zero ou do .build) só ganha as que o nível
+-- dela alcança (no nível 22 o jogo deu 30 de espírito, não 100). Build salva no PoB segue o que o PoB dela aplicava.
 C2.MISSOES_026 = {
-	{ chave = "questAct 1ClearfellBeira", stat = "+10% to Cold Resistance" },
-	{ chave = "questAct 1FreythornKing In The Mists", stat = "+30 to Spirit" },
-	{ chave = "questAct 1Ogham ManorCandlemass", stat = "+20 to maximum Life" },
-	{ chave = "questAct 2Spires of DesharSisters of Garukhan Shrine", stat = "+10% to Lightning Resistance" },
-	{ chave = "questAct 3Azak BogIgnagduk", stat = "+30 to Spirit" },
-	{ chave = "questAct 3Jiquani's MachinariumBlackjaw", stat = "+10% to Fire Resistance" },
-	{ chave = "questAct 4Eye of HinekoraSilent Hall", stat = "5% increased Maximum Mana" },
-	{ chave = "questInterlude 2Khari CrossingMolten Shrine", stat = "5% increased maximum Life" },
-	{ chave = "questInterlude 3Kriar VillageLythara", stat = "+40 to Spirit" },
+	{ chave = "questAct 1ClearfellBeira", nivel = 2, stat = "+10% to Cold Resistance" },
+	{ chave = "questAct 1FreythornKing In The Mists", nivel = 11, stat = "+30 to Spirit" },
+	{ chave = "questAct 1Ogham ManorCandlemass", nivel = 15, stat = "+20 to maximum Life" },
+	{ chave = "questAct 2Spires of DesharSisters of Garukhan Shrine", nivel = 30, stat = "+10% to Lightning Resistance" },
+	{ chave = "questAct 3Azak BogIgnagduk", nivel = 36, stat = "+30 to Spirit" },
+	{ chave = "questAct 3Jiquani's MachinariumBlackjaw", nivel = 37, stat = "+10% to Fire Resistance" },
+	{ chave = "questAct 4Eye of HinekoraSilent Hall", nivel = 51, stat = "5% increased Maximum Mana" },
+	{ chave = "questInterlude 2Khari CrossingMolten Shrine", nivel = 61, stat = "5% increased maximum Life" },
+	{ chave = "questInterlude 3Kriar VillageLythara", nivel = 61, stat = "+40 to Spirit" },
 }
 -- missões de escolha do PoB 0.26 (o valor guardado na build é o texto da escolha; "None" = nada)
 C2.MISSOES_026_ESCOLHA = {
@@ -1021,10 +1026,21 @@ function C2.missoes.grupo()
 	for _, b in ipairs(cs.customModsList) do if b.title == C2.missoes.TITULO then return b, cs end end
 	return nil, cs
 end
-function C2.missoes.linhasAntigas(spec)
+function C2.missoes.guardarLinhas(cs, linhas)
+	table.insert(cs.customModsList, { title = C2.missoes.TITULO, enabled = true, text = table.concat(linhas, "\n") })
+	build.configTab:BuildModList()
+	build.buildFlag = true
+	runCallback("OnFrame") -- conta de novo: "+1 Charm Slot" da missão abre o encaixe na lista de slots
+end
+-- build salva no PoB 0.28 ou depois (6 encaixes de amuleto; o 0.26 grava 3): lá a recompensa é o nó marcado. Sem nó
+-- marcado o personagem não tem a recompensa (ou o autor não marcou), e o app mostra o mesmo que o PoB, com aviso.
+function C2.missoes.salvaNo028(xml)
+	return xml:find('name="Charm 4"', 1, true) ~= nil and not xml:find('<Input[^>]-name="quest')
+end
+function C2.missoes.linhasAntigas(spec, teto)
 	local input = build.configTab and build.configTab.input or {}
 	local entradas = {}
-	for _, m in ipairs(C2.MISSOES_026) do if not C2.missaoDesligada(input, m.chave) then entradas[#entradas + 1] = { chave = m.chave, linha = m.stat } end end
+	for _, m in ipairs(C2.MISSOES_026) do if m.nivel <= teto and not C2.missaoDesligada(input, m.chave) then entradas[#entradas + 1] = { chave = m.chave, linha = m.stat } end end
 	local esc = {}
 	for k, v in pairs(input) do
 		if C2.MISSOES_026_ESCOLHA[k] and type(v) == "string" and v ~= "None" and v ~= "" then esc[#esc + 1] = { chave = k, linha = v } end
@@ -1035,23 +1051,32 @@ function C2.missoes.linhasAntigas(spec)
 	if not (cs and cs.customModsList) then return nil end
 	local texto = {}
 	for _, e in ipairs(entradas) do texto[#texto + 1] = e.linha end
-	table.insert(cs.customModsList, { title = C2.missoes.TITULO, enabled = true, text = table.concat(texto, "\n") })
-	build.configTab:BuildModList()
-	build.buildFlag = true
-	runCallback("OnFrame") -- conta de novo: "+1 Charm Slot" da missão abre o encaixe na lista de slots
+	C2.missoes.guardarLinhas(cs, texto)
 	return { modo = "linhas", entradas = entradas, motivo = "árvore " .. tostring(spec.treeVersion) .. " não tem nós de missão: as linhas foram para os Custom Modifiers da Configuração" }
 end
-function C2.missoes.converter()
+-- teto: nível da build montada no app; sem ele, todas (build salva no PoB 0.26)
+function C2.missoes.converter(teto)
 	if not C2.missoes.ligado then return nil end
+	teto = teto or 100
 	local spec = build and build.spec
 	if not (spec and spec.tree and spec.nodes) then return nil end
 	if C2.missoes.grupo() then return nil end -- já convertida (o grupo veio no .xml)
 	if not C2.missoes.temNos(spec.tree) then
-		local out = C2.missoes.linhasAntigas(spec)
+		local out = C2.missoes.linhasAntigas(spec, teto)
 		C2.missoes.ultima = out
 		return out
 	end
-	local norm = function(t) return (tostring(t):lower():gsub("global ", ""):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")) end
+	-- a ordem das linhas não conta: o medalhão do PoB 0.26 é "30% increased Charm Charges Gained / +1 Charm Slot" e o nó
+	-- da árvore 0.28 traz as mesmas duas linhas trocadas
+	local norm = function(t)
+		local l = {}
+		for linha in tostring(t):lower():gsub("global ", ""):gmatch("[^\n]+") do
+			linha = linha:gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+			if linha ~= "" then l[#l + 1] = linha end
+		end
+		table.sort(l)
+		return table.concat(l, "\n")
+	end
 	local qr = {}
 	for id, node in pairs(spec.nodes) do
 		if node.isQuestReward then
@@ -1077,13 +1102,13 @@ function C2.missoes.converter()
 	local input = build.configTab and build.configTab.input or {}
 	-- 1) missões de linha fixa (padrão ligado, a não ser que a build tenha desligado)
 	for _, m in ipairs(C2.MISSOES_026) do
-		if not C2.missaoDesligada(input, m.chave) then
+		if m.nivel <= teto and not C2.missaoDesligada(input, m.chave) then
 			local achou
 			for _, id in ipairs(qr) do
 				local tn = spec.tree.nodes[id]
 				if not usados[id] and tn and not tn.isMultipleChoiceVariant and textoDo(tn) == norm(m.stat) then achou = id; break end
 			end
-			if not (achou and pegar(achou, nil, m.stat, m.chave)) then out.semNo[#out.semNo + 1] = m.chave:sub(6) .. ": " .. m.stat end
+			if not (achou and pegar(achou, nil, m.stat, m.chave)) then out.semNo[#out.semNo + 1] = m.stat end
 		end
 	end
 	-- 2) missões de escolha: o texto que a build guardou
@@ -1104,25 +1129,81 @@ function C2.missoes.converter()
 				end
 				if feito then break end
 			end
-			if not feito then out.semNo[#out.semNo + 1] = k:gsub("^quest", "") .. ": " .. v end
+			if not feito then out.semNo[#out.semNo + 1] = v end
 		end
 	end
 	table.sort(out.semNo)
 	spec:BuildAllDependsAndPaths()
 	build.buildFlag = true
 	runCallback("OnFrame")
+	if #out.semNo > 0 then
+		local _, cs = C2.missoes.grupo()
+		if cs and cs.customModsList then C2.missoes.guardarLinhas(cs, out.semNo); out.linhas, out.semNo = out.semNo, {} end
+	end
 	C2.missoes.ultima = out
 	return out
 end
+-- a build do zero mudou de nível: as recompensas acompanham (só na build que o app montou; a importada não muda)
+function C2.missoes.nivelMudou(nivel)
+	local u, spec = C2.missoes.ultima, build.spec
+	if not (C2.missoes.nova and u and u.modo == "nos") then return end
+	for _, n in ipairs(u.nos) do local nd = spec.nodes[n.id]; if nd and nd.alloc then spec:DeallocSingleNode(nd) end end
+	spec:BuildAllDependsAndPaths()
+	C2.missoes.ultima = nil
+	C2.missoes.converter(nivel)
+end
+
+-- Carga que falha (arquivo cortado, PoB do PoE1, árvore de versão desconhecida): o PoB troca a tela para a lista de
+-- builds, que sem interface dá erro a cada quadro, e nenhuma carga seguinte passava (nem a de uma build boa) até fechar
+-- o app. Antes de cada carga o app tira esse resto: mensagem de erro, janelas abertas e a tela que não é a da build.
+C2.carga = {}
+function C2.carga.limpar()
+	local m = __mainObject__.main
+	__mainObject__.promptMsg = nil
+	while m.popups and m.popups[1] do table.remove(m.popups) end
+	if m.mode ~= "BUILD" or m.newMode then m.mode, m.newMode = nil, nil end
+	-- abas da carga que parou no meio: a tela nova as leria antes de criar as dela
+	local b = m.modes and m.modes["BUILD"]
+	if b then b.treeTab, b.skillsTab, b.itemsTab = nil, nil, nil end
+end
+function C2.carga.xml(xml, nome)
+	for v in xml:gmatch('<Spec[^>]-treeVersion="([^"]+)"') do
+		if not treeVersions[v] then error("a build usa a árvore " .. v .. ", que o motor do app não conhece: sem dado para calcular", 0) end
+	end
+	C2.carga.limpar()
+	loadBuildFromXML(xml, nome)
+end
 
 function commands.load_xml(p)
-	Inteira.cache = nil
 	assert(type(p.xml) == "string" and #p.xml > 0, "xml vazio")
+	-- a build de antes volta se a nova não abrir (com as mudanças feitas no app desde a importação)
+	local antes, config, missoes, nova = nil, originalConfig, C2.missoes.ultima, C2.missoes.nova
+	if buildLoaded then local okA, x = pcall(function() return build:SaveDB("code") end); antes = okA and x or nil end
+	Inteira.cache = nil
 	buildLoaded = false
-	loadBuildFromXML(p.xml, p.name or "build")
-	C2.missoes.ultima = nil
-	local okM, errM = pcall(C2.missoes.converter); if not okM then io.stderr:write("missões: " .. tostring(errM) .. "\n") end
-	finishLoad()
+	local ok, err = pcall(function()
+		C2.carga.xml(p.xml, p.name or "build")
+		C2.missoes.ultima = nil
+		C2.missoes.nova = false
+		local okM, errM = pcall(function()
+			if C2.missoes.ligado and C2.missoes.salvaNo028(p.xml) then
+				local tem = false
+				for _, nd in pairs(build.spec.nodes) do if nd.isQuestReward and nd.alloc then tem = true; break end end
+				if not tem and not C2.missoes.grupo() then C2.missoes.ultima = { modo = "nenhuma" } end
+				return
+			end
+			C2.missoes.converter()
+		end)
+		if not okM then io.stderr:write("missões: " .. tostring(errM) .. "\n") end
+		finishLoad()
+	end)
+	if not ok then
+		buildLoaded = false
+		if antes and pcall(function() C2.carga.xml(antes, "build"); finishLoad() end) then
+			originalConfig, C2.missoes.ultima, C2.missoes.nova = config, missoes, nova
+		else C2.carga.limpar() end
+		error(err, 0)
+	end
 	return commands.summary()
 end
 
@@ -1130,6 +1211,7 @@ end
 function commands.load_character_json(p)
 	assert(type(p.json) == "string" and #p.json > 0, "json vazio")
 	buildLoaded = false
+	C2.carga.limpar()
 	loadBuildFromJSON(p.json)
 	runCallback("OnFrame")
 	finishLoad()
@@ -2904,6 +2986,7 @@ end
 -- Build vazia (classe, ascensão, nível), como "New" no PoB.
 function commands.new_build(p)
 	buildLoaded = false
+	C2.carga.limpar()
 	newBuild()
 	finishLoad()
 	local spec = build.spec
@@ -2916,10 +2999,11 @@ function commands.new_build(p)
 	-- correção 3: a build do zero começa contra inimigo comum (o padrão do PoB é chefe pináculo, que no nível baixo dá
 	-- 21% de acerto e 0 golpe aguentado); a pessoa muda em "Alvo das contas"
 	pcall(commands.set_config, { name = "enemyIsBoss", value = "None" })
-	-- PoB 0.28: a build do zero ganha as recompensas de missão que o PoB 0.26 ligava por padrão
+	-- PoB 0.28: a build do zero ganha as recompensas de missão que o nível dela já alcança
 	C2.missoes.ultima = nil
-	pcall(C2.missoes.converter)
 	commands.set_level(p)
+	C2.missoes.nova = true
+	pcall(C2.missoes.converter, build.characterLevel)
 	return refresh()
 end
 
@@ -3012,6 +3096,7 @@ function commands.set_level(p)
 	build.characterLevelAutoMode = false
 	if build.controls and build.controls.characterLevel then build.controls.characterLevel:SetText(tostring(lvl)) end
 	build.configTab:BuildModList()
+	C2.missoes.nivelMudou(lvl)
 	return refresh()
 end
 
@@ -3198,6 +3283,7 @@ function commands.from_planner(p)
 	local function vale(li) return type(li) ~= "table" or ((li[1] or 1) <= nivel and nivel <= (li[2] or 100)) end
 	local faltam, avisos = {}, {}
 	buildLoaded = false
+	C2.carga.limpar()
 	newBuild()
 	finishLoad()
 	local spec = build.spec
@@ -3245,7 +3331,11 @@ function commands.from_planner(p)
 		if not nivelAuto then avisos[#avisos + 1] = string.format("A árvore desta etapa usa %d pontos, mais do que o nível 100 dá.", usados) end
 	end
 	pcall(commands.set_config, { name = "enemyIsBoss", value = "None" })
+	C2.missoes.nova, C2.missoes.ultima = false, nil
 	commands.set_level({ level = nivel })
+	-- o formato .build não traz as recompensas de missão: entram as que o nível da etapa já alcança
+	pcall(C2.missoes.converter, nivel)
+	if C2.missoes.ultima and #(C2.missoes.ultima.nos or {}) > 0 then avisos[#avisos + 1] = string.format("Recompensas de missão (espírito, vida, resistências): o arquivo .build não traz; o app pôs as de linha fixa das áreas até o nível %d.", nivel) end
 	local porGame = {}
 	for k, gd in pairs(data.gems) do porGame[k] = k; if gd.gameId then porGame[gd.gameId] = k end end
 	local function gema(id)
