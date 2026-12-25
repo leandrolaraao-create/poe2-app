@@ -62,8 +62,11 @@ export class BuildService {
   }
 
   /** fase 4a: "Acabei de equipar" (vale até a próxima importação) */
-  equip(raw: string, slot: string): Promise<BuildSummary> {
-    return this.engine.request('equip', { raw, slot })
+  async equip(raw: string, slot: string): Promise<BuildSummary> {
+    const summary = await this.engine.request('equip', { raw, slot })
+    // os motores separados (gemas, árvore, itens automáticos) partem daqui: sem isto usariam o item antigo
+    this.lastXml = (await this.engine.request('export_xml', {})).xml
+    return summary
   }
 
   setMainSkill(group: number, active: number): Promise<BuildSummary> {

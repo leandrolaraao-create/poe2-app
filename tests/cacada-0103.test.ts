@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { EngineProcess } from '../src/main/engine/EngineProcess'
+import { EngineProcess, fraseDoErro } from '../src/main/engine/EngineProcess'
+import { BuildService } from '../src/main/build/BuildService'
+import { checkXml } from '../src/main/build/pobCode'
 import { hasTestEngine, testEnginePaths } from './enginePaths'
 
 // Erros achados na 0.1.103 (junção de todos os PRs + PoB 0.28), cada um reproduzido antes da correção.
@@ -21,6 +23,18 @@ const abrir = async (missoes: boolean) => {
 }
 const req = (e: EngineProcess, c: string, p: object = {}) => e.request(c as never, p as never) as Promise<any>
 
+describe('mensagens de erro', () => {
+  it('a tela recebe só a frase, sem caminho nem pilha do Lua', () => {
+    expect(fraseDoErro('/x/engine/bridge.lua:3683: o nó já está pego\nstack traceback:\n\t[C]: in assert')).toBe('o nó já está pego')
+    expect(fraseDoErro('[string "/x/bridge.lua"]:12: xml vazio')).toBe('xml vazio')
+    expect(fraseDoErro('a build usa a árvore 9_9')).toBe('a build usa a árvore 9_9')
+  })
+  it('arquivo do PoB do PoE1 diz que é do PoE1', () => {
+    expect(() => checkXml('<PathOfBuilding><Build/></PathOfBuilding>', 'o arquivo')).toThrow(/PoE1/)
+    expect(() => checkXml('<html></html>', 'o arquivo')).toThrow(/o arquivo não é/)
+  })
+})
+
 describe.skipIf(!hasTestEngine())('arquivo de build que não abre', () => {
   let e: EngineProcess
   const boa = golden('mercenario-96')
@@ -37,6 +51,15 @@ describe.skipIf(!hasTestEngine())('arquivo de build que não abre', () => {
     await expect(req(e, 'load_xml', { xml: ruim })).rejects.toThrow()
     expect((await req(e, 'summary')).stats.Life).toBe(antes.stats.Life)
     expect((await req(e, 'load_xml', { xml: boa })).stats.Life).toBe(antes.stats.Life)
+  }, 300000)
+
+  it('"acabei de equipar" vale também para os motores separados (gemas, árvore, itens)', async () => {
+    const b = new BuildService(e)
+    await b.importPobCode(boa)
+    const s = await b.equip('Rarity: RARE\nTeste\nIron Ring\nImplicits: 0\n+77 to maximum Life', 'Ring 1')
+    const outro = await req(e, 'load_xml', { xml: b.lastXml })
+    expect(outro.stats.Life).toBe(s.stats.Life)
+    expect(b.lastXml).toContain('+77 to maximum Life')
   }, 300000)
 })
 
@@ -66,6 +89,18 @@ describe.skipIf(!hasTestEngine() || temCaixasDeMissao)('recompensas de missão',
     const b = await req(com, 'load_xml', { xml: salva })
     expect(b.missoesConvertidas.modo).toBe('nenhuma')
     for (const k of ['Spirit', 'Life', 'Mana', 'FireResist']) expect(b.stats[k], k).toBe(pobSo.stats[k])
+  }, 300000)
+
+  it('nó de missão não é sugestão de árvore, e trocar a árvore pela do guia não tira as recompensas', async () => {
+    const xml = banco('raxx-plant-oracle-endgame')
+    const b = await req(com, 'load_xml', { xml })
+    const missao = new Set(b.missoesConvertidas.nos.map((n: any) => n.id))
+    const nos = (await req(com, 'tree_state')).nodes.filter((n: any) => n.alloc && !n.ascendancy).map((n: any) => ({ id: n.id, ...(n.attr ? { attr: n.attr } : {}) }))
+    expect((await req(com, 'tree_set', { nodes: nos })).stats.Spirit).toBe(b.stats.Spirit)
+    await req(sem, 'load_xml', { xml })
+    const g = (await req(sem, 'node_gains', { maxDist: 1 })).nodes
+    expect(g.length).toBeGreaterThan(0)
+    expect(g.filter((n: any) => missao.has(n.id))).toEqual([])
   }, 300000)
 
   it('build do zero só ganha as recompensas que o nível alcança, e acompanha a troca de nível', async () => {

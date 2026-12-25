@@ -264,6 +264,18 @@ async function applyImport(r: Result<ImportResult>): Promise<void> {
 
 // E1: build salva numa árvore antiga (ex. 0.5) com o motor na 1.0
 const arvoreVelha = computed(() => { const a = build.value?.summary.arvore; return !!a?.atual && !!a.ultima && a.atual !== a.ultima })
+// PoB 0.28: o que o app fez com as recompensas de missão desta build (elas mudam vida, espírito e resistências)
+const missoesTexto = computed(() => {
+  const m = build.value?.summary.missoesConvertidas
+  if (!m) return ''
+  if (m.modo === 'nenhuma') return 'Esta build não tem recompensa de missão marcada na árvore do PoB (espírito, vida, resistências). O app mostra o mesmo que o PoB. Se o seu personagem já fez as missões, marque as recompensas na árvore do PoB e importe de novo.'
+  const lista = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
+  const n = lista(m.nos).length + lista(m.entradas).length + lista(m.linhas).length
+  if (!n) return ''
+  return build.value!.source.kind === 'montada' && build.value!.source.base === 'do zero'
+    ? `O app contou ${n} recompensa(s) de missão que o nível desta build já alcança.`
+    : `Recompensas de missão: o app passou ${n} para o formato novo do PoB (0.28), com os mesmos efeitos de antes.`
+})
 const arvoreNome = (v?: string) => (v ?? '').replace('_', '.')
 const perdidosConversao = ref<string[] | undefined>()
 async function converterArvore(): Promise<void> {
@@ -497,6 +509,7 @@ onMounted(async () => {
         <span class="muted mini">(como o "Convert" do PoB: os nós que não existem mais saem, e o app mostra quais)</span>
       </p>
       <p v-if="perdidosConversao" class="muted">Árvore convertida. {{ perdidosConversao.length ? `Saíram ${perdidosConversao.length} nó(s): ${perdidosConversao.slice(0, 30).join(', ')}${perdidosConversao.length > 30 ? '…' : ''}.` : 'Nenhum nó saiu.' }}</p>
+      <p v-if="missoesTexto" class="muted mini">{{ missoesTexto }}</p>
       <p v-if="build.summary.mainSkill?.disableReason" class="erro">A habilidade principal está desligada no PoB: {{ motivoPt(build.summary.mainSkill.disableReason) }}</p>
       <p v-if="build.summary.semArma && (build.summary.equippedItems ?? 0) > 0" class="erro">
         Este código veio sem arma na mão principal. Se no jogo você usa arma, ela ficou de fora e os números saem baixos.

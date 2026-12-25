@@ -45,6 +45,7 @@ async function atualizarMinha(): Promise<void> {
 async function carregar(): Promise<void> {
   const r = await run(window.app.refCarregar(code.value))
   if (!r) return
+  guia.value = undefined // o código abriu: toma o lugar do guia .build
   sets.value = r.sets
   sel.value = { ...r.sets.active }
   perfil.value = r.profile
@@ -140,7 +141,7 @@ function usarMetas(): void {
     <details class="mini">
       <summary>Tenho o código do PoB</summary>
       <textarea v-model="code" rows="2" placeholder="Código do PoB da build de referência" :disabled="busy"></textarea>
-      <div class="opts"><button :disabled="busy || !code.trim()" @click="guia = undefined; carregar()">Carregar código</button></div>
+      <div class="opts"><button :disabled="busy || !code.trim()" @click="carregar">Carregar código</button></div>
     </details>
     <p v-if="erro" class="erro">{{ erro }}</p>
     <div v-if="guia" class="guia">

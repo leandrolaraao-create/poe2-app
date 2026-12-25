@@ -1212,6 +1212,7 @@ function commands.load_character_json(p)
 	assert(type(p.json) == "string" and #p.json > 0, "json vazio")
 	buildLoaded = false
 	C2.carga.limpar()
+	C2.missoes.ultima, C2.missoes.nova = nil, false
 	loadBuildFromJSON(p.json)
 	runCallback("OnFrame")
 	finishLoad()
@@ -1457,6 +1458,8 @@ function commands.node_gains(p)
 		local dist = node.pathDist
 		return not node.alloc and dist and dist >= 1 and dist <= maxDist and node.path and not node.ascendancyName
 			and not granted[id] and node.type ~= "ClassStart"
+			-- recompensa de missão (PoB 0.28) não se compra com ponto: não é sugestão de árvore
+			and not (node.isQuestReward or node.isFreeAllocate)
 	end
 	for id, node in pairs(spec.nodes) do
 		if eligible(id, node) and node.isAttribute and node.options then
@@ -6522,6 +6525,8 @@ function commands.tree_set(p)
 		assert(node and not node.ascendancyName and node.type ~= "ClassStart" and node.type ~= "AscendClassStart", "nó desconhecido: " .. tostring(e.id))
 		want[id] = tonumber(e.attr) or true
 	end
+	-- recompensa de missão não gasta ponto e tree_state não a lista: trocar a árvore (ex.: pela do guia) não a tira
+	for id, node in pairs(spec.allocNodes) do if node.isQuestReward and want[id] == nil then want[id] = true end end
 	local antes = {}
 	for id, node in pairs(spec.allocNodes) do
 		if not node.ascendancyName and node.type ~= "ClassStart" then

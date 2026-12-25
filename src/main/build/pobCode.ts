@@ -24,9 +24,10 @@ export function decodePobCode(input: string): string {
   return checkXml(xml)
 }
 
-function checkXml(xml: string): string {
+/** confere que o XML é do Path of Building do PoE2 (`oque` = o que a pessoa abriu, para a mensagem) */
+export function checkXml(xml: string, oque: 'o código' | 'o arquivo' = 'o código'): string {
   if (!/<PathOfBuilding2?[\s>]/.test(xml)) {
-    throw new PobCodeError('o código não é de uma build do Path of Building')
+    throw new PobCodeError(oque + ' não é de uma build do Path of Building')
   }
   if (!/<PathOfBuilding2[\s>]/.test(xml)) {
     throw new PobCodeError('esta build é do Path of Building do PoE1; o app usa o do PoE2')
