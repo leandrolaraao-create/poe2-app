@@ -54,6 +54,10 @@ export class EngineProcess {
   static missoes = false
   /** 0.1.91 (P0b parte 3): arquivo com os únicos do complemento guardados pela pessoa (Ctrl+C real) */
   static unicosComplemento = ''
+  /** grafo de condições (texto do condicoes.json): todo motor já nasce com ele, porque parte das caixas do Potencial e do
+   *  dano no alvo sai daí. Sem isso o motor principal (que carrega o grafo ao conferir um item) e os motores separados
+   *  davam números diferentes para a mesma build. O app liga; os testes nascem sem. */
+  static grafoCondicoes = ''
 
   constructor(private readonly paths: EnginePaths, private readonly timeoutMs = 30000) {}
 
@@ -88,6 +92,13 @@ export class EngineProcess {
     })
     const rl = createInterface({ input: child.stdout })
     rl.on('line', (line) => this.onLine(line))
+    // fica na fila do motor e é lido antes de qualquer pedido
+    if (EngineProcess.grafoCondicoes) {
+      const id = this.nextId++
+      const timer = setTimeout(() => this.pending.delete(id), this.timeoutMs)
+      this.pending.set(id, { resolve: () => {}, reject: (e) => EngineProcess.log?.(`grafo de condições não carregou: ${e.message}`), timer })
+      child.stdin.write(JSON.stringify({ id, cmd: 'grafo_condicoes', params: { data: EngineProcess.grafoCondicoes } }) + '\n')
+    }
     child.on('error', (err) => this.failAll(new EngineError(`não foi possível iniciar o motor: ${err.message}`)))
     child.on('exit', (code) => {
       this.failAll(new EngineError(`o motor parou (código ${code}). ${this.stderrTail.slice(-5).join(' | ')}`))

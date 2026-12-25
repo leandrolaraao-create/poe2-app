@@ -123,11 +123,13 @@ async function aplicarGrafo(c: PacoteGrafo): Promise<void> {
     <template v-if="grafo">
       <p v-if="!grafoLista.length" class="muted">Nenhum pacote passou da trava ({{ grafo.minDano }}% de dano, {{ grafo.minDefesa }}% de sobrevivência). Estados olhados: {{ grafo.estadosOlhados }}.</p>
       <p v-if="grafo.cortados.defesa || grafo.cortados.dano" class="aviso mini">Cortados pela trava: {{ grafo.cortados.defesa }} por sobrevivência, {{ grafo.cortados.dano }} por dano. Baixe a trava para ver os que trocam defesa por dano.</p>
+      <p v-if="grafo.cortados.recurso" class="muted mini">{{ grafo.cortados.recurso }} ficaram fora porque as peças deixariam o spirit negativo ou a mana menor que o custo.</p>
       <p v-if="grafo.limiteMedidas" class="muted mini">Parou no limite de {{ grafo.medidas }} medidas: pode haver outros pacotes.</p>
       <div v-for="(c, i) in grafoLista" :key="'g' + i" class="cartao">
         <div><b>{{ c.rotulo }}</b> <span class="muted mini">depende de: {{ c.rotulo }} (o pacote traz a fonte)</span></div>
         <div v-for="(x, j) in c.pecas" :key="j" class="mini">{{ j === 0 ? 'produz' : 'usa' }}: {{ nomeG(x) }}</div>
-        <div class="mini">Dano real: <span :class="cls(c.real.dps)">{{ pp(c.real.dps) }}</span> · sobrevivência: <span :class="cls(c.real.defesa)">{{ pp(c.real.defesa) }}</span> · com tudo ligado: <span :class="cls(c.tudoLigado?.dps)">{{ pp(c.tudoLigado?.dps) }}</span> · custo: {{ c.pontos }} ponto(s), {{ c.encaixes }} encaixe(s)</div>
+        <div class="mini">Dano real: <span :class="cls(c.real.dps)">{{ pp(c.real.dps) }}</span> · sobrevivência: <span :class="cls(c.real.defesa)">{{ pp(c.real.defesa) }}</span> · com tudo ligado: <span :class="cls(c.tudoLigado?.dps)">{{ pp(c.tudoLigado?.dps) }}</span> · custo: {{ c.pontos }} ponto(s), {{ c.encaixes }} encaixe(s)<span v-if="c.pontos > (grafo.pontosLivres ?? c.pontos)" class="aviso"> (você tem {{ grafo.pontosLivres }} ponto(s) livre(s): precisa tirar outros nós)</span></div>
+        <div v-if="c.real.faltaAtributo" class="aviso mini">Com essas peças faltam {{ c.real.faltaAtributo }} ponto(s) de atributo para usar tudo: complete na árvore ou nos itens.</div>
         <div v-if="Array.isArray(c.alternativas) && c.alternativas.length" class="muted mini">outras peças que produzem o mesmo: {{ c.alternativas.map((a) => gemPt(a.nome) ?? a.nome).join(', ') }}</div>
         <button v-if="props.aplicar" :disabled="busy" @click="aplicarGrafo(c)">Aplicar e travar</button>
       </div>

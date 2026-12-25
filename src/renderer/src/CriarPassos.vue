@@ -39,7 +39,7 @@ const faltas = computed(() => reqs.value.filter((r) => r.falta > 0))
 
     <section v-show="passo === 0">
       <Guiado :has-build="temBuild" :level="level" :source="source" :pode-voltar="podeVoltar" @build="(r) => emit('build', r)" @avancado="emit('ir', 'montar')" />
-      <TresCaminhos v-if="temBuild && skills.length" :skills="skills" :summary="summary" @build="(r) => emit('build', r)" @proximo="passo = 1" />
+      <TresCaminhos v-if="temBuild && skills.length" :skills="skills" @build="(r) => emit('build', r)" @proximo="passo = 1" />
     </section>
 
     <section v-show="passo === 1">
