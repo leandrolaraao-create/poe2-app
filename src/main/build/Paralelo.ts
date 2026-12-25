@@ -273,9 +273,11 @@ export class Paralelo {
       return { slot: best.slot, nota: best.nota?.valor, dano: best.nota?.dano, defesa: best.nota?.defesa, quebra: best.breaks[0] && describeBreak(best.breaks[0]) }
     }
     try {
-      const guia = await nota('guia')
       const igual = !this.varXml
-      const variacao = igual ? guia : await nota('variacao')
+      // carregar a build é a parte cara: começa pela que já está no motor (uma carga por item em vez de duas)
+      let guia: NotaParalelo | undefined, variacao: NotaParalelo | undefined
+      if (!igual && this.cmpTem === 'variacao') { variacao = await nota('variacao'); guia = await nota('guia') }
+      else { guia = await nota('guia'); variacao = igual ? guia : await nota('variacao') }
       return { guia, variacao, variacaoIgual: igual, porque: igual ? undefined : porqueDiscordam(guia, variacao, this.estado.melhorias) }
     } catch (err) {
       this.d.log(`guia em paralelo: Ctrl+C sem nota (${(err as Error).message})`)

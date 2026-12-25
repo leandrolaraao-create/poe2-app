@@ -145,6 +145,8 @@ describe.skipIf(!hasTestEngine())('Paralelo (orquestrador)', () => {
     const r = await p.avaliarItem(raw)
     console.log(JSON.stringify(r))
     expect(r?.guia).toBeTruthy()
+    // o segundo item começa pela build que já está no motor: a resposta tem de ser a mesma
+    expect(await p.avaliarItem(raw)).toEqual(r)
     p.fechar()
   }, 600000)
 })

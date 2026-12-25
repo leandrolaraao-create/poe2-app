@@ -316,6 +316,8 @@ export interface EngineCommands {
   /** fase 11: pesos por mod (busca por peso do PoB2) num lugar; raw = a peça da pessoa (base de reserva e soma atual) */
   peso_mods: { params: { slot: string; raw?: string; corrompidos?: boolean }; result: import('./compraAlvo').PesoModsResult }
   /** fase 11: vários itens no mesmo lugar, números do PoB antes e com cada um */
+  /** linhas do item que não mudam nenhum número mostrado: sem[i] = o item sem aquela linha (linha conta a partir de 1) */
+  compare_linhas: { params: { raw: string; track?: { group: number; active: number }[]; sem: string[]; mostrados: StatKey[] }; result: { iguais: { linha: number; slot: string }[] | Record<string, never> } }
   compare_lista: { params: { slot: string; raws: string[] }; result: { slot: string; before: Stats; itens: ({ name?: string; baseName?: string; after?: Stats; unsupported?: string[] | Record<string, never>; error?: string } | null)[] | Record<string, never> } }
   /** caixas liga/desliga do grafo de condições só ficam liberadas depois de um `conditions` */
   set_config: { params: { name: 'resistancePenalty'; value: number | null } | { name: 'enemyIsBoss'; value: EnemyType | null } | { name: string; value: boolean | null }; result: BuildSummary }

@@ -511,7 +511,7 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
     return { at: new Date().toISOString(), ok: false, error: 'importe a sua build primeiro', skippedLines: [], pobUnsupported: [], mismatches: [] }
   }
   const t0 = Date.now()
-  const out = await evaluator.evaluateText(text)
+  const out = await evaluator.evaluateText(text, { outrosDepois: true })
   lastEvaluationMs = Date.now() - t0
   const record: EvaluationRecord = {
     at: new Date().toISOString(), ms: lastEvaluationMs, itemName: out.itemName, ok: out.ok, error: out.error, evaluation: out.evaluation,
@@ -557,6 +557,12 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
   if (out.pobRaw) lastEquipable = { key: text, name: nomeItem, raw: out.pobRaw, slots: out.evaluation.slots }
   // Janela de análise no overlay: ranking por slot da sessão.
   overlay.addRanked({ key: text, name: nomeItem, at: record.at, slots: out.evaluation.slots }, cursor)
+  // a lista "outros efeitos" (mods que não mudam nada) chega depois do selo: é a parte mais demorada e não muda número
+  void out.completarOutros?.().then(() => {
+    if (registroDe.get(text) !== record) return // o mesmo item já foi avaliado de novo: vale a avaliação nova
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('evaluation', record)
+    overlay.refresh()
+  })
   // 0.1.80: guia em paralelo: a nota do item contra o guia e contra a variação (motor do Ctrl+C, depois do selo)
   let alvo: RespostaAlvo | undefined
   if (paralelo.ativo && out.pobRaw) {
@@ -2001,7 +2007,7 @@ if (firstInstance) app.whenReady().then(() => {
     if (typeof text !== 'string' || !text.trim() || typeof slot !== 'string') throw new Error('cole o texto do item e escolha a parte do equipamento')
     if (!evaluator) throw new Error('motor não está pronto')
     // o mesmo leitor do Ctrl+C (pt-BR ou inglês) que o selo usa; nada de tecla: o texto foi colado na tela
-    const out = await evaluator.evaluateText(text.trim())
+    const out = await evaluator.evaluateText(text.trim(), { outrosDepois: true }) // só o texto do PoB interessa aqui
     if (!out.ok || !out.pobRaw) throw new Error(out.error ?? 'não consegui ler o item')
     return montarFeito(await builds!.montar('equip', { raw: out.pobRaw, slot }))
   }))
