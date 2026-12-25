@@ -1657,7 +1657,8 @@ function commands.node_gains(p)
 			-- recompensa de missão (PoB 0.28) não se compra com ponto: não é sugestão de árvore
 			and not (node.isQuestReward or node.isFreeAllocate)
 	end
-	for id, node in pairs(spec.nodes) do
+	-- ordem fixa: por número do nó, com as opções de atributo na ordem do jogo
+	for id, node in C2.pares(spec.nodes) do
 		if eligible(id, node) and node.isAttribute and node.options then
 			-- Nó de atributo: o jogador escolhe Força, Destreza ou Inteligência. Uma linha por opção,
 			-- com o nó trocado do mesmo jeito que o PoB faz (PassiveSpec:SwitchAttributeNode).
@@ -1683,7 +1684,6 @@ function commands.node_gains(p)
 			out[#out + 1] = { id = id, name = node.dn, type = node.type, dist = node.pathDist, stats = node.sd, after = cache[k] }
 		end
 	end
-	table.sort(out, function(a, b) return a.id < b.id or (a.id == b.id and tostring(a.name) < tostring(b.name)) end)
 	return { before = base, nodes = out }
 end
 
@@ -1736,7 +1736,19 @@ end
 -- Grupo de skill que vem de nó da árvore (ex.: Summon Infernal Hound do Loyal Hellhound): o PoB refaz esses grupos
 -- quando a árvore muda e o número do grupo anda. O app guarda o número que leu; aqui o número lido vira o grupo
 -- de hoje com a mesma origem (global: vale para toda faixa de skills e para a skill principal).
-C2.grupos = { vistos = {} }
+C2.grupos = { vistos = {}, vivos = setmetatable({}, { __mode = "k" }) }
+-- No meio de um pedido, trocar item ou nó de verdade pode tirar ou pôr grupo (skill que o item ou o nó dá) e o número
+-- dos seguintes anda: a skill X do pedido segue o grupo dela (o objeto), senão a conferência media outra skill.
+-- Grupo que sumiu vira 0.
+function C2.grupos.religar()
+	local lista = build.skillsTab.socketGroupList
+	for t, g in pairs(C2.grupos.vivos) do
+		if lista[t.group] ~= g then
+			t.group = 0
+			for i, x in ipairs(lista) do if x == g then t.group = i; break end end
+		end
+	end
+end
 -- Quantas skills ativas o grupo tem nesta conta (a conta tem de ser a dele: mainSocketGroup = gi). A lista que o PoB
 -- guarda no grupo (displaySkillList) só é refeita quando o conjunto de armas do grupo é o da skill principal: no outro
 -- conjunto ela fica vazia ou velha, e as skills do grupo sumiam da lista e da build inteira conforme a ordem dos cliques.
@@ -3130,7 +3142,10 @@ local function validTracks(p)
 	for _, t in ipairs(p.tracks or {}) do
 		local gi = C2.grupos.atual(t.group)
 		local g = build.skillsTab.socketGroupList[gi]
-		if g and g.enabled ~= false then tracks[#tracks + 1] = { group = gi, active = t.active } end
+		if g and g.enabled ~= false then
+			tracks[#tracks + 1] = { group = gi, active = t.active }
+			C2.grupos.vivos[tracks[#tracks]] = g
+		end
 	end
 	return tracks
 end
@@ -3319,6 +3334,7 @@ local function refresh()
 			if g.source == quer then build.mainSocketGroup = gi; build.buildFlag = true; runCallback("OnFrame"); break end
 		end
 	end
+	C2.grupos.religar()
 	return commands.summary()
 end
 
@@ -4520,6 +4536,7 @@ end
 local function recalcPrincipal()
 	build.buildFlag = true
 	runCallback("OnFrame")
+	C2.grupos.religar()
 end
 local function falta15d(out, metas)
 	return faltaArvore(out, metas)
@@ -5509,15 +5526,19 @@ function commands.unique_auto_step(p)
 	local metas, pesos = p.metas or {}, p.pesos or {}
 	local nivel = math.floor(tonumber(p.level) or build.characterLevel or 1)
 	local maxEval = math.floor(tonumber(p.maxEval) or 40)
-	local bOut = calcComX(tracks).player.output
+	local base = calcComX(tracks)
+	local bOut = base.player.output
 	local bHits, bFalta = defesaDe(bOut), falta15d(bOut, metas)
 	local bF = focoDe(bOut)
 	-- E2: como nas skills de apoio (15h), o único não pode deixar o spirit negativo (ou mais negativo, se a build
 	-- já está) nem tirar a mana que a skill principal precisa para ser usada
 	local manaOk = not (type(bOut.ManaCost) == "number" and type(bOut.ManaUnreserved) == "number" and bOut.ManaCost > bOut.ManaUnreserved)
 	local spiritMin = type(bOut.SpiritUnreserved) == "number" and math.min(0, bOut.SpiritUnreserved) or nil
-	local function quebra(out)
-		return (manaOk and type(out.ManaCost) == "number" and type(out.ManaUnreserved) == "number" and out.ManaCost > out.ManaUnreserved and "mana")
+	-- nem desligar a skill principal (ex.: arma que ela não usa)
+	local ligada = not (mainSkillInfo(base) or {}).disableReason
+	local function quebra(env)
+		local out = env.player.output
+		return (ligada and (mainSkillInfo(env) or {}).disableReason) or (manaOk and type(out.ManaCost) == "number" and type(out.ManaUnreserved) == "number" and out.ManaCost > out.ManaUnreserved and "mana")
 			or (spiritMin and type(out.SpiritUnreserved) == "number" and out.SpiritUnreserved < spiritMin and "spirit") or nil
 	end
 	local lista = uniquesComFaixa(uniqAuto.range)
@@ -5526,9 +5547,9 @@ function commands.unique_auto_step(p)
 	local function avaliar(c)
 		calculos = calculos + 1
 		local ok, r = pcall(function()
-			local out = calcComX(tracks, { repSlotName = c.slot, repItem = c.item }).player.output
-			if quebra(out) then return nil end
-			return resultado15d(out, metas, bFalta, bF, bHits, pesos)
+			local env = calcComX(tracks, { repSlotName = c.slot, repItem = c.item })
+			if quebra(env) then return nil end
+			return resultado15d(env.player.output, metas, bFalta, bF, bHits, pesos)
 		end)
 		c.fresh = true
 		c.r = ok and r or nil
@@ -5564,9 +5585,12 @@ function commands.unique_auto_step(p)
 		slot:SetSelItemId(t.id)
 		build.itemsTab:PopulateSlots()
 		recalcPrincipal()
-		local after = calcComX(tracks).player.output
+		-- a skill X saiu junto com o item antigo (era ele que dava): não vale
+		local existe = not tracks[1] or tracks[1].group > 0
+		local envDepois = existe and calcComX(tracks) or base
+		local after = envDepois.player.output
 		local r2 = resultado15d(after, metas, bFalta, bF, bHits, pesos)
-		local vale = not r2.piora and not quebra(after) and ((modo == "meta" and r2.ganhoMeta > 1e-9) or (r2.nota or 0) > 1e-9)
+		local vale = existe and not r2.piora and not quebra(envDepois) and ((modo == "meta" and r2.ganhoMeta > 1e-9) or (r2.nota or 0) > 1e-9)
 		if vale then
 			uniqAuto.dirty = pick.slot
 			if antigo and antigo.name then uniqAuto.saiu[pick.slot .. "|" .. antigo.name] = true end
