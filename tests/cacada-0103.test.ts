@@ -122,7 +122,11 @@ describe.skipIf(!hasTestEngine() || temCaixasDeMissao)('recompensas de missão',
     const esp = async (level: number) => (await req(com, 'new_build', { classId: 1, ascendClassId: 0, level })).stats.Spirit
     expect(await esp(1)).toBe(0)
     expect(await esp(22)).toBe(30)
-    expect(await esp(60)).toBe(60)
+    // nível da área de cada recompensa no jogo 1.0.1.2.2: Azak Bog 40, Blighted Crypt 58
+    expect(await esp(39)).toBe(30)
+    expect(await esp(40)).toBe(60)
+    expect(await esp(57)).toBe(60)
+    expect(await esp(58)).toBe(100)
     expect((await req(com, 'set_level', { level: 64 })).stats.Spirit).toBe(100)
     // a partir do 65 entra também a Uhtred's Boon da 1.0.1 (+10 de espírito)
     expect((await req(com, 'set_level', { level: 65 })).stats.Spirit).toBe(110)
