@@ -1127,6 +1127,7 @@ function C2.missoes.converter(novas)
 end
 
 function commands.load_xml(p)
+	C2.grupos.vistos = {}; C2.grupos.principal = nil
 	Inteira.cache = nil
 	assert(type(p.xml) == "string" and #p.xml > 0, "xml vazio")
 	buildLoaded = false
@@ -1462,8 +1463,28 @@ local function painelJogo(o)
 	return { golpe = media, dps = dps and dps > 0 and dps * media / o.AverageHit or nil }
 end
 
+-- Grupo de skill que vem de nó da árvore (ex.: Summon Infernal Hound do Loyal Hellhound): o PoB refaz esses grupos
+-- quando a árvore muda e o número do grupo anda. O app guarda o número que leu; aqui o número lido vira o grupo
+-- de hoje com a mesma origem (global: vale para toda faixa de skills e para a skill principal).
+C2.grupos = { vistos = {} }
+function C2.grupos.anotar()
+	local v = {}
+	local mg = build.skillsTab.socketGroupList[build.mainSocketGroup or 0]
+	if mg then C2.grupos.principal = mg.source and tostring(mg.source):match("^Tree:") and mg.source or nil end
+	for gi, g in ipairs(build.skillsTab.socketGroupList) do v[gi] = g.source or false end
+	C2.grupos.vistos = v
+end
+function C2.grupos.atual(n)
+	n = tonumber(n)
+	local list = build.skillsTab.socketGroupList
+	local quer = n and C2.grupos.vistos[n]
+	if not quer or (list[n] and list[n].source == quer) then return n end
+	for gi, g in ipairs(list) do if g.source == quer then return gi end end
+	return n
+end
 function commands.skills()
 	requireBuild()
+	C2.grupos.anotar()
 	local groups = build.skillsTab.socketGroupList
 	local res = { mainGroup = build.mainSocketGroup, groups = {} }
 	for gi, g in ipairs(groups) do
@@ -1503,9 +1524,11 @@ end
 
 function commands.set_main_skill(p)
 	requireBuild()
-	local g = build.skillsTab.socketGroupList[p.group]
+	local gi = C2.grupos.atual(p.group)
+	local g = build.skillsTab.socketGroupList[gi]
 	assert(g, "grupo de skill inexistente")
-	build.mainSocketGroup = p.group
+	build.mainSocketGroup = gi
+	C2.grupos.principal = g.source and tostring(g.source):match("^Tree:") and g.source or nil
 	if p.active then g.mainActiveSkill = p.active end
 	build.buildFlag = true
 	runCallback("OnFrame")
@@ -2710,8 +2733,9 @@ end
 local function validTracks(p)
 	local tracks = {}
 	for _, t in ipairs(p.tracks or {}) do
-		local g = build.skillsTab.socketGroupList[t.group]
-		if g and g.enabled ~= false then tracks[#tracks + 1] = { group = t.group, active = t.active } end
+		local gi = C2.grupos.atual(t.group)
+		local g = build.skillsTab.socketGroupList[gi]
+		if g and g.enabled ~= false then tracks[#tracks + 1] = { group = gi, active = t.active } end
 	end
 	return tracks
 end
@@ -2891,6 +2915,15 @@ end
 local function refresh()
 	build.buildFlag = true
 	runCallback("OnFrame")
+	-- skill principal que vem de nó: se a árvore mudou e o PoB refez o grupo (objeto novo), volta para ele
+	local quer = C2.grupos.principal
+	local list = build.skillsTab.socketGroupList
+	local mg = list[build.mainSocketGroup or 0]
+	if quer and not (mg and mg.source == quer) then
+		for gi, g in ipairs(list) do
+			if g.source == quer then build.mainSocketGroup = gi; build.buildFlag = true; runCallback("OnFrame"); break end
+		end
+	end
 	return commands.summary()
 end
 
@@ -2914,6 +2947,7 @@ end
 
 -- Build vazia (classe, ascensão, nível), como "New" no PoB.
 function commands.new_build(p)
+	C2.grupos.vistos = {}; C2.grupos.principal = nil
 	buildLoaded = false
 	newBuild()
 	finishLoad()
@@ -3029,6 +3063,7 @@ end
 -- Grupos de gemas com cada gema (o que a tela de montagem mostra).
 function commands.gem_groups()
 	requireBuild()
+	C2.grupos.anotar()
 	local out = {}
 	for gi, g in ipairs(build.skillsTab.socketGroupList) do
 		local gems = {}
