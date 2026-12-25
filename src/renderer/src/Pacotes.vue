@@ -7,7 +7,7 @@ import { numCasas } from '@shared/numFormat'
 import { pctTxt } from '@shared/nota'
 import { nodePt } from '@shared/nodeNames'
 import { gemPt } from '@shared/gemNames'
-import { buracos, ehSinergia, listaPacotes, listaPapeis, type Pacote, type PacotePeca, type PacotesResult, type PacoteGrafo, type PacoteGrafoPeca, type PacotesGrafoResult } from '@shared/pacotes'
+import { buracos, ehSinergia, gemasDaPeca, listaPacotes, listaPapeis, type Pacote, type PacotePeca, type PacotesResult, type PacoteGrafo, type PacoteGrafoPeca, type PacotesGrafoResult } from '@shared/pacotes'
 import type { ImportResult } from '@shared/ipc'
 import type { Travas } from './PecasChave.vue'
 
@@ -65,7 +65,7 @@ const grafo = ref<PacotesGrafoResult>()
 const minDano = ref(100)
 const minDefesa = ref(100)
 const grafoLista = computed<PacoteGrafo[]>(() => (grafo.value && Array.isArray(grafo.value.pacotes) ? grafo.value.pacotes : []))
-const nomeG = (p: PacoteGrafoPeca) => p.tipo === 'no' ? `${nodePt(p.id as number, p.nome) ?? p.nome} (árvore, ${p.custo} ponto(s) com o caminho)` : p.tipo === 'unico' ? `${p.nome} (único, na parte ${p.slot}${p.sai ? ', no lugar de ' + p.sai : ''})` : p.tipo === 'suporte' ? `${gemPt(p.nome) ?? p.nome} (suporte na skill X)` : `${gemPt(p.nome) ?? p.nome} (skill nova, num grupo)`
+const nomeG = (p: PacoteGrafoPeca) => p.tipo === 'no' ? `${nodePt(p.id as number, p.nome) ?? p.nome} (árvore, ${p.custo} ponto(s) com o caminho)` : p.tipo === 'unico' ? `${p.nome} (único, na parte ${p.slot}${p.sai ? ', no lugar de ' + p.sai : ''})` : p.tipo === 'suporte' ? `${gemPt(p.nome) ?? p.nome} (${p.noGrupoNovo ? 'suporte na skill nova' : 'suporte na skill X'})` : `${gemPt(p.nome) ?? p.nome} (skill nova, num grupo)`
 async function runGrafo(): Promise<void> {
   busy.value = true
   error.value = ''
@@ -82,10 +82,11 @@ async function aplicarGrafo(c: PacoteGrafo): Promise<void> {
   let ultimo: ImportResult | undefined
   try {
     for (const x of c.pecas) {
+      if (x.tipo === 'suporte' && x.noGrupoNovo) continue // já foi no grupo novo da peça "gema"
       let r
       if (x.tipo === 'unico') r = await window.app.montarEquiparRaw(x.raw ?? '', x.slot ?? '')
       else if (x.tipo === 'no') r = await window.app.montarPegar(x.id as number)
-      else if (x.tipo === 'gema') r = await window.app.montarGrupo(null, [{ id: x.id as string, level: x.nivel ?? 1, quality: 0 }])
+      else if (x.tipo === 'gema') r = await window.app.montarGrupo(null, gemasDaPeca(x))
       else r = await window.app.aplicarAutoItens({ group: props.skills[0]!.group, supports: x.suportesDepois ?? [{ id: x.id as string, level: x.nivel }] })
       if (!r.ok) { error.value = `${x.nome}: ${r.error}`; break }
       ultimo = r.value
