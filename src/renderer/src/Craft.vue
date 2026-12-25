@@ -54,7 +54,9 @@ watch([mods, ilvl], () => { pronto.value = undefined }, { deep: true })
 const opcoes = computed(() => (c.value && baseOk.value ? c.value.opcoes(baseOk.value.n[0], ilvl.value || 1) : []))
 const filtradas = computed(() => {
   const k = busca.value.trim().toLowerCase()
-  return opcoes.value.filter((o) => !k || o.tiers.some((t) => t.t.join(' ').toLowerCase().includes(k) || t.n.some((n) => n.toLowerCase().includes(k))))
+  const l = opcoes.value.filter((o) => !k || o.tiers.some((t) => t.t.join(' ').toLowerCase().includes(k) || t.n.some((n) => n.toLowerCase().includes(k))))
+  // joia medida na build: do que mais rende para o que menos rende
+  return joia.value && medidaOk.value ? [...l].sort((a, b) => notaDe(b.tiers[0]!.id) - notaDe(a.tiers[0]!.id)) : l
 })
 const escolhido = (tiers: { id: string }[]): string => tiers.find((t) => mods.value.includes(t.id))?.id ?? ''
 function escolher(tiers: { id: string }[], id: string): void {
@@ -79,7 +81,7 @@ const custoDasRunas = computed(() => (c.value && baseOk.value && !problemas.valu
 const quantas = (id: string): number => runas.value.filter((x) => x === id).length
 const cabeRuna = (id: string): boolean => !!c.value && !!baseOk.value && !c.value.problemasRunas(baseOk.value, [...runas.value, id]).length
 function tirarRuna(id: string): void { const i = runas.value.indexOf(id); if (i >= 0) runas.value = runas.value.filter((_, k) => k !== i) }
-const pct = (v?: number): string => (v === undefined ? 'sem dado' : `${v > 0 ? '+' : ''}${v.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`)
+const pct = (v?: number): string => (v === undefined ? 'sem dado' : Math.abs(v) < 0.05 ? '0%' : `${v > 0 ? '+' : ''}${v.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`)
 function textoMedida(id: string): string {
   const m = medidaOk.value?.linhas[id]
   if (!m) return ''
