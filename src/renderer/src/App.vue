@@ -772,7 +772,7 @@ onMounted(async () => {
               :key="g.index + '.' + a.index"
               :value="g.index + '.' + a.index"
             >
-              {{ gemPt(a.name) ?? '?' }} · {{ gameNum(a.CombinedDPS === undefined ? undefined : Math.round(a.CombinedDPS)) }}/s
+              {{ gemPt(a.name) ?? '?' }} · {{ gameNum(a.CombinedDPS === undefined ? undefined : Math.round(a.CombinedDPS)) }}{{ a.golpe ? ' por golpe' : '/s' }}
               {{ a.disableReason ? '(desligada: ' + motivoPt(a.disableReason) + ')' : '' }}
             </option>
           </template>

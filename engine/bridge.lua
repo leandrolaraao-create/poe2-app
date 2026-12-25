@@ -283,7 +283,11 @@ local function finishLoad()
 	__mainObject__.promptMsg = nil
 	if msg then
 		buildLoaded = false
-		error("o PoB não conseguiu carregar a build: " .. tostring(msg))
+		-- uma linha só, sem as cores (^1, ^xRRGGBB) nem as teclas da tela do PoB, que não existe aqui
+		local texto = tostring(msg):gsub("%^x%x%x%x%x%x%x", ""):gsub("%^%d", ""):gsub("Press Enter/Escape.*$", "")
+		local xml = texto:match("unclosed element[^\n]*") or texto:match("unmatched[^\n]*")
+		if xml then error("o arquivo ou código da build está incompleto ou estragado (" .. xml .. ")", 0) end
+		error("o PoB não conseguiu carregar a build: " .. texto:gsub("^%s*Error:%s*", ""):gsub("%s+", " "):gsub(" $", ""), 0)
 	end
 	buildLoaded = build and build.calcsTab ~= nil and build.itemsTab ~= nil
 	if not buildLoaded then error("o PoB não conseguiu carregar a build") end
@@ -1563,7 +1567,10 @@ function commands.skills()
 					painelModo, Pot.on = false, potAntes
 					if ok and envP then op = envP.player.output end
 				end
-				entry.actives[#entry.actives + 1] = { index = k, name = ms.name, disableReason = ms.disableReason, CombinedDPS = type(o.CombinedDPS) == "number" and o.CombinedDPS or nil,
+				entry.actives[#entry.actives + 1] = { index = k, name = ms.name, disableReason = ms.disableReason,
+					-- o PoB mostra esta skill como golpe médio (ex.: Heart of Ice): o CombinedDPS dela é um golpe, não dano por segundo
+					golpe = msk and msk.skillData and msk.skillData.showAverage and not o.Lacaio and true or nil,
+					CombinedDPS = type(o.CombinedDPS) == "number" and o.CombinedDPS or nil,
 					-- 0.1.79: o que o painel de habilidade do jogo mostra (dano de golpe por segundo e por golpe; o jogo
 					-- não soma sangramento, vinhas nem dano contínuo no "Damage per second")
 					TotalDPS = numOuNil(o.TotalDPS), AverageHit = numOuNil(o.AverageHit), TotalDotDPS = numOuNil(o.TotalDotDPS), Speed = numOuNil(o.Speed), painel = painelJogo(op) }

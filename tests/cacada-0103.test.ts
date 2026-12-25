@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { EngineProcess, fraseDoErro } from '../src/main/engine/EngineProcess'
 import { BuildService } from '../src/main/build/BuildService'
 import { checkXml } from '../src/main/build/pobCode'
+import { medidaDe } from '../src/shared/historico'
 import { hasTestEngine, testEnginePaths } from './enginePaths'
 
 // Erros achados na 0.1.103 (junção de todos os PRs + PoB 0.28), cada um reproduzido antes da correção.
@@ -48,9 +49,23 @@ describe.skipIf(!hasTestEngine())('arquivo de build que não abre', () => {
   ]
   it.each(ruins)('%s: dá erro, a build de antes continua e a próxima boa abre', async (_n, ruim) => {
     const antes = await req(e, 'load_xml', { xml: boa })
-    await expect(req(e, 'load_xml', { xml: ruim })).rejects.toThrow()
+    const erro = await req(e, 'load_xml', { xml: ruim }).then(() => '', (x: Error) => x.message)
+    // uma frase para a pessoa: sem cor do PoB, tecla nem quebra de linha; arquivo cortado diz que está incompleto
+    expect(erro).toMatch(_n === 'cortado no meio' ? /incompleto ou estragado/ : /./)
+    expect(erro).not.toMatch(/\^\d|\n|Press |\.lua/)
     expect((await req(e, 'summary')).stats.Life).toBe(antes.stats.Life)
     expect((await req(e, 'load_xml', { xml: boa })).stats.Life).toBe(antes.stats.Life)
+  }, 300000)
+
+  it('Heart of Ice (golpe médio no PoB 0.28) não vira dano por segundo na Evolução', async () => {
+    await req(e, 'load_xml', { xml: banco('spark-comet-stormweaver-animeprincess') })
+    const sk = await req(e, 'skills')
+    const a = sk.groups.flatMap((g: any) => g.actives).filter((x: any) => x.golpe).map((x: any) => x.name)
+    expect(a).toContain('Heart of Ice')
+    expect(a).not.toContain('Spark')
+    const m = medidaDe(await req(e, 'summary'), sk, {} as never)
+    expect(m.habilidades.find((h) => h.nome === 'Heart of Ice')?.dps).toBeUndefined()
+    expect(m.habilidades.find((h) => h.nome === 'Spark')?.dps).toBeGreaterThan(0)
   }, 300000)
 
   it('"acabei de equipar" vale também para os motores separados (gemas, árvore, itens)', async () => {

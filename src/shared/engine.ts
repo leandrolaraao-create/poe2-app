@@ -138,6 +138,8 @@ export interface SkillGroup {
     TotalDPS?: number
     AverageHit?: number
     TotalDotDPS?: number
+    /** o PoB mostra como golpe médio: o CombinedDPS é o de um golpe, não por segundo */
+    golpe?: boolean
     Speed?: number
     /** 0.1.79: o que o painel de habilidade do jogo mostra: sem o inimigo e sem dano contínuo */
     painel?: { golpe: number; dps?: number }
