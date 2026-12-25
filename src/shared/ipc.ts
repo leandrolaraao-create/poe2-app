@@ -459,6 +459,10 @@ export interface AppApi {
   craftPlano(): Promise<import('./craft').PlanoCraft | undefined>
   craftSeguir(p?: import('./craft').PlanoCraft): Promise<Result<void>>
   craftPronto(a: import('./craft').AlvoCraft): Promise<Result<import('./tradeLink').TradeResultado & { fora: string[] }>>
+  /** quanto cada runa (ou mod de joia) rende na sua build, na peça que você usa hoje */
+  craftMedir(base: string): Promise<Result<import('./craft').MedidaCraft>>
+  craftPararMedida(): Promise<void>
+  onCraftProgresso(cb: (p: import('./modRank').ModRankProgress) => void): void
   /** fase 6b: abre a busca no site oficial do trade no navegador */
   abrirTrade(url: string): Promise<boolean>
   /** fase 6c: consulta o trade para um item avaliado (um clique = uma consulta) */

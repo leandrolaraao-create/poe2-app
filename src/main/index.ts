@@ -69,6 +69,7 @@ import { HistoricoApp } from './historico/HistoricoApp'
 import { PatchApp } from './patch/PatchApp'
 import type { Nomes } from '@shared/historico'
 import { CraftApp } from './precos/CraftApp'
+import { MedirCraft } from './precos/MedirCraft'
 import { idade, textoAnuncios, type TradeResultado } from '@shared/tradeLink'
 import type { BuscaDoItem } from './precos/buscaItem'
 import { acharPorNome, nomeEPilha, textoHora, textoTaxas, type CambioNomes } from '@shared/cambio'
@@ -258,6 +259,14 @@ const craft = new CraftApp({
   liga: ligaAtual,
   trade: () => (tradeApi ??= new TradeApi(`poe2-app/${app.getVersion()}`, fetch, Date.now, tradeLogin)),
   cambio: () => (settings.get().cambioLigado ? cambioInit()?.tabela(ligaAtual()) : undefined),
+  log: (m) => log(m)
+})
+const medirCraft = new MedirCraft({
+  motor: (xml, nome) => compra.motor(xml, nome),
+  principal: () => (buildLoaded ? engine : undefined),
+  settings: () => settings.get(),
+  craft: () => craft.craft(),
+  progresso: (p) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('craft:progresso', p) },
   log: (m) => log(m)
 })
 // Fase 8: histórico de builds (uma foto por importação, num arquivo local)
@@ -1128,6 +1137,8 @@ if (firstInstance) app.whenReady().then(() => {
   ipcMain.handle('craft:dados', () => comCraft(() => craft.craft().dados))
   ipcMain.handle('craft:plano', () => craft.plano())
   ipcMain.handle('craft:seguir', (_e, p: unknown) => comCraft(() => craft.seguir(p)))
+  ipcMain.handle('craft:medir', (_e, base: unknown) => comCraft(() => medirCraft.medir(base)))
+  ipcMain.handle('craft:pararMedida', () => medirCraft.cancelar())
   ipcMain.handle('craft:pronto', (_e, a: unknown) => comCraft(() => craft.pronto(a)))
   // Fase 6c: botão "Consultar preços" no item avaliado (um clique = uma consulta)
   ipcMain.handle('trade:consultar', async (_e, at: unknown): Promise<TradeResultado> => {
