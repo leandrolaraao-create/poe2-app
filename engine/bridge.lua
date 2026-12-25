@@ -1653,6 +1653,22 @@ function C2.grupos.ativas(env, gi)
 	for _, as in ipairs(env.player.activeSkillList or {}) do if as.socketGroup == g then n = n + 1 end end
 	return n
 end
+-- A gema que já estava no grupo continua com o que a build trouxe dela (parte da skill, estágios, lacaio escolhido,
+-- corrupção, conjunto de números, qualidade); a tela só muda o que manda. Antes tudo isso voltava ao padrão e o dano
+-- mudava só de regravar o grupo. Devolve uma função: id da gema -> cópia da que estava no grupo (cada uma sai uma vez).
+function C2.grupos.gemasDaBuild(g)
+	local usadas = {}
+	return function(id)
+		for i, gem in ipairs(g.gemList or {}) do
+			if gem.gemId == id and not usadas[i] then
+				usadas[i] = true
+				local c = {}
+				for k, v in pairs(gem) do if k ~= "displayEffect" and k ~= "supportEffect" then c[k] = v end end
+				return c
+			end
+		end
+	end
+end
 function C2.grupos.anotar()
 	local v = {}
 	local mg = build.skillsTab.socketGroupList[build.mainSocketGroup or 0]
@@ -3378,20 +3394,7 @@ function commands.gem_group_set(p)
 		groups[#groups + 1] = g
 	end
 	local list = {}
-	-- a gema que já estava no grupo continua com o que a build trouxe dela (parte da skill, estágios, lacaio escolhido,
-	-- corrupção, conjunto de números); a tela só muda nível, qualidade e ligada. Antes tudo isso voltava ao padrão e o
-	-- dano mudava só de regravar o grupo.
-	local usadas = {}
-	local function daBuild(id)
-		for i, gem in ipairs(g.gemList or {}) do
-			if gem.gemId == id and not usadas[i] then
-				usadas[i] = true
-				local c = {}
-				for k, v in pairs(gem) do if k ~= "displayEffect" and k ~= "supportEffect" then c[k] = v end end
-				return c
-			end
-		end
-	end
+	local daBuild = C2.grupos.gemasDaBuild(g)
 	for _, x in ipairs(p.gems or {}) do
 		local gd = data.gems[x.id]
 		assert(gd, "gema desconhecida: " .. tostring(x.id))
@@ -5472,13 +5475,15 @@ function commands.support_set(p)
 	local g = build.skillsTab.socketGroupList[p.group]
 	assert(g and not g.source, "grupo inexistente ou de item")
 	local charLevel = build.characterLevel or 1
-	local list = {}
+	local list, daBuild = {}, C2.grupos.gemasDaBuild(g)
 	for _, gem in ipairs(g.gemList or {}) do if not isSupport(gem) then list[#list + 1] = gem end end
 	for _, s in ipairs(p.supports or {}) do
 		local gd = data.gems[s.id]
 		assert(gd and gd.grantedEffect and gd.grantedEffect.support, "suporte desconhecido: " .. tostring(s.id))
 		local lvl = tonumber(s.level) or gemUseLevel(gd, charLevel) or gemMinLevel(gd)
-		list[#list + 1] = { nameSpec = gd.name, gemId = s.id, skillId = gd.grantedEffectId, level = lvl, quality = 0, enabled = true, enableGlobal1 = true, enableGlobal2 = true, count = 1 }
+		local gem = daBuild(s.id) or { nameSpec = gd.name, gemId = s.id, skillId = gd.grantedEffectId, quality = 0, enableGlobal1 = true, enableGlobal2 = true, count = 1 }
+		gem.level, gem.enabled = lvl, true
+		list[#list + 1] = gem
 	end
 	g.gemList = list
 	build.skillsTab:ProcessSocketGroup(g)

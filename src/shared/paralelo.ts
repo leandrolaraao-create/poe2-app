@@ -327,7 +327,9 @@ export interface DiferencasGuia {
  */
 export async function runPassosGuia(req: PassosReq, p: { tracks: Track[]; pesos: Pesos; metas: TreeMetas; dif: DiferencasGuia; slotPt?: (s: string) => string; gemaPt?: (x: string) => string }, cancelado?: () => boolean): Promise<PassoGuia[]> {
   const slotPt = p.slotPt ?? ((s: string) => s), gemaPt = p.gemaPt ?? ((x: string) => x)
-  const base = await req('tree_measure', { tracks: p.tracks, pesos: p.pesos, metas: p.metas })
+  // como na variação: passo que deixa gema ou item sem o atributo pedido não aproxima (não dá para usar)
+  const metasReq = { ...p.metas, req: true }
+  const base = await req('tree_measure', { tracks: p.tracks, pesos: p.pesos, metas: metasReq })
   const ref = { Foco: base.Foco, Defesa: base.Defesa }
   const b0 = metasBatidas(p.metas, base)
   const xml0 = (await req('export_xml', {})).xml
@@ -336,7 +338,7 @@ export async function runPassosGuia(req: PassosReq, p: { tracks: Track[]; pesos:
     if (cancelado?.()) return
     try {
       await fazer()
-      const m = await req('tree_measure', { tracks: p.tracks, pesos: p.pesos, metas: p.metas, ref })
+      const m = await req('tree_measure', { tracks: p.tracks, pesos: p.pesos, metas: metasReq, ref })
       const b = metasBatidas(p.metas, m)
       out.push({ id, tipo, titulo, detalhe, metasAntes: b0.batidas, metasDepois: b.batidas, metasTotal: b0.total, nota: fin(m.nota), aproxima: (base.falta ?? 0) - (m.falta ?? 0) })
     } catch (err) {
