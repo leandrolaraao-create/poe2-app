@@ -26,7 +26,7 @@ export class BuildService {
 
   /** abre a build guardada da última vez, com a origem e a data que ela tinha */
   async restaurar(g: BuildGuardada): Promise<{ summary: BuildSummary; source: BuildSource }> {
-    const summary = await this.engine.request('load_xml', { xml: g.xml, name: 'reaberta' })
+    const summary = await this.engine.request('load_xml', { xml: g.xml, name: 'reaberta', doZero: g.source.kind === 'montada' && g.source.base === 'do zero' })
     this.lastXml = g.xml
     this.source = g.source
     this.importedXml = g.importedXml

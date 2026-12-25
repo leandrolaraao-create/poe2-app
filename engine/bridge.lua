@@ -1225,6 +1225,22 @@ function C2.missoes.nivelMudou(nivel)
 	C2.missoes.converter(nivel)
 end
 
+-- build do zero reaberta (o app foi fechado e aberto): os nós de missão vieram no .xml; sem retomar a lista, a troca de
+-- nível não mexia mais neles
+function C2.missoes.retomar()
+	if not (C2.missoes.ligado and C2.missoes.temNos(build.spec.tree)) then return end
+	local nos = {}
+	for id, nd in pairs(build.spec.nodes) do
+		if nd.isQuestReward and nd.alloc then
+			local tn = build.spec.tree.nodes[id]
+			if tn.isMultipleChoiceVariant then return end -- escolha marcada pela pessoa: fica como está
+			nos[#nos + 1] = { id = id, nome = tn.name, linha = table.concat(tn.stats or tn.sd or {}, " / ") }
+		end
+	end
+	table.sort(nos, function(a, b) return a.id < b.id end)
+	C2.missoes.nova, C2.missoes.ultima = true, { modo = "nos", nos = nos, semNo = {} }
+end
+
 -- Carga que falha (arquivo cortado, PoB do PoE1, árvore de versão desconhecida): o PoB troca a tela para a lista de
 -- builds, que sem interface dá erro a cada quadro, e nenhuma carga seguinte passava (nem a de uma build boa) até fechar
 -- o app. Antes de cada carga o app tira esse resto: mensagem de erro, janelas abertas e a tela que não é a da build.
@@ -1268,6 +1284,7 @@ function commands.load_xml(p)
 			end
 			C2.missoes.converter()
 		end)
+		if okM and p.doZero then okM, errM = pcall(C2.missoes.retomar) end
 		if not okM then io.stderr:write("missões: " .. tostring(errM) .. "\n") end
 		finishLoad()
 	end)

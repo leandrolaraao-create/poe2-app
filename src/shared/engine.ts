@@ -198,7 +198,7 @@ export interface Hello {
 
 export interface EngineCommands {
   hello: { params: Record<string, never>; result: Hello }
-  load_xml: { params: { xml: string; name?: string }; result: BuildSummary }
+  load_xml: { params: { xml: string; name?: string; doZero?: boolean }; result: BuildSummary }
   load_character_json: { params: { json: string }; result: BuildSummary }
   summary: { params: Record<string, never>; result: BuildSummary }
   skills: { params: Record<string, never>; result: SkillList }
