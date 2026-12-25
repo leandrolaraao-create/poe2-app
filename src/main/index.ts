@@ -42,6 +42,8 @@ import { EngineUpdater } from './engine/EngineUpdater'
 import pobAprovado from '../../engine/pob-aprovado.json'
 import { existsSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { BuildService } from './build/BuildService'
+import { UltimaBuild } from './build/UltimaBuild'
+import { classeTxt } from '@shared/personagem'
 import { Paralelo } from './build/Paralelo'
 import { linhasParalelo } from '@shared/paralelo'
 import { gemPt } from '@shared/gemNames'
@@ -416,6 +418,10 @@ async function startEngine(): Promise<void> {
   enginePaths = updater ? updater.currentPaths() : paths
   engine = new EngineProcess(enginePaths)
   builds = new BuildService(engine)
+  builds.aoMudar = () => {
+    const g = builds?.guardada
+    try { if (g) ultimaBuild().guardar(g) } catch (err) { log(`não deu para guardar a build para a próxima abertura: ${(err as Error).message}`) }
+  }
   evaluator = new ItemEvaluator(engine, dataDir())
   evaluator.pesos = pesosDe(settings.get().notaObjetivo, settings.get().notaPesoDano)
   // fase 6a: já busca o resumo da última hora do câmbio oficial (um pedido; depois, no máximo um por hora)
@@ -772,6 +778,29 @@ async function loadPobFile(file: string, keepRanking: boolean): Promise<ImportRe
   return out
 }
 
+const ultimaBuild = () => new UltimaBuild(join(app.getPath('userData'), 'ultima-build.json'))
+/**
+ * A build que a tela deve mostrar ao abrir. Tela recarregada (idioma dos termos): a que o motor já tem. App aberto de novo: a
+ * última que a pessoa usava. O arquivo do PoB é relido, então o que ela salvou lá com o app fechado já vem.
+ */
+let reabrindo: Promise<ImportResult | undefined> | undefined
+async function reabrirBuild(): Promise<ImportResult | undefined> {
+  if (!builds || !engine) throw new Error(engineStatus.message ?? 'motor não está pronto')
+  if (buildLoaded && builds.currentSource) return { summary: await engine.request('summary', {}), source: builds.currentSource }
+  const g = ultimaBuild().ler()
+  const file = g ? (g.source.kind === 'arquivo-pob' ? g.source.file : undefined) : settings.get().pobBuildFile
+  if (file) {
+    const agora = await readFile(file, 'utf8').catch(() => undefined)
+    if (agora !== undefined && agora !== g?.importedXml) return loadPobFile(file, false)
+    if (!g) return undefined // só o caminho lembrado e o arquivo não está mais lá
+  }
+  if (!g) return undefined
+  const r = await afterImport(await builds.restaurar(g))
+  log(`build reaberta (${g.source.kind})`)
+  if (g.source.kind !== 'montada' && g.xml === g.importedXml) await historico.importou(r)
+  return r
+}
+
 /** Arquivo escolhido pela pessoa: só fica lembrado (tecla de atualizar) depois que abriu. */
 async function abrirPobFile(file: string): Promise<ImportResult> {
   const r = await loadPobFile(file, false)
@@ -799,7 +828,7 @@ async function refreshFromKey(): Promise<void> {
   const r = await refreshPobFile()
   const s = r.ok ? r.value.summary : undefined
   overlay.showSeal(r.ok
-    ? { verdict: 'igual', title: 'Personagem atualizado', lines: [`${s?.className ?? ''} ${s?.ascendancy ?? ''} · nível ${s?.level ?? 'sem dado'}`.trim(), `DPS ${s?.stats.CombinedDPS !== undefined ? Math.round(s.stats.CombinedDPS).toLocaleString('pt-BR') : 'sem dado'} · vida ${s?.stats.Life ?? 'sem dado'}`], ttlMs: sealTtl() }
+    ? { verdict: 'igual', title: 'Personagem atualizado', lines: [`${classeTxt(s)} · nível ${s?.level ?? 'sem dado'}`.trim(), `dano/s ${s?.stats.CombinedDPS !== undefined ? Math.round(s.stats.CombinedDPS).toLocaleString('pt-BR') : 'sem dado'} · vida ${s?.stats.Life ?? 'sem dado'}`], ttlMs: sealTtl() }
     : { verdict: 'erro', lines: [r.error], ttlMs: sealTtl() })
 }
 
@@ -2168,6 +2197,13 @@ if (firstInstance) app.whenReady().then(() => {
     const file = pick.filePaths[0]
     if (pick.canceled || !file) return undefined
     try { return { ok: true, value: await abrirPobFile(file) } } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  ipcMain.handle('build:reabrir', async (): Promise<Result<ImportResult | undefined>> => {
+    reabrindo ??= reabrirBuild().finally(() => { reabrindo = undefined })
+    try { return { ok: true, value: await reabrindo } } catch (err) {
+      log(`ERRO reabrir a última build: ${(err as Error).message}`)
+      return { ok: false, error: `não deu para reabrir a última build: ${(err as Error).message}` }
+    }
   })
   ipcMain.handle('build:refreshPobFile', () => refreshPobFile())
   // U3 (assistente da primeira vez): os arquivos de build mais novos da pasta padrão do PoB (PoE2), para escolher sem procurar

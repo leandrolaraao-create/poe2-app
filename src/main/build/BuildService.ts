@@ -2,6 +2,7 @@ import type { BuildSummary, EngineCommands, EnemyType, SkillList } from '@shared
 import type { BuildSource } from '@shared/ipc'
 import type { EngineProcess } from '../engine/EngineProcess'
 import { decodePobCode } from './pobCode'
+import type { BuildGuardada } from './UltimaBuild'
 
 /** Guarda a build atual e de onde ela veio (a tela sempre mostra a origem). */
 export class BuildService {
@@ -12,7 +13,26 @@ export class BuildService {
   importedXml?: string
   private importedSource?: BuildSource
 
+  /** a build mudou (importar, montar, equipar, voltar): o app guarda para reabrir */
+  aoMudar?: () => void
+
   constructor(private readonly engine: EngineProcess) {}
+
+  /** o que guardar para reabrir o app com a mesma build */
+  get guardada(): BuildGuardada | undefined {
+    if (!this.lastXml || !this.source) return undefined
+    return { xml: this.lastXml, source: this.source, importedXml: this.importedXml, importedSource: this.importedSource }
+  }
+
+  /** abre a build guardada da última vez, com a origem e a data que ela tinha */
+  async restaurar(g: BuildGuardada): Promise<{ summary: BuildSummary; source: BuildSource }> {
+    const summary = await this.engine.request('load_xml', { xml: g.xml, name: 'reaberta' })
+    this.lastXml = g.xml
+    this.source = g.source
+    this.importedXml = g.importedXml
+    this.importedSource = g.importedSource
+    return { summary, source: g.source }
+  }
 
   /** Plano B: código de exportação do PoB colado pelo usuário. */
   async importPobCode(code: string): Promise<{ summary: BuildSummary; source: BuildSource }> {
@@ -20,6 +40,7 @@ export class BuildService {
     const summary = await this.engine.request('load_xml', { xml, name: 'importada' })
     this.lastXml = this.importedXml = xml
     this.source = this.importedSource = { kind: 'codigo-pob', importedAt: new Date().toISOString() }
+    this.aoMudar?.()
     return { summary, source: this.source }
   }
 
@@ -28,6 +49,7 @@ export class BuildService {
     const summary = await this.engine.request('load_xml', { xml, name: 'arquivo' })
     this.lastXml = this.importedXml = xml
     this.source = this.importedSource = { kind: 'arquivo-pob', file, importedAt: new Date().toISOString() }
+    this.aoMudar?.()
     return { summary, source: this.source }
   }
 
@@ -36,6 +58,7 @@ export class BuildService {
     const summary = await this.engine.request('load_xml', { xml, name: 'guia' })
     this.lastXml = this.importedXml = xml
     this.source = this.importedSource = { kind: 'arquivo-build', file, level, importedAt: new Date().toISOString() }
+    this.aoMudar?.()
     return { summary, source: this.source }
   }
 
@@ -44,6 +67,7 @@ export class BuildService {
     const summary = await this.engine.request('load_character_json', { json })
     this.source = this.importedSource = { kind, characterName, importedAt: new Date().toISOString() }
     this.lastXml = this.importedXml = (await this.engine.request('export_xml', {})).xml
+    this.aoMudar?.()
     return { summary, source: this.source }
   }
 
@@ -66,6 +90,7 @@ export class BuildService {
     const summary = await this.engine.request('equip', { raw, slot })
     // os motores separados (gemas, árvore, itens automáticos) partem daqui: sem isto usariam o item antigo
     this.lastXml = (await this.engine.request('export_xml', {})).xml
+    this.aoMudar?.()
     return summary
   }
 
@@ -88,7 +113,8 @@ export class BuildService {
 
   private async depoisDeMontar(summary: BuildSummary, base: string): Promise<{ summary: BuildSummary; source: BuildSource }> {
     this.lastXml = (await this.engine.request('export_xml', {})).xml
-    this.source = { kind: 'montada', base, importedAt: new Date().toISOString() }
+    this.source = { kind: 'montada', base, importedAt: new Date().toISOString(), importada: !!this.importedXml }
+    this.aoMudar?.()
     return { summary, source: this.source }
   }
 
@@ -98,6 +124,7 @@ export class BuildService {
     const summary = await this.engine.request('load_xml', { xml: this.importedXml, name: 'importada' })
     this.lastXml = this.importedXml
     this.source = this.importedSource
+    this.aoMudar?.()
     return { summary, source: this.source }
   }
 

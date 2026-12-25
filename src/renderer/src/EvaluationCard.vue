@@ -3,7 +3,7 @@ import { notaConta, notaCurta } from '@shared/nota'
 import { linhasParalelo } from '@shared/paralelo'
 import { DESTINO_ICONE, DESTINO_LABEL } from '@shared/bolsa'
 import { linhaAlvo } from '@shared/compraAlvo'
-import { gameNum } from '@shared/numFormat'
+import { gameNumPar } from '@shared/numFormat'
 import { gemPt } from '@shared/gemNames'
 import type { EvaluationRecord } from '@shared/ipc'
 import { describeBreak, ELEMENT_PT, useNote, type Delta } from '@shared/evaluate'
@@ -15,12 +15,13 @@ import { idade, type TradeResultado } from '@shared/tradeLink'
 import { ref } from 'vue'
 
 const props = defineProps<{ record: EvaluationRecord }>()
-type Ask = (stat: ExplainStat, item?: { raw: string; slot: string }, contexto?: string) => void
+type Ask = (stat: ExplainStat, item?: { raw: string; slot: string }, contexto?: string, mostrado?: number) => void
 const ask = inject<Ask>('ask', () => undefined)
 const EXPLAINABLE = new Set<string>(['CombinedDPS', 'Life', 'EnergyShield', 'Mana', 'Spirit', 'ManaRegenRecovery', 'FireResist', 'ColdResist', 'LightningResist', 'ChaosResist'])
 function why(stat: string, slot: string): void {
   if (!props.record.pobRaw || !EXPLAINABLE.has(stat)) return
-  ask(stat as ExplainStat, { raw: props.record.pobRaw, slot }, `com ${props.record.itemName ?? 'o item'} no lugar de ${SLOT_PT[slot] ?? slot}`)
+  const mostrado = stat === 'CombinedDPS' ? props.record.evaluation?.slots.find((s) => s.slot === slot)?.dps.after : undefined
+  ask(stat as ExplainStat, { raw: props.record.pobRaw, slot }, `com ${props.record.itemName ?? 'o item'} no lugar de ${SLOT_PT[slot] ?? slot}`, mostrado)
 }
 
 const nf = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 })
@@ -32,7 +33,8 @@ function fmt(d: Delta, suffix = ''): string {
   const pct = d.pct !== undefined && Math.abs(diff) > 0 ? ` (${sign}${nf.format(Math.abs(d.pct))}%)` : ''
   // modificador do PoB (ex.: velocidade de movimento 1,42 = 142%): mostra como multiplicador, sem arredondar para 1
   if (d.key === 'EffectiveMovementSpeedMod') return `×${nf2.format(d.before)} → ×${nf2.format(d.after)}${pct}`
-  return `${gameNum(d.before)}${suffix} → ${gameNum(d.after)}${suffix}${pct}`
+  const [antes, depois] = gameNumPar(d.before, d.after)
+  return `${antes}${suffix} → ${depois}${suffix}${pct}`
 }
 /** linha que não muda fica escondida (DPS sempre aparece; "sem dado" também, para não sumir em silêncio) */
 const changed = (d: Delta) => d.before === undefined || d.after === undefined || Math.abs(d.diff ?? 0) > 1e-6

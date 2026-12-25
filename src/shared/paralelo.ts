@@ -343,7 +343,7 @@ export async function runPassosGuia(req: PassosReq, p: { tracks: Track[]; pesos:
       out.push({ id, tipo, titulo, detalhe, metasAntes: b0.batidas, metasDepois: b0.batidas, metasTotal: b0.total, aproxima: 0, erro: limpo((err as Error).message) })
     } finally { await req('load_xml', { xml: xml0 }) }
   }
-  for (const it of p.dif.itens) await medir(`guia-item:${it.slot}`, 'item', `${slotPt(it.slot)}: ${it.name} (do guia)`, [it.meu ? `no lugar do seu ${it.meu}` : 'você não tem item nesse lugar'], () => req('equip', { raw: it.raw, slot: it.slot }))
+  for (const it of p.dif.itens) await medir(`guia-item:${it.slot}`, 'item', `${slotPt(it.slot)}: ${it.name.replace(/^Item do guia, /, '')} (do guia)`, [it.meu ? `no lugar do seu ${it.meu}` : 'você não tem item nesse lugar'], () => req('equip', { raw: it.raw, slot: it.slot }))
   if (p.dif.arvore) {
     const a = p.dif.arvore
     await medir('guia-arvore', 'arvore', 'Árvore do guia desta etapa', [`${a.entram} nó(s) entram e ${a.saem} saem (respec)`], () => req('tree_set', { nodes: a.nodes }))
@@ -375,8 +375,8 @@ export function juntarProximos(passos: PassoGuia[], melhorias: Melhoria[]): Prox
 /** linhas do selo do Ctrl+C: nota contra o guia e contra a variação; uma linha de porquê quando discordam */
 export function linhasParalelo(r: ParaleloItem, slotPt: (s: string) => string = (s) => s): string[] {
   const n = (x?: NotaParalelo) => (x && x.nota !== undefined ? `nota ${pctTxt(x.nota)}${x.slot ? ` (${slotPt(x.slot)})` : ''}` : 'sem dado')
-  const out = [`vs guia: ${n(r.guia)}`]
-  out.push(r.variacaoIgual ? 'vs variação: igual ao guia (nenhuma melhoria achada)' : `vs variação: ${n(r.variacao)}`)
+  const out = [`contra o guia: ${n(r.guia)}`]
+  out.push(r.variacaoIgual ? 'contra a variação: igual ao guia (nenhuma melhoria achada)' : `contra a variação: ${n(r.variacao)}`)
   if (r.porque) out.push(r.porque)
   return out
 }

@@ -3596,7 +3596,7 @@ function commands.from_planner(p)
 				local linhas = {}
 				for l in it.additional_text:gmatch("[^\n]+") do linhas[#linhas + 1] = (l:gsub("^%s*%d+%.%s*", "")) end
 				nome = table.remove(linhas, 1)
-				raw = #linhas > 0 and ("Rarity: Rare\nImportado\n" .. nome .. "\n" .. table.concat(linhas, "\n") .. "\n") or ("Rarity: Normal\n" .. nome .. "\n")
+				raw = #linhas > 0 and ("Rarity: Rare\nItem do guia\n" .. nome .. "\n" .. table.concat(linhas, "\n") .. "\n") or ("Rarity: Normal\n" .. nome .. "\n")
 			else
 				faltam[#faltam + 1] = "parte " .. tostring(it.inventory_id) .. ": o arquivo não traz o item"
 			end

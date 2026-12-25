@@ -3,6 +3,7 @@
 // conversores e os pacotes dos dois, cada um medido no PoB sozinho e junto. Não muda a build.
 import { computed, ref } from 'vue'
 import type { SkillRef } from '@shared/ascRank'
+import { numCasas } from '@shared/numFormat'
 import { pctTxt } from '@shared/nota'
 import { nodePt } from '@shared/nodeNames'
 import { gemPt } from '@shared/gemNames'
@@ -142,7 +143,7 @@ async function aplicarGrafo(c: PacoteGrafo): Promise<void> {
           <td>{{ nome(p.conversor) }}</td>
           <td :class="cls(p.junto.dps)">{{ pp(p.junto.dps) }}</td>
           <td :class="cls(p.junto.defesa)">{{ pp(p.junto.defesa) }}</td>
-          <td :class="ehSinergia(p) ? 'ganho' : 'muted'">{{ p.sinergia === undefined ? 'sem dado' : `× ${p.sinergia.toFixed(2)}` }}{{ ehSinergia(p) ? ' (rende mais junto)' : '' }}</td>
+          <td :class="ehSinergia(p) ? 'ganho' : 'muted'">{{ p.sinergia === undefined ? 'sem dado' : `× ${numCasas(p.sinergia, 2)}` }}{{ ehSinergia(p) ? ' (rende mais junto)' : '' }}</td>
           <td class="mini">{{ buracos(p).join('; ') || '—' }}</td>
           <td v-if="props.aplicar"><button :disabled="busy" title="Pega os nós (com o caminho), põe a gema num grupo novo e trava as peças" @click="aplicarPacote(p)">Aplicar e travar</button></td>
         </tr>
