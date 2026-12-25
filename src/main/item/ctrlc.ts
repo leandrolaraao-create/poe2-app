@@ -79,6 +79,8 @@ export interface ShownProps {
 }
 
 export class CtrlCError extends Error {}
+/** o texto não tem o cabeçalho de um item copiado do jogo */
+export class NaoEItemError extends CtrlCError {}
 
 const SEP = /^-{8}\s*$/
 
@@ -241,7 +243,7 @@ export function parseCtrlC(text: string, dict: ModDictionary, bases?: BaseResolv
   const head = sections[0] ?? []
   const cls = head.find((l) => l.replace(/^\uFEFF/, '').startsWith(L.itemClass))
   const rar = head.find((l) => l.startsWith(L.rarity))
-  if (!cls || !rar) throw new CtrlCError('isto não parece o texto de um item copiado do PoE2 (Ctrl+C)')
+  if (!cls || !rar) throw new NaoEItemError('isto não parece o texto de um item copiado do PoE2 (Ctrl+C)')
   item.lang = L.lang
   item.itemClass = cls.replace(/^\uFEFF/, '').slice(L.itemClass.length).trim()
   const rarTxt = rar.slice(L.rarity.length).trim()

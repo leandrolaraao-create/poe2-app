@@ -328,7 +328,7 @@ function stop(): void {
 .marker.d-base { background: #7fb8e8; border-color: #cfe6f8; }
 .marker.d-vender { background: var(--ouro); border-color: var(--ouro-claro); }
 .marker.d-lixo { background: var(--perda); border-color: #ffc2a0; }
-.marker.d-sem-dado, .marker.d-pendente { background: var(--cinza); border-color: var(--pergaminho); }
+.marker.d-sem-preco, .marker.d-sem-dado, .marker.d-pendente { background: var(--cinza); border-color: var(--pergaminho); }
 
 .panel {
   position: absolute; box-sizing: border-box; overflow: hidden; pointer-events: none; display: flex; flex-direction: column;

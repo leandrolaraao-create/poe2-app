@@ -75,6 +75,10 @@ describe('leitura do item', () => {
     }
     expect(ler(anel('+27 to maximum Life\n', `${S}Twice Corrupted\n`)).corrupted).toBe(true)
   })
+  it('texto que não é item é marcado (não entra na bolsa); item que o app não lê continua sendo item', async () => {
+    expect(await ev.evaluateText('lista de compras: leite, pão')).toMatchObject({ ok: false, naoEItem: true })
+    expect((await ev.evaluateText(`Item Class: Rings\nRarity: Rare\nDoom Loop\nBase Que Não Existe\n${S}Item Level: 80\n`)).naoEItem).toBeFalsy()
+  })
   it('escudo em português: a skill concedida não conta como linha sem dado', () => {
     const p = ler(`Classe do Item: Broquéis\nRaridade: Normal\nBroquel de Madeira\n${S}Nível do Item: 80\n${S}Concede Habilidade: Erguer Escudo\n`)
     expect(p.lines.filter((l) => l.status !== 'traduzida')).toEqual([])
