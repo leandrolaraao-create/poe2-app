@@ -185,6 +185,11 @@ async function verInteracoes(): Promise<void> {
   if (r.ok) potInfo.value = r.value
   else potErro.value = r.error
 }
+// estado do inimigo que também protege o personagem: texto do glossário do jogo (KeywordPopups 1.0.1), só informação
+const DEFESA_ESTADO: Record<string, string> = {
+  conditionEnemyPinned: 'inimigo preso não anda, não é movido e não esquiva, e leva Light Stun ao ser preso (dura 3 s).',
+  conditionEnemyPacified: 'inimigo pacificado não causa dano.'
+}
 const potEstados = computed(() => (Array.isArray(potInfo.value?.estados) ? potInfo.value!.estados : []))
 const lista = <T,>(x: T[] | Record<string, never> | undefined): T[] => (Array.isArray(x) ? x : [])
 function openLogs(): void { void window.app.openLogs() }
@@ -825,6 +830,9 @@ onMounted(async () => {
           <template v-else>nada na build depende disso.</template>
           <template v-if="lista(x.fontes).length"> Fonte na build: {{ [...new Set(lista(x.fontes).map((f) => f.nome))].join(', ') }}.</template>
           <template v-else> <span class="aviso">Sem fonte na build</span>: o número com Potencial conta, mas falta uma peça que produza isso.</template>
+        </div>
+        <div v-for="x in potEstados.filter((y) => DEFESA_ESTADO[y.var] && lista(y.fontes).length)" :key="'def' + x.var" class="interacao muted">
+          Também protege ({{ x.rotulo }}): {{ DEFESA_ESTADO[x.var] }} O PoB não conta isso na defesa, então a nota não muda.
         </div>
       </div>
       <div v-if="danoPartesLista.length" class="mini muted">

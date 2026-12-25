@@ -1041,7 +1041,7 @@ function C2.missoes.linhasAntigas(spec)
 	runCallback("OnFrame") -- conta de novo: "+1 Charm Slot" da missão abre o encaixe na lista de slots
 	return { modo = "linhas", entradas = entradas, motivo = "árvore " .. tostring(spec.treeVersion) .. " não tem nós de missão: as linhas foram para os Custom Modifiers da Configuração" }
 end
-function C2.missoes.converter()
+function C2.missoes.converter(novas)
 	if not C2.missoes.ligado then return nil end
 	local spec = build and build.spec
 	if not (spec and spec.tree and spec.nodes) then return nil end
@@ -1107,6 +1107,17 @@ function C2.missoes.converter()
 			if not feito then out.semNo[#out.semNo + 1] = k:gsub("^quest", "") .. ": " .. v end
 		end
 	end
+	-- 3) build nova feita pelo app (new_build): o 0.26 ligava todas as missões que conhecia; hoje = todas as de linha
+	-- fixa da árvore, inclusive as que a 1.0.1 trouxe (Uhtred's Boon, Medved's Boon, Vorana's Boon). Build salva antes
+	-- não ganha essas (o autor não tinha). Ato sem dado na árvore: a calibração conta como da última parte.
+	if novas then
+		for _, id in ipairs(qr) do
+			local tn = spec.tree.nodes[id]
+			if not usados[id] and tn and not tn.isMultipleChoiceVariant and tn.stats and #tn.stats > 0 then
+				pegar(id, nil, table.concat(tn.stats, " / "), "questNova " .. tostring(tn.name))
+			end
+		end
+	end
 	table.sort(out.semNo)
 	spec:BuildAllDependsAndPaths()
 	build.buildFlag = true
@@ -1116,6 +1127,7 @@ function C2.missoes.converter()
 end
 
 function commands.load_xml(p)
+	C2.grupos.vistos = {}; C2.grupos.principal = nil
 	Inteira.cache = nil
 	assert(type(p.xml) == "string" and #p.xml > 0, "xml vazio")
 	buildLoaded = false
@@ -1451,8 +1463,28 @@ local function painelJogo(o)
 	return { golpe = media, dps = dps and dps > 0 and dps * media / o.AverageHit or nil }
 end
 
+-- Grupo de skill que vem de nó da árvore (ex.: Summon Infernal Hound do Loyal Hellhound): o PoB refaz esses grupos
+-- quando a árvore muda e o número do grupo anda. O app guarda o número que leu; aqui o número lido vira o grupo
+-- de hoje com a mesma origem (global: vale para toda faixa de skills e para a skill principal).
+C2.grupos = { vistos = {} }
+function C2.grupos.anotar()
+	local v = {}
+	local mg = build.skillsTab.socketGroupList[build.mainSocketGroup or 0]
+	if mg then C2.grupos.principal = mg.source and tostring(mg.source):match("^Tree:") and mg.source or nil end
+	for gi, g in ipairs(build.skillsTab.socketGroupList) do v[gi] = g.source or false end
+	C2.grupos.vistos = v
+end
+function C2.grupos.atual(n)
+	n = tonumber(n)
+	local list = build.skillsTab.socketGroupList
+	local quer = n and C2.grupos.vistos[n]
+	if not quer or (list[n] and list[n].source == quer) then return n end
+	for gi, g in ipairs(list) do if g.source == quer then return gi end end
+	return n
+end
 function commands.skills()
 	requireBuild()
+	C2.grupos.anotar()
 	local groups = build.skillsTab.socketGroupList
 	local res = { mainGroup = build.mainSocketGroup, groups = {} }
 	for gi, g in ipairs(groups) do
@@ -1492,9 +1524,11 @@ end
 
 function commands.set_main_skill(p)
 	requireBuild()
-	local g = build.skillsTab.socketGroupList[p.group]
+	local gi = C2.grupos.atual(p.group)
+	local g = build.skillsTab.socketGroupList[gi]
 	assert(g, "grupo de skill inexistente")
-	build.mainSocketGroup = p.group
+	build.mainSocketGroup = gi
+	C2.grupos.principal = g.source and tostring(g.source):match("^Tree:") and g.source or nil
 	if p.active then g.mainActiveSkill = p.active end
 	build.buildFlag = true
 	runCallback("OnFrame")
@@ -2710,8 +2744,9 @@ end
 local function validTracks(p)
 	local tracks = {}
 	for _, t in ipairs(p.tracks or {}) do
-		local g = build.skillsTab.socketGroupList[t.group]
-		if g and g.enabled ~= false then tracks[#tracks + 1] = { group = t.group, active = t.active } end
+		local gi = C2.grupos.atual(t.group)
+		local g = build.skillsTab.socketGroupList[gi]
+		if g and g.enabled ~= false then tracks[#tracks + 1] = { group = gi, active = t.active } end
 	end
 	return tracks
 end
@@ -2891,6 +2926,15 @@ end
 local function refresh()
 	build.buildFlag = true
 	runCallback("OnFrame")
+	-- skill principal que vem de nó: se a árvore mudou e o PoB refez o grupo (objeto novo), volta para ele
+	local quer = C2.grupos.principal
+	local list = build.skillsTab.socketGroupList
+	local mg = list[build.mainSocketGroup or 0]
+	if quer and not (mg and mg.source == quer) then
+		for gi, g in ipairs(list) do
+			if g.source == quer then build.mainSocketGroup = gi; build.buildFlag = true; runCallback("OnFrame"); break end
+		end
+	end
 	return commands.summary()
 end
 
@@ -2914,6 +2958,7 @@ end
 
 -- Build vazia (classe, ascensão, nível), como "New" no PoB.
 function commands.new_build(p)
+	C2.grupos.vistos = {}; C2.grupos.principal = nil
 	buildLoaded = false
 	newBuild()
 	finishLoad()
@@ -2929,7 +2974,7 @@ function commands.new_build(p)
 	pcall(commands.set_config, { name = "enemyIsBoss", value = "None" })
 	-- PoB 0.28: a build do zero ganha as recompensas de missão que o PoB 0.26 ligava por padrão
 	C2.missoes.ultima = nil
-	pcall(C2.missoes.converter)
+	pcall(C2.missoes.converter, true)
 	commands.set_level(p)
 	return refresh()
 end
@@ -3029,6 +3074,7 @@ end
 -- Grupos de gemas com cada gema (o que a tela de montagem mostra).
 function commands.gem_groups()
 	requireBuild()
+	C2.grupos.anotar()
 	local out = {}
 	for gi, g in ipairs(build.skillsTab.socketGroupList) do
 		local gems = {}
@@ -3456,7 +3502,8 @@ function commands.tree_state()
 	local attrs = {}
 	for _, n in pairs(spec.nodes) do
 		if n.isAttribute and n.options then
-			for i, o in ipairs(n.options) do attrs[i] = { name = o.dn or o.name, stats = o.sd or {} } end
+			-- liberada = o PoB deixa escolher agora (as 3 da 1.0.1 pedem o nó que libera)
+			for i, o in ipairs(n.options) do attrs[i] = { name = o.dn or o.name, stats = o.sd or {}, liberada = attrOptionUnlocked(spec, o) } end
 			break
 		end
 	end
@@ -3577,7 +3624,11 @@ function commands.tree_gains(p)
 				res.nodes[#res.nodes + 1] = { id = id, op = "remove", refund = n, refundAsc = nAsc, dependents = dep,
 					after = pickStats(runCalc(ov).player.output), dps = dpsPorSkill(tracks, ov) }
 			elseif node.path and node.pathDist then
-				local opts = node.isAttribute and { 1, 2, 3 } or { false }
+				local opts = { false }
+				if node.isAttribute and node.options then
+					opts = {}
+					for i2, o in ipairs(node.options) do if attrOptionUnlocked(spec, o) then opts[#opts + 1] = i2 end end
+				end
 				for _, idx in ipairs(opts) do
 					local add, path = {}, {}
 					for _, n in ipairs(node.path) do
@@ -3611,7 +3662,7 @@ function commands.tree_alloc(p)
 	end
 	-- a escolha também vale para os nós de atributo do caminho (o PoB usa spec.attributeIndex ao pegar)
 	if idx then
-		assert(idx >= 1 and idx <= 3, "atributo desconhecido")
+		assert(idx >= 1 and idx <= 6, "atributo desconhecido")
 		spec.attributeIndex = idx
 	end
 	spec:AllocNode(node)
@@ -3792,7 +3843,8 @@ function commands.tree_auto_step(p)
 	table.sort(comAttr, function(a, b) local sa, sb = score(a), score(b); return sa > sb or (sa == sb and a.id < b.id) end)
 	for i = 1, math.min(20, #comAttr) do
 		local c = comAttr[i]
-		for idx = 1, 3 do if idx ~= cur then eval(c.id, spec.nodes[c.id], idx) end end
+		-- as 6 opções da 1.0.1 (Dano/Defesas/Eficiência de custo só com o nó que libera, ex.: Traveller's Wisdom)
+		for idx, o in ipairs(spec.nodes[c.id].options or {}) do if idx ~= cur and attrOptionUnlocked(spec, o) then eval(c.id, spec.nodes[c.id], idx) end end
 	end
 	local pick, modo = bestMeta, "meta"
 	if not pick then
@@ -6417,7 +6469,12 @@ function commands.tree_model(p)
 					if not fixos[id] and not e.ws then e.sem = med(calcComX(tracks, { removeNodes = { [node] = true } }).player.output) end
 				elseif node.isAttribute and node.options then
 					e.opcoes = {}
-					for idx = 1, 3 do e.opcoes[idx] = med(calcComX(tracks, { addNodes = { [attrCopy(node, idx)] = true } }).player.output) end
+					-- opções liberadas, em ordem (as travadas da 1.0.1 ficam no fim da lista do PoB: para no 1º travado,
+					-- a lista segue sem buraco)
+					for idx, o in ipairs(node.options) do
+						if not attrOptionUnlocked(spec, o) then break end
+						e.opcoes[idx] = med(calcComX(tracks, { addNodes = { [attrCopy(node, idx)] = true } }).player.output)
+					end
 				elseif node.sd and #node.sd > 0 then
 					e.com = med(calcComX(tracks, { addNodes = { [node] = true } }).player.output)
 				end
@@ -7327,7 +7384,9 @@ end
 			if #missoes == 0 and conv then
 				local lista2 = {}
 				for _, e2 in ipairs(conv.modo == "nos" and conv.nos or conv.entradas or {}) do
-					local ato = tonumber(tostring(e2.chave or ""):match("^questAct (%d+)")) or (tostring(e2.chave or ""):match("^questInterlude") and 5) or nil
+					local ch2 = tostring(e2.chave or "")
+					-- questNova = missão da 1.0.1 sem ato na árvore: sai em todo corte (conta como da última parte)
+					local ato = tonumber(ch2:match("^questAct (%d+)")) or (ch2:match("^questInterlude") and 5) or (ch2:match("^questNova") and 6) or nil
 					if ato then lista2[#lista2 + 1] = { e = e2, ato = ato } end
 				end
 				for ate = 0, 4 do

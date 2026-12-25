@@ -69,4 +69,17 @@ describe.skipIf(!hasTestEngine() || temCaixasDeMissao)('recompensas de missão n
     expect(c.missoesConvertidas).toBeUndefined()
     expect(c.stats.Life).toBe(old.Life)
   }, 300000)
+  it('build nova do app (árvore 1_0): pega também as missões que a 1.0.1 trouxe (Uhtred, Medved, Vorana) e o PoB sozinho dá o mesmo', async () => {
+    const c = await req(com, 'classes', {})
+    const sorc = c.classes.find((x: any) => x.name === 'Sorceress')
+    const s = await req(com, 'new_build', { classId: sorc.id, ascendClassId: sorc.ascendancies[0].id, level: 90 })
+    const conv = s.missoesConvertidas
+    expect(conv?.modo).toBe('nos')
+    const nomes = conv.nos.map((n: any) => n.nome)
+    for (const n of ["Uhtred's Boon", "Medved's Boon", "Vorana's Boon"]) expect(nomes).toContain(n)
+    expect(conv.nos.length).toBe(12)
+    const o = pobOficial((await req(com, 'export_xml', {})).xml)
+    for (const k of ['Life', 'Mana', 'Spirit', 'FireResist', 'ColdResist', 'LightningResist']) expect(same(s.stats[k], o[k]!), k).toBe(true)
+    // build salva antes (Raxx) continua sem as 3 novas
+  }, 300000)
 })
