@@ -296,6 +296,7 @@ export interface EngineCommands {
   potencial_info: { params: { data?: string; dataPath?: string }; result: PotencialInfo }
   /** E5a: detector de pacotes (só leitura) */
   pacotes_empalamento: { params: { tracks?: { group: number; active: number }[]; minDano?: number; minDefesa?: number; maxMedidas?: number; maxCards?: number }; result: import('./pacotes').PacotesGrafoResult & { motivo?: string } }
+  pacotes_soma: { params: { tracks?: { group: number; active: number }[]; minDano?: number; minDefesa?: number; maxMedidas?: number; maxCards?: number; porGema?: number }; result: import('./pacotes').PacotesGrafoResult & { motivo?: string } }
   pacotes_grafo: { params: { tracks?: { group: number; active: number }[]; condData?: string; minDano?: number; minDefesa?: number; maxMedidas?: number; maxCards?: number }; result: import('./pacotes').PacotesGrafoResult }
   pacotes: { params: { tracks: { group: number; active: number }[]; maxPecas?: number }; result: import('./pacotes').PacotesResult }
   /** varredura por mecânica (únicos até o nível e nós que tocam as mecânicas da skill X), só leitura */

@@ -1776,6 +1776,11 @@ if (firstInstance) app.whenReady().then(() => {
         const imp = await engine.request('pacotes_empalamento', { tracks, minDano: num(minDano), minDefesa: num(minDefesa) })
         juntarPacotesGrafo(r, imp)
       } catch (err) { log(`pacotes_empalamento: ${(err as Error).message}`) }
+      // 0.1.111: cartão "segunda skill que soma" (Build inteira): lacaio, totem ou skill persistente que a build não tem
+      try {
+        const soma = await engine.request('pacotes_soma', { tracks, minDano: num(minDano), minDefesa: num(minDefesa) })
+        juntarPacotesGrafo(r, soma)
+      } catch (err) { log(`pacotes_soma: ${(err as Error).message}`) }
       return { ok: true, value: r }
     } catch (err) { return { ok: false, error: (err as Error).message } }
   })

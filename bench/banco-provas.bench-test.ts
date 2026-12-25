@@ -98,6 +98,18 @@ it('banco de provas', async () => {
     const doNo = /^Tree:(\d+)$/.exec(principal.source ?? '')
     if (doNo) await req('tree_alloc', { id: Number(doNo[1]) })
     else await req('gem_group_set', { gems: ativas.map((m: any) => ({ id: m.id, level: m.level, quality: Math.min(20, m.quality ?? 0) })) })
+    // 0.1.112: a parte da skill que o criador escolheu no PoB (StatSetIndex; ex.: Poisonburst Arrow na parte "Poison
+    // Burst", só veneno) vai também para a gema que o app recria. Sem isso o app media outra parte (o golpe da flecha) e a
+    // comparação misturava as duas (Monge: 1813%). Mesma regra dos dois lados.
+    const partes = [...xml.matchAll(/<Gem [^>]*skillId="([^"]+)"[^>]*>\s*<StatSetIndex index="(\d+)" grantedEffect="([^"]+)"\/>/g)]
+    if (!doNo && partes.length) {
+      let x = (await req('export_xml', {})).xml as string
+      for (const [, skillId, idx, ge] of partes) {
+        x = x.replace(new RegExp(`(<Gem [^>]*skillId="${skillId}"[^>]*?)\\s*/>`, 'g'), `$1><StatSetIndex index="${idx}" grantedEffect="${ge}"/></Gem>`)
+      }
+      await req('load_xml', { xml: x })
+      LOG(`${d.nome}: parte da skill do criador mantida (${partes.map((m) => `${m[1]} = ${m[2]}`).join(', ')})`)
+    }
     const gg = await req('gem_groups', {})
     const grupo = doNo ? gg.groups.find((g: any) => g.source === principal.source).index : gg.groups.filter((g: any) => !g.source).at(-1).index
     const sk = await req('skills', {})
@@ -168,7 +180,24 @@ it('banco de provas', async () => {
     const min = Math.round((Date.now() - t0) / 6000) / 10
     LOG(`${d.nome}: app ${JSON.stringify(app)} em ${min} min`)
     writeFileSync(resolve(OUT, `${d.nome}-app.xml`), (await req('export_xml', {})).xml)
-    linhas.push({ nome: d.nome, cega: !!d.cega, arvore: tv.atual, ref, app, refJogo, appJogo, condicoesJogo: d.condicoesJogo ?? [], min, pacote,
+    // 0.1.111: cartão "segunda skill que soma" (Build inteira). O app só sugere; aqui mede o que dá se a pessoa clicar
+    // no primeiro cartão, à parte (a linha do app fica sem o clique)
+    let clique: { cartao: string; n: Awaited<ReturnType<typeof numeros>> } | undefined
+    try {
+      const xmlApp = (await req('export_xml', {})).xml as string
+      const ps = await req('pacotes_soma', { tracks, minDano: 0, minDefesa: 0 })
+      const c = ps.pacotes?.[0]
+      if (c) {
+        const gema = c.pecas.find((x: any) => x.tipo === 'gema')
+        await req('gem_group_set', { gems: gema.gemas.map((g: any) => ({ id: g.id, level: g.level ?? 1, quality: g.quality ?? 0 })) })
+        await acharGrupo()
+        clique = { cartao: c.pecas.map((x: any) => `${x.nome} ${x.nivel}`).join(' + '), n: await numeros() }
+        LOG(`${d.nome}: com o cartão "${clique.cartao}" clicado: ${JSON.stringify(clique.n)}`)
+        await req('load_xml', { xml: xmlApp })
+        await acharGrupo()
+      } else LOG(`${d.nome}: nenhum cartão de segunda skill que soma${ps.motivo ? ` (${ps.motivo})` : ''}`)
+    } catch (err) { LOG(`${d.nome}: cartão da segunda skill falhou: ${(err as Error).message}`) }
+    linhas.push({ nome: d.nome, cega: !!d.cega, arvore: tv.atual, ref, app, refJogo, appJogo, condicoesJogo: d.condicoesJogo ?? [], min, pacote, clique,
       grupos: (await req('gem_groups', {})).groups.map((g: any) => g.gems.map((m: any) => m.name).join(' + ')) })
   }
   const pct = (a: number | null, b: number | null) => (a != null && b ? Math.round((a / b) * 100) + '%' : 'sem dado')
@@ -184,6 +213,11 @@ it('banco de provas', async () => {
     for (const l of comJogo) md += `- ${l.nome}: ${l.condicoesJogo.join(', ')}\n`
     md += '\n| Build | Medida | Referência | App | App/Ref |\n|---|---|---|---|---|\n'
     for (const l of comJogo) for (const k of CHAVES) md += `| ${l.nome} | ${k} | ${f(l.refJogo[k])} | ${f(l.appJogo[k])} | ${k === 'SpiritUnreserved' ? '' : pct(l.appJogo[k], l.refJogo[k])} |\n`
+  }
+  const comClique = linhas.filter((l) => l.clique)
+  if (comClique.length) {
+    md += '\n## Se a pessoa clicar no cartão da segunda skill que soma (Build inteira)\n\n| Build | Cartão | Dano ref | Dano app + cartão | % | Sobrev. app + cartão |\n|---|---|---|---|---|---|\n'
+    for (const l of comClique) md += `| ${l.nome} | ${l.clique!.cartao} | ${f(l.ref.CombinedDPS)} | ${f(l.clique!.n.CombinedDPS)} | ${pct(l.clique!.n.CombinedDPS, l.ref.CombinedDPS)} | ${f(l.clique!.n.EHPSurvivalTime)} |\n`
   }
   writeFileSync(resolve(OUT, 'tabela.md'), md)
   writeFileSync(resolve(OUT, 'resultado.json'), JSON.stringify(linhas, null, 1))

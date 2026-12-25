@@ -960,6 +960,7 @@ do
 		return (tipos:find("Triggered", 1, true) or tipos:find("Persistent", 1, true) or tipos:find("OngoingSkill", 1, true) or tipos:find("CreatesMinion", 1, true)
 			or (flags and (flags.minion or flags.totem or flags.trap or flags.mine or flags.ballista))) and true or false
 	end
+	Inteira.ehPropria = ehPropria
 	-- grupos de dano (fora a principal), refeitos só quando as gemas mudam
 	local function gruposDeDano(override, principal)
 		local sig = assinatura() .. "|" .. tostring(principal)
@@ -6198,6 +6199,166 @@ do
 	local function ataca(ge)
 		local st, mst = ge.skillTypes or {}, ge.minionSkillTypes or {}
 		return (st[SkillType.Attack] or mst[SkillType.Attack]) and true or false
+	end
+	-- 0.1.111: cartão "skill que soma" (Build inteira). O otimizador monta a skill principal e os apoios; uma segunda skill
+	-- de dano que não divide o tempo com a principal (lacaio persistente, totem, skill persistente; as que a Build inteira
+	-- soma, regra única Inteira.ehPropria) ele não acrescenta sozinho. Este cartão mede cada gema dessas que a build ainda
+	-- não tem (usável no nível e com os atributos de agora) num grupo novo, e as melhores ganham até 2 suportes que o PoB
+	-- aplica nela. Regras de desenho-pacotes (Leandro 24/12): até 3 peças, mesma régua de metas, só aplica no clique.
+	-- Recusa gema que o PoB desliga, que deixa o Spirit negativo ou que aumenta a falta de atributo. Só leitura.
+	function commands.pacotes_soma(p)
+		requireBuild()
+		local tracks = validTracks(p)
+		if not tracks[1] and build.mainSocketGroup then
+			local g = build.skillsTab.socketGroupList[build.mainSocketGroup]
+			if g then tracks = { { group = build.mainSocketGroup, active = g.mainActiveSkill or 1 } } end
+		end
+		assert(tracks[1], "escolha a skill X")
+		local vazio = { pacotes = {}, cortados = { dano = 0, defesa = 0 }, minDano = 100, minDefesa = 100, medidas = 0, estadosOlhados = 0 }
+		if not Inteira.on then vazio.motivo = "ligue a Build inteira (a segunda skill só soma nela)"; return vazio end
+		local minDano = tonumber(p and p.minDano) or 100
+		local minDefesa = tonumber(p and p.minDefesa) or 100
+		local porGema = math.floor(tonumber(p and p.porGema) or 4)
+		local maxMedidas = math.floor(tonumber(p and p.maxMedidas) or 400)
+		local maxCards = math.floor(tonumber(p and p.maxCards) or 3)
+		local groups = build.skillsTab.socketGroupList
+		local charLevel = build.characterLevel or 1
+		local potAntes = Pot.on
+		local medidas = 0
+		local ok, res = pcall(function()
+			Pot.on = false
+			local base = calcComX(tracks)
+			local bOut = base.player.output
+			local bD, bF, bReq = dpsOf(base), defesaDe(bOut), C2.faltaAtributo(bOut)
+			Pot.on = true
+			local okT, baseT = pcall(calcComX, tracks)
+			Pot.on = false
+			local bDT = okT and dpsOf(baseT) or nil
+			local attrs = { Str = bOut.Str, Dex = bOut.Dex, Int = bOut.Int }
+			local supLevel = math.min(5, maxSkillGemLevel(charLevel))
+			local presentes = {}
+			for _, g in ipairs(groups) do
+				if g.enabled ~= false then for _, gem in ipairs(g.gemList or {}) do if gem.gemId then presentes[gem.gemId] = true end end end
+			end
+			-- mede o grupo novo; devolve a medida e a skill ativa dele (para saber que suportes o PoB aplica)
+			local function medir(gemas, tudo)
+				medidas = medidas + 1
+				local g = { enabled = true, label = "", gemList = {}, mainActiveSkill = 1, mainActiveSkillCalcs = 1 }
+				for _, x in ipairs(gemas) do g.gemList[#g.gemList + 1] = buffGemOf(x.id, data.gems[x.id], x.nivel) end
+				groups[#groups + 1] = g
+				local gi = #groups
+				local okP = pcall(function() build.skillsTab:ProcessSocketGroup(g) end)
+				Pot.on = tudo and true or false
+				local okM, env = false, nil
+				if okP then okM, env = pcall(calcComX, tracks) end
+				Pot.on = false
+				local ativa, desligada = nil, false
+				if okM then
+					for _, as in ipairs(env.player.activeSkillList or {}) do
+						if as.socketGroup == g then
+							if as.disableReason then desligada = true end
+							ativa = ativa or as
+						end
+					end
+				end
+				for i = #groups, 1, -1 do if groups[i] == g then table.remove(groups, i) end end
+				if not okM or desligada then return nil end
+				local o = env.player.output
+				local parte
+				for _, pt in ipairs(o.BuildInteira and o.BuildInteira.partes or {}) do
+					if pt.grupo == gi and pt.soma then parte = (parte or 0) + pt.dps end
+				end
+				return { dps = pctOf(tudo and bDT or bD, dpsOf(env)), defesa = pctOf(bF, defesaDe(o)), spiritLivre = finito(o.SpiritUnreserved),
+					manaLivre = finito(o.ManaUnreserved), falta = C2.faltaAtributo(o), dpsSeg = finito(dpsOf(env)), golpes = finito(defesaDe(o)),
+					parte = parte }, ativa
+			end
+			-- 1) gemas ativas que a build inteira soma (pelos tipos da própria gema), usáveis no nível e com os atributos de agora
+			local cands, sups = {}, {}
+			for id, gd in pairs(data.gems) do
+				local ge = gd.grantedEffect
+				if ge and not ge.hidden and gd.name and (gd.Tier or 0) >= 1 and not presentes[id] then
+					local info = gemInfo(id, gd, charLevel, attrs, supLevel)
+					if info.usable then
+						if ge.support then
+							sups[#sups + 1] = { id = id, nome = gd.name, nivel = info.level, ge = ge }
+						else
+							local st = ge.skillTypes or {}
+							local tipos = {}
+							for nome, tid in pairs(SkillType) do if st[tid] then tipos[#tipos + 1] = nome end end
+							if not st[SkillType.Triggered] and (Inteira.ehPropria(table.concat(tipos, ","), nil) or st[SkillType.SummonsTotem] or st[SkillType.SummonsAttackTotem]) then
+								cands[#cands + 1] = { id = id, nome = gd.name, nivel = info.level }
+							end
+						end
+					end
+				end
+			end
+			table.sort(cands, function(a, b) return a.id < b.id end)
+			table.sort(sups, function(a, b) return a.id < b.id end)
+			local function aceita(m)
+				return m and m.dps and m.dps > 0 and (m.parte or 0) > 0 and (m.falta or 0) <= bReq + 1e-9
+					and (m.spiritLivre == nil or m.spiritLivre >= 0)
+			end
+			local sozinhas = {}
+			for _, a in ipairs(cands) do
+				if medidas >= maxMedidas then break end
+				local m, ativa = medir({ a })
+				if aceita(m) then a.m = m; a.ativa = ativa; sozinhas[#sozinhas + 1] = a end
+			end
+			table.sort(sozinhas, function(a, b) return a.m.dps > b.m.dps or (a.m.dps == b.m.dps and a.id < b.id) end)
+			while #sozinhas > porGema do table.remove(sozinhas) end
+			-- 2) até 2 suportes que o PoB aplica na skill nova e que aumentam o total
+			local cortados = { dano = 0, defesa = 0 }
+			local cards = {}
+			for _, a in ipairs(sozinhas) do
+				local melhor = { gemas = { a }, m = a.m }
+				local bons = {}
+				for _, sp in ipairs(sups) do
+					if medidas >= maxMedidas then break end
+					if a.ativa and calcLib.canGrantedEffectSupportActiveSkill(sp.ge, a.ativa) then
+						local m = medir({ a, sp })
+						if aceita(m) and m.dps > a.m.dps then bons[#bons + 1] = { s = sp, m = m } end
+					end
+				end
+				table.sort(bons, function(x, y) return x.m.dps > y.m.dps or (x.m.dps == y.m.dps and x.s.id < y.s.id) end)
+				if bons[1] then melhor = { gemas = { a, bons[1].s }, m = bons[1].m } end
+				if bons[2] and medidas < maxMedidas then
+					local gemas = { a, bons[1].s, bons[2].s }
+					local m = medir(gemas)
+					if aceita(m) and m.dps > melhor.m.dps then melhor = { gemas = gemas, m = m } end
+				end
+				local m = melhor.m
+				if (100 + m.dps) < minDano then cortados.dano = cortados.dano + 1
+				elseif m.defesa and (100 + m.defesa) < minDefesa then cortados.defesa = cortados.defesa + 1
+				else
+					local tudo = medir(melhor.gemas, true)
+					local lista, todas = {}, {}
+					for _, x in ipairs(melhor.gemas) do todas[#todas + 1] = { id = x.id, level = x.nivel, quality = 0 } end
+					for i, x in ipairs(melhor.gemas) do
+						if i == 1 then
+							lista[#lista + 1] = { tipo = "gema", id = x.id, nome = x.nome, nivel = x.nivel, gemas = todas,
+								motivo = string.format("soma na Build inteira sem dividir o tempo da principal (%.0f de dano/s)", m.parte or 0) }
+						else
+							lista[#lista + 1] = { tipo = "suporte", id = x.id, nome = x.nome, nivel = x.nivel, noGrupoNovo = true,
+								motivo = "o PoB aplica na skill nova e o total sobe" }
+						end
+					end
+					local enc = #melhor.gemas
+					cards[#cards + 1] = { estado = "soma", var = "soma", rotulo = "Segunda skill que soma (Build inteira)", pecas = lista,
+						pontos = 0, encaixes = enc, real = { dps = m.dps, defesa = m.defesa, dpsSeg = m.dpsSeg, golpes = m.golpes, spiritLivre = m.spiritLivre, manaLivre = m.manaLivre },
+						tudoLigado = tudo and { dps = tudo.dps, defesa = tudo.defesa, dpsSeg = tudo.dpsSeg, golpes = tudo.golpes, spiritLivre = tudo.spiritLivre, manaLivre = tudo.manaLivre } or nil,
+						porCusto = m.dps / math.max(1, enc), alternativas = {} }
+				end
+			end
+			table.sort(cards, function(a, b) return a.porCusto > b.porCusto or (a.porCusto == b.porCusto and a.real.dps > b.real.dps) end)
+			while #cards > maxCards do table.remove(cards) end
+			local ms = base.player.mainSkill
+			return { skill = ms and ms.activeEffect and ms.activeEffect.grantedEffect.name, pacotes = cards, cortados = cortados,
+				minDano = minDano, minDefesa = minDefesa, medidas = medidas, limiteMedidas = medidas >= maxMedidas or nil, estadosOlhados = 1 }
+		end)
+		Pot.on = potAntes
+		build.configTab:BuildModList()
+		if not ok then error(res, 0) end
+		return res
 	end
 	function commands.pacotes_empalamento(p)
 		requireBuild()
