@@ -21,6 +21,7 @@ describe.skipIf(!hasTestEngine())('Build inteira e habilitadora', () => {
     const parte = (n: string) => bi.partes.find((p: any) => p.nome === n)
     expect(parte('Comet').soma).toBe(true)
     expect(parte('Comet').dps).toBeGreaterThan(20000)
+    expect(parte('Snap').soma).toBe(true)
     expect(parte('Orb of Storms').soma).toBe(false)
     expect(parte('Firestorm').soma).toBe(false)
     // Heart of Ice: o PoB 0.28 mostra o golpe médio (sem dano por segundo); golpe não entra em soma de dano por segundo
@@ -34,6 +35,23 @@ describe.skipIf(!hasTestEngine())('Build inteira e habilitadora', () => {
     // desligar volta ao número só da principal
     const s2 = (await req('set_build_inteira', { on: false })).summary
     expect(s2.stats.CombinedDPS).toBeCloseTo(so, 0)
+  }, 300000)
+
+  it('skill disparada sem ritmo calculado pelo PoB aparece, mas fica fora da soma', async () => {
+    // Monge: Implosion (Armour Implosion) entrava como se saísse a cada ataque; Bone Shrapnel só dispara ao matar
+    await req('load_xml', { xml: xml('monge-veneno.xml') })
+    const s0 = (await req('set_build_inteira', { on: true })).summary
+    const g = (await req('gem_groups', {})).groups.find((x: any) => x.gems[0]?.name === 'Poisonburst Arrow')
+    const sup = ['ArmourImplosion', 'BoneShrapnel'].map((n) => ({ id: `Metadata/Items/Gems/SkillGem${n}Support`, level: 1 }))
+    await req('support_set', { group: g.index, supports: sup })
+    const s = await req('summary', {})
+    const imp = s.buildInteira.partes.find((p: any) => p.nome === 'Implosion')
+    expect(imp.dps).toBeGreaterThan(0)
+    expect(imp.soma).toBe(false)
+    expect(imp.motivo).toContain('o PoB não calcula')
+    expect(s.buildInteira.partes.find((p: any) => p.nome === 'Bone Shrapnel Explosion')).toBeUndefined()
+    expect(s.stats.CombinedDPS).toBeLessThan(s0.stats.CombinedDPS * 1.5)
+    await req('set_build_inteira', { on: false })
   }, 300000)
 
   it('acompanhar uma skill mede só ela, mesmo com a chave ligada', async () => {
