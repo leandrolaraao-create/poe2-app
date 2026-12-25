@@ -367,7 +367,7 @@ const lista = (l: 'prefixes' | 'suffixes') => (l === 'prefixes' ? 'prefixo' : 's
         </template>
         <div class="opts">
           <button :disabled="busy" @click="aplicar">Aplicar na build</button>
-          <span class="muted mini">Troca os suportes, põe as skills de apoio, os únicos e os moldes no lugar dos itens na build do app (vale no app inteiro; "Voltar à build importada" desfaz).</span>
+          <span class="muted mini">Troca os suportes, põe as skills de apoio, os únicos e os moldes no lugar dos itens na build do app (vale no app inteiro; "Voltar à build importada" desfaz, se você importou uma).</span>
         </div>
       </template>
     </template>

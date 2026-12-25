@@ -44,11 +44,13 @@ const faltas = computed(() => reqs.value.filter((r) => r.falta > 0))
 
     <section v-show="passo === 1">
       <p v-if="!temBuild" class="muted">Primeiro o passo 1: escolha a classe e a habilidade.</p>
+      <p v-else-if="!skills.length" class="muted">Falta a habilidade: volte ao passo 1, escolha uma e clique em Montar.</p>
       <Propagacao v-else :skills="skills" @build="(r) => emit('build', r)" />
     </section>
 
     <section v-show="passo === 2">
       <p v-if="!temBuild" class="muted">Primeiro o passo 1: escolha a classe e a habilidade.</p>
+      <p v-else-if="!skills.length" class="muted">Falta a habilidade: volte ao passo 1, escolha uma e clique em Montar.</p>
       <TreeMapa v-else :skills="skills" @build="(r) => emit('build', r)" />
       <h3>Ascensão</h3>
       <p class="botoes">

@@ -215,7 +215,7 @@ function alternar(t: string): void {
     <h2>Montar build</h2>
     <p class="destaque">
       Monte uma build do zero ou mude a build atual: gemas, itens e nível. Cada mudança é calculada pelo PoB e passa a
-      valer no <b>app inteiro</b> (selo, rankings, otimizador) até você importar de novo ou voltar à build importada.
+      valer no <b>app inteiro</b> (selo, rankings, otimizador) até você importar de novo{{ props.podeVoltar ? ' ou voltar à build importada' : '' }}.
     </p>
     <p class="muted">Foco do dano nas funções automáticas: <b>{{ focoNome(props.foco) }}</b> (muda na aba Critérios).</p>
     <p v-if="error" class="erro">{{ error }}</p>
@@ -238,7 +238,7 @@ function alternar(t: string): void {
         <label>Nível <input v-model.number="newLevel" type="number" min="1" max="100" :disabled="busy" /></label>
         <button :disabled="busy || classId === undefined" @click="criar">Criar build nova</button>
       </div>
-      <p class="muted mini">A build nova substitui a atual no app. "Voltar à build importada" desfaz. Nome da classe em português só quando o jogo tem a tradução oficial; as ascensões ficam em inglês (sem fonte oficial).</p>
+      <p class="muted mini">A build nova substitui a atual no app. <template v-if="props.podeVoltar">"Voltar à build importada" desfaz. </template>Nome da classe em português só quando o jogo tem a tradução oficial; as ascensões ficam em inglês (sem fonte oficial).</p>
       <div v-if="props.hasBuild" class="opts">
         <span class="muted">Agora: {{ props.source }}</span>
         <button v-if="props.podeVoltar" :disabled="busy" @click="voltar">Voltar à build importada</button>
