@@ -182,6 +182,7 @@ function usarColado(): void {
                 <option value="">{{ o.tiers[0]!.t.join(' / ') }}</option>
                 <option v-for="t in o.tiers" :key="t.id" :value="t.id">✔ {{ t.t.join(' / ') }} ou melhor · nível {{ t.l }}</option>
               </select>
+              <span v-if="o.soOsso" class="muted mini">só por osso do Abyss (profanado)</span>
               <span v-if="o.soEssencia" class="muted mini">só por {{ joia ? 'emoção líquida' : 'essência ou liga' }}</span>
               <span v-if="joia && medidaOk" class="mini medida">{{ textoMedida(o.tiers[0]!.id) }}</span>
             </div>
@@ -240,13 +241,18 @@ function usarColado(): void {
 
       <div v-for="k in lista" :key="k.garantida ?? '-'" class="cam" :class="{ on: seguindo(k) }">
         <div class="topo"><strong>{{ k.titulo }}</strong>
-          <span>{{ k.sorte.length ? `${mods.length - k.sorte.length} de ${mods.length} mods garantidos` : 'tudo garantido' }}</span>
+          <span>{{ k.sorte.length || k.osso ? `${mods.length - k.sorte.length - (k.osso ? 1 : 0)} de ${mods.length} mods garantidos` : 'tudo garantido' }}</span>
           <button @click="seguindo(k) ? seguir() : seguir(k)">{{ seguindo(k) ? 'Parar' : 'Acompanhar no jogo' }}</button></div>
         <div class="ver" :class="cor[comparar(k, prontoEx, num(precoBase)).veredito]">{{ comparar(k, prontoEx, num(precoBase)).texto }}</div>
         <table>
           <tbody>
             <tr v-for="p in k.certos" :key="p.nome"><td>{{ p.nome }}</td><td class="n">{{ p.preco !== undefined ? `${numEx(p.preco)} ex` : 'sem dado' }}</td><td class="muted">{{ p.porque }}</td></tr>
             <tr class="soma"><td>Passos certos</td><td class="n">{{ k.custoCerto !== undefined ? `${numEx(k.custoCerto)} ex` : 'sem dado' }}</td><td /></tr>
+            <template v-if="k.osso">
+              <tr><td>{{ k.osso.osso.nome }}</td><td class="n">{{ k.osso.osso.preco !== undefined ? `${numEx(k.osso.osso.preco)} ex` : 'sem dado' }}</td>
+                <td class="muted">1 por item, para <strong>{{ k.osso.texto }}</strong>: esta base aceita {{ k.osso.tipos }} tipos de mod profanado deste lado; o que aparece para escolher é sem dado</td></tr>
+              <tr v-for="p in k.osso.pressagios" :key="p.nome" class="opc"><td>+ {{ p.nome }} (opcional)</td><td class="n">{{ p.preco !== undefined ? `${numEx(p.preco)} ex` : 'sem dado' }}</td><td class="muted">{{ p.porque }}</td></tr>
+            </template>
             <template v-for="s in k.sorte" :key="s.mod">
               <tr><td>{{ s.moeda.nome }}</td><td class="n">{{ s.moeda.preco !== undefined ? `${numEx(s.moeda.preco)} ex` : 'sem dado' }}</td>
                 <td class="muted">por uso, para <strong>{{ s.texto }}</strong>: {{ s.tipos }} tipos de mod podem vir, chance sem dado</td></tr>
@@ -256,7 +262,7 @@ function usarColado(): void {
           </tbody>
         </table>
       </div>
-      <p class="muted mini">Preços em exalted, média da última hora do câmbio oficial. Regras e mods: {{ c?.dados.fonte }}. Fora desta conta: profanação (ossos do Abyss) e Genesis Tree.</p>
+      <p class="muted mini">Preços em exalted, média da última hora do câmbio oficial. Regras e mods: {{ c?.dados.fonte }}. Fora desta conta: Genesis Tree.</p>
     </template>
   </section>
 </template>

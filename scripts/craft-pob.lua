@@ -16,7 +16,7 @@ local function lerMods(arquivo)
 	end
 	return mods
 end
-local mods, joias = lerMods("ModItem.lua"), lerMods("ModJewel.lua")
+local mods, joias, profanados = lerMods("ModItem.lua"), lerMods("ModJewel.lua"), lerMods("ModVeiled.lua")
 local bases = {}
 for _, f in ipairs({ "amulet", "axe", "belt", "body", "boots", "bow", "buckler", "claw", "crestshield", "crossbow", "dagger", "flail", "focus", "gloves", "helmet", "jewel", "mace", "quarterstaff", "quiver", "ring", "sceptre", "spear", "staff", "sword", "talisman", "targe", "towershield", "traptool", "wand" }) do
 	local t = {}
@@ -44,4 +44,4 @@ for nome, r in pairs(dofile(src .. "ModRunes.lua")) do
 	end
 	runas[nome] = em
 end
-io.write(json.encode({ mods = mods, joias = joias, bases = bases, runas = runas }))
+io.write(json.encode({ mods = mods, joias = joias, profanados = profanados, bases = bases, runas = runas }))

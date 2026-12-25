@@ -4,6 +4,7 @@
 // Joias: os mesmos Mods (domínio 11) e LiquidEmotionOutcomes (o mod que cada emoção líquida garante em cada joia).
 // Runas, núcleos e ídolos: SoulCores, SoulCoreStats, SoulCoreStatCategories, SoulCoreTypes e SoulCoreLimits; o texto do efeito vem do PoB e
 // só entra se os números forem os do jogo.
+// Profanação: os Mods do domínio 28 (com a marca de Ulaman, Amanamu, Kurgal ou da Brecha) e AbyssBenchTicketTypes (os ossos).
 // O arquivo do jogo só diz SE um mod nasce (1) ou não (0): a frequência não está nele. O script para se isso mudar.
 // Uso: luajit scripts/craft-pob.lua . > /tmp/pob.json && node scripts/craft-dados.mjs <pasta tables> /tmp/pob.json <patch>
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -23,17 +24,19 @@ const usados = new Map()
 const essMods = ler('EssenceMods'), ess = ler('Essences'), alvo = ler('EssenceTargetItemCategories')
 const emocoes = ler('LiquidEmotionOutcomes'), JOIAS = ['Ruby', 'Emerald', 'Sapphire', 'Diamond']
 const daEmocao = (e, j) => [e[`${j}Prefix`], e[`${j}Suffix`]].filter((x) => x != null)
-const JOIA = 11
+const JOIA = 11, PROFANADO = 28
 const precisa = new Set([...emocoes.flatMap((e) => JOIAS.flatMap((j) => daEmocao(e, j))), ...essMods.flatMap((e) => [e.Mod, ...e.OutcomeMods])].filter((x) => x !== null))
 const valoresDe = (m) => [1, 2, 3, 4].filter((i) => m[`Stat${i}`] != null).flatMap((i) => m[`Stat${i}Value`]).map((v) => Math.abs(v))
 mods.forEach((m, i) => {
-  if (![1, JOIA].includes(m.Domain) || ![1, 2].includes(m.GenerationType)) return
+  if (![1, JOIA, PROFANADO].includes(m.Domain) || ![1, 2].includes(m.GenerationType)) return
   m.SpawnWeight_Values.forEach((v) => pesos.add(v))
   const t = m.SpawnWeight_Tags.map((q, k) => [tags[q].Id, m.SpawnWeight_Values[k]])
   // nascer só pela tag do Genesis Tree (artesanato próprio da Brecha) não é nascer com moeda: fica fora
   const nasce = t.some(([n, v]) => v > 0 && !n.startsWith('genesis_tree'))
   if (!nasce && !precisa.has(i)) return
-  const p = (m.Domain === JOIA ? pob.joias : pob.mods)[m.Id]
+  // profanado de mapa, de único (Kulemak, Watcher) e afins não entra em equipamento comum
+  if (m.Domain === PROFANADO && t.some(([n, v]) => v > 0 && /^(map|kulemak|watcher)/.test(n))) return
+  const p = (m.Domain === JOIA ? pob.joias : m.Domain === PROFANADO ? pob.profanados : pob.mods)[m.Id]
   if (!p) { aviso.push(`mod sem texto no PoB: ${m.Id}`); return }
   if (nasce && (JSON.stringify(t) !== JSON.stringify(arr(p.chave).map((k, j) => [m.Domain === JOIA && k === 'jewel' ? 'default' : k, p.peso[j]])) || p.nivel !== m.Level)) { aviso.push(`mod diferente entre o jogo e o PoB: ${m.Id}`); return }
   // o texto do PoB tem de ter os mesmos números do jogo de hoje (stat por minuto ou em ms fica fora da conferência)
@@ -46,7 +49,7 @@ mods.forEach((m, i) => {
     aviso.push(`faixa do jogo no lugar da do PoB: ${m.Id} "${txt[0]}" -> "${novo}"`)
     txt = [novo]
   } else if (faltou.length && nums.length) aviso.push(`valor a conferir: ${m.Id} jogo ${valoresDe(m)} x "${arr(p.txt).join(' / ')}"`)
-  usados.set(i, { id: m.Id, n: nomes(m.Name, modsPt[i].Name), g: m.GenerationType === 1 ? 'P' : 'S', ...(m.Domain === JOIA ? { j: 1 } : {}), l: m.Level, f: m.Families.map((x) => fam[x].Id), w: nasce ? t.filter(([n]) => !n.startsWith('genesis_tree')) : [], t: txt, h: arr(p.hash).map(([h, l]) => [h, txt.length === 1 ? txt[0] : l]) })
+  usados.set(i, { id: m.Id, n: nomes(m.Name, modsPt[i].Name), g: m.GenerationType === 1 ? 'P' : 'S', ...(m.Domain === JOIA || (m.Domain === PROFANADO && t.some(([n, v]) => v > 0 && /jewel$/.test(n))) ? { j: 1 } : {}), ...(m.Domain === PROFANADO ? { o: 1 } : {}), l: m.Level, f: m.Families.map((x) => fam[x].Id), w: nasce ? t.filter(([n]) => !n.startsWith('genesis_tree')) : [], t: txt, h: arr(p.hash).map(([h, l]) => [h, txt.length === 1 ? txt[0] : l]) })
 })
 if ([...pesos].some((v) => v !== 0 && v !== 1)) throw new Error('os arquivos do jogo agora têm pesos além de 0/1: rever a conta de chance (' + [...pesos] + ')')
 const tagsUsadas = new Set([...usados.values()].flatMap((m) => m.w.map(([n]) => n)))
@@ -121,8 +124,14 @@ sc.forEach((s, i) => {
   R.push({ id: b.Id, n: nomes(b.Name, basesPt[s.BaseItemType].Name), k: limpo(scTipo[s.Type].Name), q: s.RequiredLevel, ...(lim ? { l: lim.Limit, ...(lim.Text ? { lt: limpo(lim.Text.replace('{0} ', '')) } : {}) } : {}),
     ...(s.IsSocketBound ? { presa: 1 } : {}), ...(s.CanSocketInCorruptedSanctified ? { cor: 1 } : {}), em })
 })
+// ossos: em que classes entram, nível de item máximo e nível mínimo do mod
+const OSSOS = ler('AbyssBenchTicketTypes').flatMap((x) => {
+  const b = bases[x.BaseItemType], cl = x.UsableOnItemClasses.map((c) => classes[c].Id)
+  if (!noTrade.has(b.Name) || cl.includes('Map')) return []
+  return [{ id: b.Id, n: nomes(b.Name, basesPt[x.BaseItemType].Name), c: cl, ...(x.MaximumItemLevel ? { max: x.MaximumItemLevel } : {}), ...(x.MinimumModLevel ? { min: x.MinimumModLevel } : {}), ...(x.Tag != null ? { tag: tags[x.Tag].Id } : {}) }]
+})
 const moedas = {}
 for (const t of ler('TieredCurrency')) if (t.MinimumModLevel > 0) moedas[bases[t.BaseItemType].Id] = t.MinimumModLevel
-writeFileSync('data/craft/craft.json', JSON.stringify({ fonte: `arquivos oficiais do jogo, patch ${patch}; texto dos mods e tags das bases pelo PoB`, patch, mods: [...usados.values()], bases: B, essencias: Object.values(E), minimo: moedas, runas: R }))
-console.log(usados.size, 'mods;', B.length, 'bases;', Object.keys(E).length, 'essências;', R.length, 'runas;', moedas)
+writeFileSync('data/craft/craft.json', JSON.stringify({ fonte: `arquivos oficiais do jogo, patch ${patch}; texto dos mods e tags das bases pelo PoB`, patch, mods: [...usados.values()], bases: B, essencias: Object.values(E), minimo: moedas, runas: R, ossos: OSSOS }))
+console.log(usados.size, 'mods;', B.length, 'bases;', Object.keys(E).length, 'essências;', R.length, 'runas;', OSSOS.length, 'ossos;', moedas)
 console.log(aviso.length, 'avisos'); console.log(aviso.slice(0, 40).join('\n'))

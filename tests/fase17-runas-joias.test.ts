@@ -121,6 +121,42 @@ describe('runas', () => {
   })
 })
 
+describe('ossos do Abyss', () => {
+  const anel = c.base('Iron Ring')!
+  const [u] = c.dados.mods.filter((m) => m.o && m.g === 'P' && c.ossosDe(m, anel, 80).some((o) => !o.tag) && c.pressagioSenhor(m, anel))
+  const p = plano({ base: 'Iron Ring', mods: [u!.id, 'FireResist1'] })
+  const com = (mods: string[]) => texto({ base: 'Iron Ring', mods }).replace(new RegExp(`\\{ (Prefix|Suffix) Modifier "(${c.dados.mods.filter((m) => m.o).map((m) => m.n[0]).filter((n, i, a) => a.indexOf(n) === i).join('|')})"`, 'g'), '{ Desecrated $1 Modifier "$2"')
+  it('profanado nunca vem de moeda; o osso respeita classe, nível do item e nível do mod', () => {
+    expect(c.possiveis(anel, 100).some((m) => m.o)).toBe(false)
+    expect(c.ossosDe(u!, anel, 80).map((o) => o.n[0]).sort()).toEqual(['Altered Collarbone', 'Ancient Collarbone', 'Preserved Collarbone'])
+    expect(c.ossosDe(u!, anel, 64)).toEqual([])
+    const brecha = c.dados.mods.find((m) => m.o && m.w.some(([n]) => n === 'breach_desecration') && c.ossosDe(m, anel, 80).length)!
+    expect(c.ossosDe(brecha, anel, 80).map((o) => o.n[0])).toEqual(['Altered Collarbone'])
+    expect(c.ossosDe(u!, c.base('Ruby')!, 80)).toEqual([])
+    expect(c.opcoes('Ruby', 80).filter((o) => o.soOsso).length).toBeGreaterThan(10)
+  })
+  it('só um profanado por item', () => {
+    const dois = c.dados.mods.filter((m) => m.o && c.ossosDe(m, anel, 80).length && !m.f.some((f) => u!.f.includes(f)))[0]!
+    expect(c.problemas(plano({ base: 'Iron Ring', mods: [u!.id, dois.id] })).join()).toContain('mais de um mod profanado')
+    expect(c.problemas(p)).toEqual([])
+  })
+  it('conta: osso mais barato, 1 por item, chance sem dado', () => {
+    const pr = (n: string) => ({ 'Preserved Collarbone': 2, 'Ancient Collarbone': 30 } as Record<string, number>)[n] ?? preco(n)
+    const k = caminhos(c, plano({ base: 'Iron Ring', mods: [u!.id] }), 0, pr)[0]!
+    expect(k.osso!.osso).toMatchObject({ nome: 'Preserved Collarbone', preco: 2 })
+    const r = comparar(k, 10)
+    expect([r.veredito, r.usos]).toEqual(['depende', 4]) // 10 / (0,11 + 2)
+    expect(r.texto).toContain('sem dado')
+    expect(comparar(caminhos(c, plano({ base: 'Iron Ring', mods: [u!.id] }), 0, preco)[0]!, 10).veredito).toBe('sem-dado')
+  })
+  it('próximo passo: osso, errado sai com Omen of Light, pronto', () => {
+    expect(passo(p, com(['ColdResist1'])).usar![0]).toMatch(/Collarbone$/)
+    const errado = c.dados.mods.find((m) => m.o && m.g === 'S' && c.ossosDe(m, anel, 80).length)!
+    expect(passo(p, com(['ColdResist1', errado.id])).usar).toEqual(['Orb of Annulment', 'Omen of Light'])
+    expect(passo(p, com(['FireResist1', u!.id])).palavra).toBe('PRONTO')
+  })
+})
+
 describe.skipIf(!hasTestEngine())('medir na build (motor)', () => {
   const engine = new EngineProcess(testEnginePaths(), 120000)
   beforeAll(async () => { await engine.start(); await engine.request('load_xml', { xml: readFileSync(join(__dirname, 'fixtures/build-a.xml'), 'utf8') }) }, 120000)
