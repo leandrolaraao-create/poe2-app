@@ -563,7 +563,9 @@ function C2.Media.depois(env)
 	C2.Media.ultimo = nil
 end
 local painelModo = false
-local function calcUmaVez(override)
+-- semEhp = sem as estimativas de vida efetiva (calcs.perform do próprio PoB aceita; o "Full DPS" dele usa assim): só para
+-- as contas de que o app lê apenas dano e velocidade. O dano não lê nada dessas estimativas.
+local function calcUmaVez(override, semEhp)
 	C2.naArvore(build.spec and build.spec.tree)
 	local calcs = build.calcsTab.calcs
 	local env
@@ -576,7 +578,7 @@ local function calcUmaVez(override)
 		Pot.andandoNoEnv(env)
 		C2.Media.noEnv(env)
 		env.override = override or {}
-		calcs.perform(env)
+		calcs.perform(env, semEhp)
 		C2.Media.depois(env)
 		lacaioNoEnv(env)
 		aftershockNoEnv(env)
@@ -585,6 +587,46 @@ local function calcUmaVez(override)
 		if estagiosCheios(env) == 0 then break end
 	end
 	return env
+end
+
+-- 0.1.104: velocidade da comparação (Ctrl+C). Mesmos números, menos contas repetidas:
+-- 1) dentro de uma conta completa (runCalc), empalamento, build inteira e grafo de condições pediam a mesma conta "grupo
+--    X como principal" cada um por si: C2.rap.grupo faz uma vez e guarda até o fim daquela conta completa;
+-- 2) a build equipada (o "antes") fica guardada entre pedidos que só leem (C2.rap.LEITURA); qualquer outro pedido apaga.
+C2.rap = { LEITURA = { compare = true, compare_linhas = true, conditions_keys = true, base_info = true } }
+do
+	local BASE = {}
+	-- troca de equipamento, nó etc.: sem nada disso (só mainSocketGroup) a conta é a da build como está
+	local function chaveDe(override)
+		for k in pairs(override or {}) do if k ~= "mainSocketGroup" then return override end end
+		return BASE
+	end
+	local function guarda(override, gi)
+		local memo = C2.rap.memo
+		if not memo then return nil end
+		local ch = chaveDe(override)
+		memo[ch] = memo[ch] or {}
+		local g = build.skillsTab.socketGroupList[gi]
+		return memo[ch], gi .. ":" .. tostring(g and g.mainActiveSkill)
+	end
+	-- conta do grupo gi como principal, só para dano (sem vida efetiva); erro do PoB sobe como em calcUmaVez
+	function C2.rap.grupo(override, gi)
+		local t, k = guarda(override, gi)
+		if t and t[k] then return t[k] end
+		local o2 = {}
+		for kk, v in pairs(override or {}) do o2[kk] = v end
+		o2.mainSocketGroup = gi
+		local env = calcUmaVez(o2, true)
+		if t then t[k] = env end
+		return env
+	end
+	-- a conta principal também serve de "grupo principal": quem lê por grupo não usa o CombinedDPS dela
+	function C2.rap.principal(override, env)
+		local gi = (override and override.mainSocketGroup) or build.mainSocketGroup
+		if not gi then return end
+		local t, k = guarda(override, gi)
+		if t then t[k] = env end
+	end
 end
 
 -- 0.1.91 (P1b, regra nossa, fonte: glossário oficial "Impale" dos dados do jogo 1.0.0.5.3): o PoB PoE2 zera o
@@ -647,10 +689,7 @@ do
 		local ok, err = pcall(function()
 			for gi, g in ipairs(groups) do
 				if g.enabled ~= false and #(g.gemList or {}) > 0 then
-					local o2 = {}
-					for k, v in pairs(override or {}) do o2[k] = v end
-					o2.mainSocketGroup = gi
-					local okc, genv = pcall(calcUmaVez, o2)
+					local okc, genv = pcall(C2.rap.grupo, override, gi)
 					local ms = okc and genv.player.mainSkill
 					if ms and not ms.disableReason then
 						local o = genv.player.output
@@ -764,10 +803,7 @@ do
 		return math.max(1, #(g.displaySkillList or {}))
 	end
 	function Inteira.dpsUm(override, gi)
-		local o2 = {}
-		for k, v in pairs(override or {}) do o2[k] = v end
-		o2.mainSocketGroup = gi
-		local ok, genv = pcall(calcUmaVez, o2)
+		local ok, genv = pcall(C2.rap.grupo, override, gi)
 		local ms = ok and genv.player.mainSkill
 		if not ms or ms.disableReason or (ms.skillFlags and ms.skillFlags.showAverage) then return nil end
 		local v = genv.player.output.CombinedDPS
@@ -852,8 +888,10 @@ do
 end
 
 local partesRodando = false -- trava de reentrada: o grafo de condições (aplicadoresDe) recalcula cada grupo
-local function runCalc(override)
-	local env = calcUmaVez(override)
+-- pronto = env já calculado por calcUmaVez(override): só completa (partes, empalamento, build inteira)
+local function runCalcAgora(override, pronto)
+	local env = pronto or calcUmaVez(override)
+	if C2.rap.memo and not partesRodando then C2.rap.principal(override, env) end
 	if danoNoAlvo and partesNoEnv and not partesRodando then
 		partesRodando = true
 		local ok, err = pcall(partesNoEnv, env, override)
@@ -869,6 +907,14 @@ local function runCalc(override)
 		if not ok3 then error(err3, 0) end
 	end
 	return env
+end
+local function runCalc(override, pronto)
+	if C2.rap.memo then return runCalcAgora(override, pronto) end
+	C2.rap.memo = {}
+	local ok, r = pcall(runCalcAgora, override, pronto)
+	C2.rap.memo = nil
+	if not ok then error(r, 0) end
+	return r
 end
 
 -- Quem exige o maior requisito de cada atributo (o PoB guarda em output.Req<Attr>Item).
@@ -1550,29 +1596,54 @@ local function withSkill(t, fn)
 	return r
 end
 
--- Compara um item (texto do Ctrl+C) com cada slot onde ele cabe.
-function commands.compare(p)
-	requireBuild()
-	assert(type(p.raw) == "string" and #p.raw > 0, "texto do item vazio")
-	local item = new("Item"):Item(p.raw)
+-- a build como está (o "antes" da comparação), guardada enquanto só chegam pedidos de leitura
+function C2.rap.antes()
+	local b = C2.rap.base
+	if not b then
+		local env = runCalc()
+		b = { env = env, before = pickStats(env.player.output), tracks = {}, estados = C2.rap.estados() }
+		C2.rap.base = b
+	end
+	return b
+end
+local function itemDoTexto(raw)
+	assert(type(raw) == "string" and #raw > 0, "texto do item vazio")
+	local item = new("Item"):Item(raw)
 	if not item.base then error("o PoB não reconheceu a base do item") end
 	-- Sem NormaliseQuality: ela supõe qualidade 20 em item sem qualidade. Aqui vale só o que o texto diz.
 	if not item.quality then item.quality = 0 end
-	local baseEnv = runCalc()
-	local res = { item = itemInfo(item), before = pickStats(baseEnv.player.output), reqSourcesBefore = reqSources(baseEnv.player.output), mainSkillBefore = mainSkillInfo(baseEnv), level = build.characterLevel, slots = {} }
-	-- Skills que a pessoa marcou para acompanhar: DPS de cada uma antes e depois da troca (cada uma calculada como principal).
-	local tracks = {}
+	return item
+end
+-- Skills que a pessoa marcou para acompanhar (só as de grupo ligado).
+local function acompanhadas(p)
+	local tracks, ids = {}, {}
 	for _, t in ipairs(p.track or {}) do
 		local g = build.skillsTab.socketGroupList[t.group]
-		if g and g.enabled ~= false then tracks[#tracks + 1] = { group = t.group, active = t.active } end
+		if g and g.enabled ~= false then
+			tracks[#tracks + 1] = { group = t.group, active = t.active }
+			ids[#ids + 1] = t.group .. ":" .. tostring(t.active)
+		end
 	end
+	return tracks, table.concat(ids, ",")
+end
+
+-- Compara um item (texto do Ctrl+C) com cada slot onde ele cabe.
+function commands.compare(p)
+	requireBuild()
+	local item = itemDoTexto(p.raw)
+	local base = C2.rap.antes()
+	local res = { item = itemInfo(item), before = base.before, reqSourcesBefore = reqSources(base.env.player.output), mainSkillBefore = mainSkillInfo(base.env), level = build.characterLevel, slots = {} }
+	-- DPS de cada skill acompanhada antes e depois da troca (cada uma calculada como principal).
+	local tracks, idTracks = acompanhadas(p)
 	res.tracked = {}
 	for i, t in ipairs(tracks) do
-		res.tracked[i] = withSkill(t, function()
+		local id = t.group .. ":" .. tostring(t.active)
+		base.tracks[id] = base.tracks[id] or withSkill(t, function()
 			local env = runCalc({ mainSocketGroup = t.group })
 			local ms = mainSkillInfo(env) or {}
 			return { group = t.group, active = t.active, name = ms.name, before = dpsOf(env) }
 		end)
+		res.tracked[i] = base.tracks[id]
 	end
 	for _, slot in ipairs(equipmentSlots()) do
 		local name = slot.slotName
@@ -1593,7 +1664,52 @@ function commands.compare(p)
 			}
 		end
 	end
+	base.ultima = { raw = p.raw, tracks = idTracks, todos = p.slots == nil, slots = res.slots }
 	return res
+end
+
+-- Quais linhas do item não mexem em nenhum número mostrado: p.sem[i] = o item sem a linha i; p.mostrados = os números
+-- que a tela mostra. Devolve os pares linha/slot em que tudo fica igual ao item completo (e o DPS das acompanhadas).
+-- Só o CombinedDPS muda depois da conta principal (partes, empalamento, build inteira): se outro número mostrado já
+-- mudou, a resposta está dada e as contas das outras skills não são feitas.
+function commands.compare_linhas(p)
+	requireBuild()
+	local EPS = 1e-6
+	local base = C2.rap.antes()
+	local tracks, idTracks = acompanhadas(p)
+	local u = base.ultima
+	if not (u and u.todos and u.raw == p.raw and u.tracks == idTracks) then
+		commands.compare({ raw = p.raw, track = p.track })
+		u = base.ultima
+	end
+	local function igual(a, b)
+		if type(a) == "number" and type(b) == "number" then return math.abs(a - b) <= EPS end
+		return a == nil and b == nil
+	end
+	local function iguais(a, b, menosDps)
+		for _, k in ipairs(p.mostrados) do
+			if not (menosDps and k == "CombinedDPS") and not igual(a[k], b[k]) then return false end
+		end
+		return true
+	end
+	local out = {}
+	for i, raw in ipairs(p.sem or {}) do
+		local item = itemDoTexto(raw)
+		for _, s in ipairs(u.slots) do
+			if build.itemsTab:IsItemValidForSlot(item, s.slot) then
+				local ov = { repSlotName = s.slot, repItem = item }
+				local env = calcUmaVez(ov)
+				local ok = iguais(s.after, pickStats(env.player.output), true)
+				if ok then ok = iguais(s.after, pickStats(runCalc(ov, env).player.output)) end
+				for j, t in ipairs(tracks) do
+					if not ok then break end
+					ok = igual(s.trackedAfter[j].dps, withSkill(t, function() return dpsOf(runCalc({ mainSocketGroup = t.group, repSlotName = s.slot, repItem = item })) end))
+				end
+				if ok then out[#out + 1] = { linha = i, slot = s.slot } end
+			end
+		end
+	end
+	return { iguais = out }
 end
 
 -- Fase 4a, "Acabei de equipar": põe o item (texto do Ctrl+C já no formato do PoB) no slot, como o botão de equipar
@@ -2035,6 +2151,7 @@ local function loadCondData(p)
 		table.insert(d.aplPorChave[a.chave], a)
 	end
 	condData = d
+	C2.rap.base = nil -- as caixas do Potencial vêm daqui: a conta da build muda
 	return d
 end
 
@@ -2105,9 +2222,16 @@ local function aplicadoresDe(d, src)
 	for key, origem in pairs(src) do
 		for _, a in ipairs(d.aplPorChave[key] or {}) do addApl(a.estado, { texto = a.texto, origem = origem }) end
 	end
+	-- a parte que o PoB calcula por grupo só depende da build: fica guardada junto com o "antes" da comparação
+	local base = C2.rap.base
+	if base and base.aplPob then
+		for _, x in ipairs(base.aplPob) do addApl(x[1], x[2]) end
+		return aplicadores
+	end
+	local doPob = {}
 	for gi, g in ipairs(build.skillsTab.socketGroupList) do
 		if g.enabled ~= false and #(g.gemList or {}) > 0 then
-			local ok, genv = pcall(runCalc, { mainSocketGroup = gi })
+			local ok, genv = pcall(C2.rap.grupo, nil, gi)
 			if ok and genv.player.mainSkill and not genv.player.mainSkill.disableReason then
 				local o = genv.player.output
 				local nome = mainSkillInfo(genv).name
@@ -2121,8 +2245,9 @@ local function aplicadoresDe(d, src)
 								local dur = dk and type(out[dk]) == "number" and out[dk] > 0 and out[dk] or nil
 								local hs = (type(o.HitSpeed) == "number" and o.HitSpeed > 0) and o.HitSpeed or o.Speed
 								local speed = type(hs) == "number" and hs > 0 and hs or nil
-								addApl(estado, { pob = k, valor = out[k], duracao = dur, duracaoPob = dur and dk or nil, usosPorSeg = speed,
-									origem = { tipo = "habilidade", nome = nome } })
+								doPob[#doPob + 1] = { estado, { pob = k, valor = out[k], duracao = dur, duracaoPob = dur and dk or nil, usosPorSeg = speed,
+									origem = { tipo = "habilidade", nome = nome } } }
+								addApl(estado, doPob[#doPob][2])
 								achou = true
 							end
 						end
@@ -2131,6 +2256,7 @@ local function aplicadoresDe(d, src)
 			end
 		end
 	end
+	if base then base.aplPob = doPob end
 	return aplicadores
 end
 
@@ -2201,6 +2327,7 @@ local function limiteDaParte(ge, idx, lv)
 end
 local ACUMULO_ESTADO = { heavy_stun = "HeavyStunBuildupAvg", freeze = "FreezeBuildupAvg", electrocute = "ElectrocuteBuildupAvg", pin = "PinBuildupAvg" }
 local estadosCache -- estados que a build aplica (grafo de condições), por pedido
+function C2.rap.estados() return estadosCache end
 partesNoEnv = function(env, override)
 	local ms = env.player.mainSkill
 	local ae = ms and ms.activeEffect
@@ -2219,7 +2346,7 @@ partesNoEnv = function(env, override)
 		inst.statSet = {}
 		for k, v in pairs(type(antes) == "table" and antes or {}) do inst.statSet[k] = v end
 		inst.statSet[ge.id] = idx
-		local ok, e2 = pcall(calcUmaVez, override)
+		local ok, e2 = pcall(calcUmaVez, override, true)
 		inst.statSet = antes
 		if not ok then return nil end
 		return e2.player.output, e2.player.mainSkill and e2.player.mainSkill.activeEffect and e2.player.mainSkill.activeEffect.grantedEffect == ge
@@ -2361,7 +2488,7 @@ end
 function commands.conditions_keys(p)
 	requireBuild()
 	local d = loadCondData(p)
-	local env = runCalc()
+	local env = C2.rap.antes().env
 	local src, skillNames = buildSources(env)
 	local itemLines = {}
 	if type(p.raw) == "string" and #p.raw > 0 then
@@ -7449,7 +7576,8 @@ for line in io.stdin:lines() do
 				reply({ id = req.id, ok = false, error = "comando desconhecido: " .. tostring(req.cmd) })
 			else
 				local params = req.params or {}
-				estadosCache = nil
+				if not C2.rap.LEITURA[req.cmd] then C2.rap.base = nil end
+				estadosCache = C2.rap.base and C2.rap.base.estados
 				if buildLoaded then traduzGrupos(req.cmd, params) end
 				local ok, result = xpcall(function() return fn(params) end, debug.traceback)
 				if RELE_GRUPOS[req.cmd] then ancoras = {} end
