@@ -172,9 +172,11 @@ const porNo = computed(() => {
 const pegos = computed(() => (tree.value?.nodes ?? []).filter((n) => n.alloc))
 const pegosGrandes = computed(() => pegos.value.filter((n) => n.type === 'Notable' || n.type === 'Keystone' || n.ascendancy || n.type === 'Socket'))
 const pegosAtributo = computed(() => pegos.value.filter((n) => n.attribute))
-const contaAttr = computed(() => [1, 2, 3].map((i) => ({ i, c: pegosAtributo.value.filter((n) => n.attr === i).length })).filter((x) => x.c).map((x) => `${attrNome(x.i)} ×${x.c}`).join(', '))
+const contaAttr = computed(() => [1, 2, 3, 4, 5, 6].map((i) => ({ i, c: pegosAtributo.value.filter((n) => n.attr === i).length })).filter((x) => x.c).map((x) => `${attrNome(x.i)} ×${x.c}`).join(', '))
 const pegosPequenos = computed(() => pegos.value.filter((n) => !pegosGrandes.value.includes(n) && !n.attribute))
 const skillNome = (s?: SkillRef) => (s ? gemPt(s.name) ?? s.name : '')
+// opções do nó de atributo que dá para escolher agora (1 a 3 sempre; 4 a 6 da 1.0.1 só com o nó que libera)
+const attrIdx = computed(() => { const a = tree.value?.attributes ?? []; const l = a.map((x, k) => (x.liberada === false ? 0 : k + 1)).filter((k) => k); return l.length ? l : [1, 2, 3] })
 const attrNome = (i: number) => tree.value?.attributes[i - 1]?.stats.join(' · ') ?? `opção ${i}`
 const efeitos = (n: TreeNode) => (n.statsPt?.length ? n.statsPt : n.stats)
 const plainSkills = () => props.skills.map((s) => ({ group: s.group, active: s.active }))
@@ -293,7 +295,7 @@ function alternar(t: string): void {
               <td>
                 <template v-if="n.alloc"><button :disabled="busy" class="perda" @click="tirarNo(n)">Tirar</button></template>
                 <template v-else-if="n.dist !== undefined && n.attribute">
-                  <button v-for="i in [1, 2, 3]" :key="i" :disabled="busy" @click="pegar(n, i)">Pegar {{ attrNome(i) }}</button>
+                  <button v-for="i in attrIdx" :key="i" :disabled="busy" @click="pegar(n, i)">Pegar {{ attrNome(i) }}</button>
                 </template>
                 <button v-else-if="n.dist !== undefined" :disabled="busy" @click="pegar(n)">Pegar</button>
               </td>
@@ -324,7 +326,7 @@ function alternar(t: string): void {
             <summary>Nós de atributo ({{ pegosAtributo.length }}: {{ contaAttr }})</summary>
             <div v-for="n in pegosAtributo" :key="n.id" class="opts mini">
               <select :value="n.attr" :disabled="busy" @change="trocaAttr(n, Number(($event.target as HTMLSelectElement).value))">
-                <option v-for="i in [1, 2, 3]" :key="i" :value="i">{{ attrNome(i) }}</option>
+                <option v-for="i in attrIdx" :key="i" :value="i">{{ attrNome(i) }}</option>
               </select>
               <a href="#" title="tirar" @click.prevent="!busy && tirarNo(n)">✕</a>
             </div>

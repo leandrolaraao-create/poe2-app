@@ -76,6 +76,8 @@ describe.skipIf(!hasTestEngine())('fase 12b (motor)', () => {
     expect(st.points.used).toBe(0)
     // PoB 0.28 (árvore 1.0.1): o nó de atributo ganhou 3 escolhas novas (Damage, Defences, Cost Efficiency)
     expect(st.attributes.map((a) => a.name)).toEqual(['Strength', 'Dexterity', 'Intelligence', 'Damage', 'Defences', 'Cost Efficiency'])
+    // as 3 novas pedem o nó que libera (Traveller's Wisdom, do Pathfinder): a Sorceress não escolhe
+    expect(st.attributes.map((a) => a.liberada)).toEqual([true, true, true, false, false, false])
     // notável mais perto da árvore normal
     const notable = st.nodes.filter((n) => n.type === 'Notable' && !n.ascendancy && n.dist).sort((a, b) => a.dist! - b.dist! || a.id - b.id)[0]!
     let g = await engine.request('tree_gains', { ids: [notable.id], tracks })
@@ -116,6 +118,23 @@ describe.skipIf(!hasTestEngine())('fase 12b (motor)', () => {
     expect(diffs(rem.after, s.stats as Record<string, number>)).toEqual([])
     expect((await engine.request('tree_state', {})).points.used).toBe(usedBefore - rem.refund!)
   }, 300000)
+  it('Pathfinder com Traveller\'s Wisdom: as 3 escolhas novas do nó de atributo ficam liberadas e valem = PoB sozinho', async () => {
+    const c = await engine.request('classes', {})
+    const ranger = arr(c.classes).find((x) => x.name === 'Ranger')!
+    const pf = arr(ranger.ascendancies).find((a) => a.name === 'Pathfinder')
+    if (!pf) return
+    await engine.request('new_build', { classId: ranger.id, ascendClassId: pf.id, level: 60 })
+    await engine.request('tree_alloc', { id: 46454 })
+    let st = await engine.request('tree_state', {})
+    expect(st.attributes.map((a) => a.liberada)).toEqual([true, true, true, true, true, true])
+    const attr = st.nodes.filter((n) => n.attribute && !n.alloc && !n.ascendancy && n.dist).sort((a, b) => a.dist! - b.dist! || a.id - b.id)[0]!
+    await engine.request('tree_alloc', { id: attr.id, attr: 4 })
+    st = await engine.request('tree_state', {})
+    expect(st.nodes.find((n) => n.id === attr.id)!.attr).toBe(4)
+    const s = await engine.request('summary', {})
+    const o = pobOficial((await engine.request('export_xml', {})).xml)
+    expect(same(s.stats.Life!, o.Life!)).toBe(true)
+  }, 120000)
 })
 
 describe('fase 15 (ordem da árvore automática)', async () => {
