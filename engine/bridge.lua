@@ -877,13 +877,15 @@ end
 -- mostra como golpe médio em vez de dano por segundo (showAverage: golpe único não é dano contínuo).
 local Inteira = { on = os.getenv("POE2_BUILD_INTEIRA") == "1", rodando = false, cache = nil }
 do
+	-- assinatura de um grupo (só as gemas dele) e da build inteira (todas)
+	local function assinaturaGrupo(gi, g)
+		local ids = {}
+		for _, gem in ipairs(g.gemList or {}) do ids[#ids + 1] = tostring(gem.gemId) .. ":" .. tostring(gem.level) .. ":" .. tostring(gem.enabled) end
+		return gi .. "=" .. tostring(g.enabled) .. tostring(g.includeInFullDPS) .. tostring(g.mainActiveSkill) .. table.concat(ids, ",")
+	end
 	local function assinatura()
 		local t = {}
-		for gi, g in ipairs(build.skillsTab.socketGroupList) do
-			local ids = {}
-			for _, gem in ipairs(g.gemList or {}) do ids[#ids + 1] = tostring(gem.gemId) .. ":" .. tostring(gem.level) .. ":" .. tostring(gem.enabled) end
-			t[#t + 1] = gi .. "=" .. tostring(g.enabled) .. tostring(g.includeInFullDPS) .. tostring(g.mainActiveSkill) .. table.concat(ids, ",")
-		end
+		for gi, g in ipairs(build.skillsTab.socketGroupList) do t[#t + 1] = assinaturaGrupo(gi, g) end
 		return table.concat(t, ";")
 	end
 	local function marcados()
@@ -964,14 +966,30 @@ do
 		if Inteira.cache and Inteira.cache.sig == sig then return Inteira.cache.lista end
 		local soMarcados = marcados()
 		local lista = {}
+		-- 25/12 (0.1.111): o que cada grupo é (quais skills dele dão dano e se somam) depende só das gemas dele. Antes, mudar
+		-- uma gema em qualquer grupo (cada candidato do otimizador de suportes e buffs) refazia a conta de TODOS os grupos
+		-- (Gemling: 35 mil contas a mais na montagem). Agora só o grupo que mudou é refeito; os números são os mesmos.
+		-- a arma equipada pode ligar ou desligar uma skill: troca de equipamento recomeça a lista
+		local itens = {}
+		for _, slot in ipairs(build.itemsTab.orderedSlots) do itens[#itens + 1] = tostring(slot.selItemId) end
+		itens = table.concat(itens, ",")
+		if not Inteira.porGrupo or Inteira.porGrupo.itens ~= itens then Inteira.porGrupo = { itens = itens } end
+		local porGrupo = Inteira.porGrupo
 		for gi, g in ipairs(build.skillsTab.socketGroupList) do
 			if g.enabled ~= false and #(g.gemList or {}) > 0 and (gi == principal or not soMarcados or g.includeInFullDPS) then
-				for idx = 1, ativasDoGrupo(override, gi) do
-					if gi ~= principal or idx ~= (g.mainActiveSkill or 1) then
-						local v, _, tipos, flags, _, nunca = dpsGrupo(override, gi, idx)
-						if v then lista[#lista + 1] = { gi, idx, ehPropria(tipos, flags) and not nunca } end
+				local chave = assinaturaGrupo(gi, g) .. (gi == principal and "|P" or "")
+				local dele = porGrupo[chave]
+				if not dele then
+					dele = {}
+					for idx = 1, ativasDoGrupo(override, gi) do
+						if gi ~= principal or idx ~= (g.mainActiveSkill or 1) then
+							local v, _, tipos, flags, _, nunca = dpsGrupo(override, gi, idx)
+							if v then dele[#dele + 1] = { gi, idx, ehPropria(tipos, flags) and not nunca } end
+						end
 					end
+					porGrupo[chave] = dele
 				end
+				for _, par in ipairs(dele) do lista[#lista + 1] = par end
 			end
 		end
 		Inteira.cache = { sig = sig, lista = lista, soMarcados = soMarcados }
@@ -1019,6 +1037,7 @@ do
 	function Inteira.set(p, resumo)
 		Inteira.on = p and p.on == true
 		Inteira.cache = nil
+		Inteira.porGrupo = nil
 		if buildLoaded then return { on = Inteira.on, summary = resumo() } end
 		return { on = Inteira.on }
 	end
@@ -1400,6 +1419,7 @@ function commands.load_xml(p)
 	C2.grupos.vistos = {}; C2.grupos.principal = nil
 	if buildLoaded then local okA, x = pcall(function() return build:SaveDB("code") end); antes = okA and x or nil end
 	Inteira.cache = nil
+	Inteira.porGrupo = nil
 	buildLoaded = false
 	local ok, err = pcall(function()
 		C2.carga.xml(p.xml, p.name or "build")
@@ -3385,6 +3405,7 @@ end
 
 -- Build vazia (classe, ascensão, nível), como "New" no PoB.
 function commands.new_build(p)
+	Inteira.porGrupo = nil
 	C2.grupos.vistos = {}; C2.grupos.principal = nil
 	buildLoaded = false
 	C2.carga.limpar()
