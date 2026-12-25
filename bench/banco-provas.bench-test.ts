@@ -20,7 +20,7 @@ const SO = process.env.BANCO_SO
 const PD = Number(process.env.PESO_DANO ?? '0.5')
 // E5: o app também usa os pacotes (pensar como criador); BANCO_E5=0 roda só as funções de antes da E5
 const E5 = process.env.BANCO_E5 !== '0'
-// correção 8: a régua padrão é a do desenho E4 (80% do dano, 90% do tempo da referência); BANCO_METAS=antiga volta à régua velha
+// correção 8: a régua padrão é a do app (100% do dano e 100% do tempo da referência; antes 80/90, desenho E4); BANCO_METAS=antiga volta à régua velha
 const METAS_REF = process.env.BANCO_METAS !== 'antiga'
 const OUT = resolve(DIR, 'resultado', process.env.BANCO_TAG ?? new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-'))
 const CHAVES = ['CombinedDPS', 'EHPSurvivalTime', 'TotalEHP', 'Life', 'EnergyShield', 'SpiritUnreserved'] as const
@@ -106,8 +106,10 @@ it('banco de provas', async () => {
       await req('set_main_skill', { group: g.index, active })
     }
     const pesos = { dano: PD, defesa: 1 - PD }
-    // BANCO_METAS=ref: as metas padrão do desenho E4 sobre a referência (≥ 80% do dano e ≥ 90% do tempo de sobrevivência)
-    const metasRef = METAS_REF && ref.CombinedDPS && ref.EHPSurvivalTime ? { dps: 0.8 * ref.CombinedDPS, tempo: 0.9 * ref.EHPSurvivalTime } : {}
+    // BANCO_METAS=ref: as metas padrão do desenho E4 sobre a referência (BANCO_PCT, padrão ≥ 100% do dano e do tempo de sobrevivência)
+    // BANCO_PCT=100,100 = metas de dano e tempo em % da referência (padrão 100,100, o do app)
+    const [pD, pT] = (process.env.BANCO_PCT ?? '100,100').split(',').map((x) => Number(x) / 100)
+    const metasRef = METAS_REF && ref.CombinedDPS && ref.EHPSurvivalTime ? { dps: pD! * ref.CombinedDPS, tempo: pT! * ref.EHPSurvivalTime } : {}
     const metas = { res: ['Fire', 'Cold', 'Lightning'] as any, req: true, ...metasRef }
     for (const id of d.travas) await req('tree_alloc', { id })
     const ascIds = asc ? { ascEscolha: { ids: [asc.id] } } : {}
@@ -160,7 +162,7 @@ it('banco de provas', async () => {
   }
   const pct = (a: number | null, b: number | null) => (a != null && b ? Math.round((a / b) * 100) + '%' : 'sem dado')
   const f = (n: number | null) => (n == null ? 'sem dado' : Math.abs(n) >= 1000 ? Math.round(n).toLocaleString('pt-BR') : String(Math.round(n * 10) / 10))
-  let md = `# Banco de provas, ${OUT.split('/').at(-1)}\n\nPeso dano ${PD}. App = funções atuais (itens da referência; gemas, árvore e ascensão do zero)${E5 ? '; com pacotes (E5)' : ''}${METAS_REF ? '; metas: 80% do dano e 90% do tempo de sobrevivência da referência' : '; metas: resistências e atributos'}.\n\n`
+  let md = `# Banco de provas, ${OUT.split('/').at(-1)}\n\nPeso dano ${PD}. App = funções atuais (itens da referência; gemas, árvore e ascensão do zero)${E5 ? '; com pacotes (E5)' : ''}${METAS_REF ? `; metas: ${process.env.BANCO_PCT ?? '100,100'} (% do dano, % do tempo de sobrevivência da referência)` : '; metas: resistências e atributos'}.\n\n`
   for (const l of linhas) if (l.pacote) md += `- ${l.nome}: pacote ${l.pacote}\n`
   md += '\n'
   md += '| Build | Medida | Referência | App | App/Ref |\n|---|---|---|---|---|\n'

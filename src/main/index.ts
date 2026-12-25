@@ -43,7 +43,10 @@ import { EngineUpdater } from './engine/EngineUpdater'
 import pobAprovado from '../../engine/pob-aprovado.json'
 import { existsSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { BuildService } from './build/BuildService'
+import { UltimaBuild } from './build/UltimaBuild'
+import { classeTxt } from '@shared/personagem'
 import { Paralelo } from './build/Paralelo'
+import { GuiaSeguido } from './build/GuiaSeguido'
 import { linhasParalelo } from '@shared/paralelo'
 import { gemPt } from '@shared/gemNames'
 import { BolsaSessao } from './item/BolsaSessao'
@@ -120,6 +123,7 @@ const paralelo = new Paralelo({
   settings: () => settings.get(),
   condicoes: (w, st) => condWorker(w, st),
   enviar: (e) => { bolsaVigiaGuia(); if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('paralelo', e) },
+  guardar: (g) => { try { guiaSeguido().guardar(g) } catch (err) { log(`não deu para guardar o guia seguido para a próxima abertura: ${(err as Error).message}`) } },
   log: (m) => log(m),
   slotPt: (x) => SLOT_PT[x] ?? x,
   noPt: (id, en) => (en ? nodePt(id, en) ?? (gameTermsEn() ? en : `${en} (en)`) : String(id)),
@@ -417,6 +421,10 @@ async function startEngine(): Promise<void> {
   enginePaths = updater ? updater.currentPaths() : paths
   engine = new EngineProcess(enginePaths)
   builds = new BuildService(engine)
+  builds.aoMudar = () => {
+    const g = builds?.guardada
+    try { if (g) ultimaBuild().guardar(g) } catch (err) { log(`não deu para guardar a build para a próxima abertura: ${(err as Error).message}`) }
+  }
   evaluator = new ItemEvaluator(engine, dataDir())
   evaluator.pesos = pesosDe(settings.get().notaObjetivo, settings.get().notaPesoDano)
   // fase 6a: já busca o resumo da última hora do câmbio oficial (um pedido; depois, no máximo um por hora)
@@ -512,6 +520,9 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
     return { at: new Date().toISOString(), ok: false, error: 'importe a sua build primeiro', skippedLines: [], pobUnsupported: [], mismatches: [] }
   }
   const t0 = Date.now()
+  // "Acabei de equipar" vale para o item desta cópia: se ele não puder ser avaliado, o anterior não entra no lugar
+  lastEquipable = undefined
+  const vez = ++vezDaCopia
   const out = await evaluator.evaluateText(text, { outrosDepois: true })
   lastEvaluationMs = Date.now() - t0
   const record: EvaluationRecord = {
@@ -529,13 +540,13 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
   for (const k of registroDe.keys()) { if (registroDe.size <= BolsaSessao.MAX) break; registroDe.delete(k) }
   const nomeItem = out.itemName ?? out.evaluation?.item.name ?? 'item'
   const identificado = !naoIdentificado(text)
-  bolsa.por({
+  if (!out.naoEItem) bolsa.por({
     key: text, nome: nomeItem, identificado, slots: out.ok ? out.evaluation?.slots : undefined, erroAvaliacao: out.error,
     linhasSemDado: out.skippedLines.length + out.pobUnsupported.length,
     semMods: out.semMods, modsForaDaBusca: out.trade?.explicitosFora,
     alvo: out.pobRaw && identificado ? { estado: 'pendente' } : { estado: 'sem-dado', motivo: 'item não comparado' },
     base: out.pobRaw && identificado ? { estado: 'pendente' } : { estado: 'sem-dado', motivo: 'item não comparado' },
-    preco: vaiConsultar ? { estado: 'pendente' } : !record.trade ? { estado: 'sem-dado', motivo: 'sem busca no trade para este item' } : { estado: 'desligado' }
+    preco: vaiConsultar ? { estado: 'pendente' } : !record.trade ? { estado: 'sem-dado', motivo: 'sem busca no trade para este item' } : !settings.get().tradeNoOverlay ? { estado: 'desligado' } : { estado: 'sem-dado', motivo: 'toque em "Consultar preços aqui" no item' }
   })
   if (out.pobRaw && /^(Rarity|Raridade): (Unique|Única|Únic[oa])\s*$/m.test(text)) void complementarUnico(out.pobRaw)
   // fase 6c: uma consulta ao trade por tecla (só a tecla no jogo; no app, o botão do item)
@@ -555,7 +566,7 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
   const parados = (out.conditions ?? []).filter((r) => r.status === 'inativo').length
   if (parados > 0) c.lines.push(`⚠ ${parados} mod${parados > 1 ? 's' : ''} parado${parados > 1 ? 's' : ''} na sua build (nada aplica o estado)`)
   showAndRemember(text, { verdict: c.verdict, title: c.title, lines: c.lines, palavra: c.palavra, tom: c.tom, ttlMs: sealTtl() })
-  if (out.pobRaw) lastEquipable = { key: text, name: nomeItem, raw: out.pobRaw, slots: out.evaluation.slots }
+  if (out.pobRaw && vez === vezDaCopia) lastEquipable = { key: text, name: nomeItem, raw: out.pobRaw, slots: out.evaluation.slots }
   // Janela de análise no overlay: ranking por slot da sessão.
   overlay.addRanked({ key: text, name: nomeItem, at: record.at, slots: out.evaluation.slots }, cursor)
   // a lista "outros efeitos" (mods que não mudam nada) chega depois do selo: é a parte mais demorada e não muda número
@@ -591,6 +602,7 @@ async function onItemText(text: string, cursor?: { x: number; y: number }): Prom
 }
 
 /** Fase 4a: último item avaliado, para a tecla "Acabei de equipar". */
+let vezDaCopia = 0
 let lastEquipable: { key: string; name: string; raw: string; slots: SlotEvaluation[] } | undefined
 
 /**
@@ -769,6 +781,40 @@ async function loadPobFile(file: string, keepRanking: boolean): Promise<ImportRe
   return out
 }
 
+const guiaSeguido = () => new GuiaSeguido(join(app.getPath('userData'), 'guia-seguido.json'))
+/** o guia que a pessoa seguia quando fechou o app: só depois da build dela, para a etapa sair no nível certo; uma vez por abertura */
+let guiaRetomado = false
+function retomarGuia(): void {
+  if (guiaRetomado || !enginePaths) return
+  guiaRetomado = true
+  const g = guiaSeguido().ler()
+  if (!g || paralelo.ativo) return
+  paralelo.retomar(g)
+  log('guia em paralelo: retomado')
+}
+const ultimaBuild = () => new UltimaBuild(join(app.getPath('userData'), 'ultima-build.json'))
+/**
+ * A build que a tela deve mostrar ao abrir. Tela recarregada (idioma dos termos): a que o motor já tem. App aberto de novo: a
+ * última que a pessoa usava. O arquivo do PoB é relido, então o que ela salvou lá com o app fechado já vem.
+ */
+let reabrindo: Promise<ImportResult | undefined> | undefined
+async function reabrirBuild(): Promise<ImportResult | undefined> {
+  if (!builds || !engine) throw new Error(engineStatus.message ?? 'motor não está pronto')
+  if (buildLoaded && builds.currentSource) return { summary: await engine.request('summary', {}), source: builds.currentSource }
+  const g = ultimaBuild().ler()
+  const file = g ? (g.source.kind === 'arquivo-pob' ? g.source.file : undefined) : settings.get().pobBuildFile
+  if (file) {
+    const agora = await readFile(file, 'utf8').catch(() => undefined)
+    if (agora !== undefined && agora !== g?.importedXml) return loadPobFile(file, false)
+    if (!g) return undefined // só o caminho lembrado e o arquivo não está mais lá
+  }
+  if (!g) return undefined
+  const r = await afterImport(await builds.restaurar(g))
+  log(`build reaberta (${g.source.kind})`)
+  if (g.source.kind !== 'montada' && g.xml === g.importedXml) await historico.importou(r)
+  return r
+}
+
 /** Arquivo escolhido pela pessoa: só fica lembrado (tecla de atualizar) depois que abriu. */
 async function abrirPobFile(file: string): Promise<ImportResult> {
   const r = await loadPobFile(file, false)
@@ -796,7 +842,7 @@ async function refreshFromKey(): Promise<void> {
   const r = await refreshPobFile()
   const s = r.ok ? r.value.summary : undefined
   overlay.showSeal(r.ok
-    ? { verdict: 'igual', title: 'Personagem atualizado', lines: [`${s?.className ?? ''} ${s?.ascendancy ?? ''} · nível ${s?.level ?? 'sem dado'}`.trim(), `DPS ${s?.stats.CombinedDPS !== undefined ? Math.round(s.stats.CombinedDPS).toLocaleString('pt-BR') : 'sem dado'} · vida ${s?.stats.Life ?? 'sem dado'}`], ttlMs: sealTtl() }
+    ? { verdict: 'igual', title: 'Personagem atualizado', lines: [`${classeTxt(s)} · nível ${s?.level ?? 'sem dado'}`.trim(), `dano/s ${s?.stats.CombinedDPS !== undefined ? Math.round(s.stats.CombinedDPS).toLocaleString('pt-BR') : 'sem dado'} · vida ${s?.stats.Life ?? 'sem dado'}`], ttlMs: sealTtl() }
     : { verdict: 'erro', lines: [r.error], ttlMs: sealTtl() })
 }
 
@@ -1008,6 +1054,7 @@ if (firstInstance) app.whenReady().then(() => {
   EngineProcess.rajada = settings.get().rajada
   EngineProcess.missoes = true
   EngineProcess.log = log
+  EngineProcess.grafoCondicoes = COND_TEXT
   EngineProcess.unicosComplemento = join(app.getPath('userData'), 'unicos-complemento.json')
   setGameTermsLang(settings.get().gameTerms)
   applyMarkerMode()
@@ -1724,7 +1771,7 @@ if (firstInstance) app.whenReady().then(() => {
     const num = (v: unknown) => (typeof v === 'number' && isFinite(v) ? v : undefined)
     try {
       const r = await engine.request('pacotes_grafo', { tracks, condData: COND_TEXT, minDano: num(minDano), minDefesa: num(minDefesa) })
-      // 0.1.108: cartão "quem extrai o empalamento" (a build empala e nada extrai), mesma régua e mesmo clique
+      // 0.1.109: cartão "quem extrai o empalamento" (a build empala e nada extrai), mesma régua e mesmo clique
       try {
         const imp = await engine.request('pacotes_empalamento', { tracks, minDano: num(minDano), minDefesa: num(minDefesa) })
         juntarPacotesGrafo(r, imp)
@@ -2173,6 +2220,13 @@ if (firstInstance) app.whenReady().then(() => {
     const file = pick.filePaths[0]
     if (pick.canceled || !file) return undefined
     try { return { ok: true, value: await abrirPobFile(file) } } catch (err) { return { ok: false, error: (err as Error).message } }
+  })
+  ipcMain.handle('build:reabrir', async (): Promise<Result<ImportResult | undefined>> => {
+    reabrindo ??= reabrirBuild().finally(() => { reabrindo = undefined })
+    try { return { ok: true, value: await reabrindo } } catch (err) {
+      log(`ERRO reabrir a última build: ${(err as Error).message}`)
+      return { ok: false, error: `não deu para reabrir a última build: ${(err as Error).message}` }
+    } finally { retomarGuia() }
   })
   ipcMain.handle('build:refreshPobFile', () => refreshPobFile())
   // U3 (assistente da primeira vez): os arquivos de build mais novos da pasta padrão do PoB (PoE2), para escolher sem procurar

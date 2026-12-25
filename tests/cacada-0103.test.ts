@@ -133,4 +133,16 @@ describe.skipIf(!hasTestEngine() || temCaixasDeMissao)('recompensas de missão',
     expect((await req(com, 'set_level', { level: 100 })).stats.Spirit).toBe(110)
     expect((await req(com, 'set_level', { level: 1 })).stats.Spirit).toBe(0)
   }, 300000)
+
+  it('build do zero reaberta continua acompanhando o nível, e no nível 1 não pede para marcar missão', async () => {
+    for (const level of [1, 22]) {
+      await req(com, 'new_build', { classId: 1, ascendClassId: 0, level })
+      const xml = (await req(com, 'export_xml')).xml
+      const r = await req(com, 'load_xml', { xml, doZero: true })
+      expect(r.stats.Spirit).toBe(level === 1 ? 0 : 30)
+      expect(r.missoesConvertidas.modo).toBe('nos')
+      expect((await req(com, 'set_level', { level: 60 })).stats.Spirit).toBe(100)
+      expect((await req(com, 'set_level', { level: 1 })).stats.Spirit).toBe(0)
+    }
+  }, 300000)
 })

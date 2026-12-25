@@ -7,7 +7,8 @@
 //              a referência usa ali, e cujo nível de item deixa nascer o melhor tier dos mods que mais rendem ali
 //              (tiers e níveis do Data/ModItem.lua do PoB; ganho medido no PoB num item vazio dessa base);
 //   vender   = pedidos no trade oficial para itens parecidos (a consulta da fase 6c) a partir do valor que a pessoa escolheu;
-//   jogar fora = só quando TODAS as respostas acima existem e são "não". Faltou uma = "sem dado", com o motivo.
+//   jogar fora = só quando TODAS as respostas acima existem e são "não". Faltou uma = "sem dado", com o motivo;
+//   faltou só o preço = "não é upgrade": a comparação já respondeu, e o destino não pode desmentir o selo.
 import type { SlotEvaluation } from './evaluate'
 import { describeBreak, useNote } from './evaluate'
 import { motivosDe, subOf, UNCHANGED } from './ranking'
@@ -15,13 +16,13 @@ import { pctTxt } from './nota'
 import { REF, type CambioTabela, type RefMoeda } from './cambio'
 import { textoAnuncios, type TradeResultado } from './tradeLink'
 
-export type Destino = 'upgrade' | 'base' | 'vender' | 'sem-dado' | 'lixo' | 'pendente'
+export type Destino = 'upgrade' | 'base' | 'vender' | 'sem-preco' | 'sem-dado' | 'lixo' | 'pendente'
 
 export const DESTINO_LABEL: Record<Destino, string> = {
-  upgrade: 'Upgrade', base: 'Guardar como base', vender: 'Vender', 'sem-dado': 'Sem dado: confira', lixo: 'Jogar fora', pendente: 'Vendo…'
+  upgrade: 'Upgrade', base: 'Guardar como base', vender: 'Vender', 'sem-preco': 'Não é upgrade, falta o preço', 'sem-dado': 'Sem dado: confira', lixo: 'Jogar fora', pendente: 'Vendo…'
 }
-export const DESTINO_ICONE: Record<Destino, string> = { upgrade: '▲', base: '⚒', vender: '$', 'sem-dado': '?', lixo: '✕', pendente: '…' }
-const ORDEM: Destino[] = ['upgrade', 'base', 'vender', 'sem-dado', 'lixo', 'pendente']
+export const DESTINO_ICONE: Record<Destino, string> = { upgrade: '▲', base: '⚒', vender: '$', 'sem-preco': '–', 'sem-dado': '?', lixo: '✕', pendente: '…' }
+const ORDEM: Destino[] = ['upgrade', 'base', 'vender', 'sem-preco', 'sem-dado', 'lixo', 'pendente']
 
 /** ESCOLHA DO APP: variação de nota na referência abaixo disso não é melhoria (o mesmo limiar do guia em paralelo) */
 export const LIMIAR_ALVO = 0.5
@@ -82,7 +83,7 @@ export interface ItemBolsa {
 
 /** Texto do Ctrl+C de item não identificado: os mods não aparecem, então nada pode ser dito dele. */
 export function naoIdentificado(texto: string): boolean {
-  return /^(?:Unidentified|Não identificado)\s*$/im.test(texto)
+  return /^(?:Unidentified|Sem Identificação)\s*$/im.test(texto)
 }
 
 /** Valor em outra moeda pelo par direto do câmbio oficial (média da hora). Sem par direto = sem dado. */
@@ -148,13 +149,16 @@ export function decidirDestino(e: EntradaBolsa, minimo: MinimoVenda, tabela?: Ca
   if (e.preco.estado === 'pendente') return sai('pendente', 'consultando o preço no trade')
 
   // 4) jogar fora: só com todas as respostas
-  const falta = (() => {
-    if (e.preco.estado === 'desligado') return 'sem preço: ligue "preços do trade no selo" na aba Preços'
-    if (e.preco.estado === 'sem-dado') return `sem preço: ${e.preco.motivo}`
-    if (!r?.ok) return `sem preço: ${r?.erro ?? 'o trade não respondeu'}`
+  const faltaPreco = (() => {
+    if (e.preco.estado === 'desligado') return 'ligue "preços do trade no selo" na aba Preços'
+    if (e.preco.estado === 'sem-dado') return e.preco.motivo
+    if (!r?.ok) return r?.erro ?? 'o trade não respondeu'
     if (!r.anuncios.length) return 'nenhum item parecido à venda para dar o preço: confira no trade'
     if (tipico === undefined) return `os pedidos estão em moeda sem par no câmbio oficial (${textoAnuncios(r.anuncios, 3)})`
     if (e.modsForaDaBusca) return `${e.modsForaDaBusca} mod(s) fora da busca do trade: o preço pode ser maior`
+    return undefined
+  })()
+  const falta = (() => {
     if (!e.slots) return `não comparado com a sua build: ${e.erroAvaliacao ?? 'sem dado'}`
     if (e.linhasSemDado > 0) return `${e.linhasSemDado} linha(s) do item fora das contas: leia antes de jogar fora`
     if (subs.some((x) => x.s.verdict === 'sem-dado')) return 'o PoB não deu como comparar com a sua build'
@@ -164,7 +168,8 @@ export function decidirDestino(e: EntradaBolsa, minimo: MinimoVenda, tabela?: Ca
   })()
   // a quebra ou a perda na sua build ajuda a pessoa a entender por que não é upgrade
   const pior = subs[0] ? (subs[0].s.breaks[0] ? describeBreak(subs[0].s.breaks[0]).replace(/^⚠\s*/, '') : `${nota(subs[0].s.nota?.valor)} na sua build`) : undefined
-  if (falta) return sai('sem-dado', falta, pior)
+  if (falta) return sai('sem-dado', falta, faltaPreco && `sem preço: ${faltaPreco}`, pior)
+  if (faltaPreco) return sai('sem-preco', faltaPreco, pior)
   return sai('lixo', `perto de ${valorTxt(tipico!, minimo.moeda)}, abaixo de ${valorTxt(minimo.valor, minimo.moeda)}`, pior)
 }
 
@@ -195,7 +200,7 @@ export function agruparBolsa(itens: ItemBolsa[]): GrupoBolsa[] {
 // ---------------------------------------------------------------------------------------------------------------
 // Guardar como base
 
-export interface DadosBase { raridade: string; base: string; nivelItem?: number; corrompido: boolean; implicitos: string[] }
+export interface DadosBase { raridade: string; base: string; nivelItem?: number; corrompido: boolean; /** espelhado ou santificado */ travado?: boolean; implicitos: string[] }
 
 /** Lê do texto no formato do PoB (toPobRaw do app ou BuildRaw do PoB) só o que a base precisa. */
 export function dadosDaBase(raw: string): DadosBase | undefined {
@@ -210,6 +215,7 @@ export function dadosDaBase(raw: string): DadosBase | undefined {
     raridade, base,
     nivelItem: Number(/^Item Level: (\d+)/m.exec(raw)?.[1]) || undefined,
     corrompido: l.includes('Corrupted'),
+    ...(l.includes('Mirrored') || l.includes('Sanctified') ? { travado: true } : {}),
     // runa e corrupção não são da base
     implicitos: l.slice(i + 1, i + 1 + n).filter((x) => !/\{(?:rune|enchant)\}/.test(x))
   }
@@ -225,6 +231,7 @@ export function foraDeBase(d: DadosBase | undefined): string | undefined {
   if (!d) return 'o app não leu a base do item'
   if (d.raridade !== 'NORMAL' && d.raridade !== 'MAGIC') return 'raro ou único já tem os mods: não é base para começar'
   if (d.corrompido) return 'corrompido: não dá mais para mudar os mods'
+  if (d.travado) return 'espelhado ou santificado: não dá mais para mudar os mods'
   return undefined
 }
 

@@ -20,7 +20,7 @@ import type { ImportResult, Result } from '@shared/ipc'
 import { gemPt } from '@shared/gemNames'
 import { SLOT_PT } from '@shared/sealFormat'
 
-const props = defineProps<{ hasBuild: boolean; level?: number; source?: string; skills: SkillRef[]; pesos: Pesos; foco?: string; temPersonagem?: boolean }>()
+const props = defineProps<{ hasBuild: boolean; level?: number; source?: string; skills: SkillRef[]; pesos: Pesos; foco?: string; temPersonagem?: boolean; podeVoltar?: boolean }>()
 const emit = defineEmits<{ (e: 'build', r: ImportResult): void }>()
 
 const busy = ref(false)
@@ -79,6 +79,8 @@ async function call<T>(p: Promise<Result<T>>, msg?: string): Promise<T | undefin
 }
 async function reload(): Promise<void> {
   if (!props.hasBuild) return
+  // a classe da build de agora fica escolhida em "Começar" (antes ficava a de quando o app abriu)
+  void window.app.montarClasses().then((r) => { if (r.ok) { classes.value = r.value; classId.value = r.value.current.classId ?? classId.value; ascId.value = 0 } })
   const [g, c, i, t] = await Promise.all([window.app.montarGemas(), window.app.gemCatalog(), window.app.montarItens(), window.app.montarArvore()])
   if (t.ok) tree.value = t.value
   ganhos.value = undefined
@@ -213,7 +215,7 @@ function alternar(t: string): void {
     <h2>Montar build</h2>
     <p class="destaque">
       Monte uma build do zero ou mude a build atual: gemas, itens e nível. Cada mudança é calculada pelo PoB e passa a
-      valer no <b>app inteiro</b> (selo, rankings, otimizador) até você importar de novo ou voltar à build importada.
+      valer no <b>app inteiro</b> (selo, rankings, otimizador) até você importar de novo{{ props.podeVoltar ? ' ou voltar à build importada' : '' }}.
     </p>
     <p class="muted">Foco do dano nas funções automáticas: <b>{{ focoNome(props.foco) }}</b> (muda na aba Critérios).</p>
     <p v-if="error" class="erro">{{ error }}</p>
@@ -236,10 +238,10 @@ function alternar(t: string): void {
         <label>Nível <input v-model.number="newLevel" type="number" min="1" max="100" :disabled="busy" /></label>
         <button :disabled="busy || classId === undefined" @click="criar">Criar build nova</button>
       </div>
-      <p class="muted mini">A build nova substitui a atual no app. "Voltar à build importada" desfaz. Nome da classe em português só quando o jogo tem a tradução oficial; as ascensões ficam em inglês (sem fonte oficial).</p>
+      <p class="muted mini">A build nova substitui a atual no app. <template v-if="props.podeVoltar">"Voltar à build importada" desfaz. </template>Nome da classe em português só quando o jogo tem a tradução oficial; as ascensões ficam em inglês (sem fonte oficial).</p>
       <div v-if="props.hasBuild" class="opts">
         <span class="muted">Agora: {{ props.source }}</span>
-        <button :disabled="busy" @click="voltar">Voltar à build importada</button>
+        <button v-if="props.podeVoltar" :disabled="busy" @click="voltar">Voltar à build importada</button>
       </div>
     </div>
 
@@ -278,7 +280,7 @@ function alternar(t: string): void {
         </p>
         <p class="muted mini">Os limites são os do aviso do PoB. O app pega nós na árvore normal (não no conjunto de armas). Pegar um nó pega o caminho mais curto até ele, como no PoB; tirar um nó tira junto o que só se liga por ele.</p>
         <div class="opts">
-          <input v-model="busca" class="busca" placeholder="Buscar nó: nome ou efeito (ex.: mana, raio, atributo)" :disabled="busy" />
+          <input v-model="busca" type="text" class="busca" placeholder="Buscar nó: nome ou efeito (ex.: mana, raio, atributo)" :disabled="busy" />
           <select v-model="filtro" :disabled="busy">
             <option value="pegar">dá para pegar</option><option value="pegos">já pegos</option><option value="todos">todos</option>
           </select>

@@ -6,6 +6,7 @@ import type { StatKey } from '@shared/engine'
 import { diferencasContas, dpsDe, mesmasContas, type DiffFotos, type FotoResumo, type HistoricoLista } from '@shared/historico'
 import { SLOT_PT } from '@shared/sealFormat'
 import { gemPt } from '@shared/gemNames'
+import { classeTxt } from '@shared/personagem'
 import { gameNum } from '@shared/numFormat'
 import HistoricoGrafico, { type Ponto } from './HistoricoGrafico.vue'
 
@@ -186,7 +187,7 @@ const tabela = computed(() => [...fotosTodas.value].reverse())
 
       <div class="alvos">
         <template v-if="alvo">
-          <span><b>Build-alvo:</b> {{ alvo.classe }} {{ alvo.ascensao }} · nível {{ alvo.nivel ?? 'sem dado' }} · {{ alvo.origem }}</span>
+          <span><b>Build-alvo:</b> {{ classeTxt({ className: alvo.classe, ascendancy: alvo.ascensao }) }} · nível {{ alvo.nivel ?? 'sem dado' }} · {{ alvo.origem }}</span>
           <button @click="deId = ultima?.id; paraId = alvo.id; comparar()">Ver o que falta para o alvo</button>
         </template>
         <span v-else class="muted">Sem build-alvo. Guarde uma para ver a distância até ela nos gráficos.</span>

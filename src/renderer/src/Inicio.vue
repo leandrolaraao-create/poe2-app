@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Usabilidade (Leandro 17/12): tela de entrada para quem nunca usou o app. Três caminhos, cada um com o que precisa e
 // um botão. Nenhuma conta nova: cada botão leva à aba que já faz o trabalho.
-const props = defineProps<{ temPersonagem: boolean; personagem?: string; motor: string; teclaJanela?: string; ctrlC: boolean }>()
+const props = defineProps<{ temPersonagem: boolean; personagem?: string; motor: string; teclaJanela?: string; ctrlC: boolean; reabrindo?: boolean }>()
 const emit = defineEmits<{ (e: 'ir', tab: string): void; (e: 'guia'): void }>()
 </script>
 
@@ -9,7 +9,9 @@ const emit = defineEmits<{ (e: 'ir', tab: string): void; (e: 'guia'): void }>()
   <section class="inicio">
     <h2>O que você quer fazer?</h2>
     <p class="estado">
-      <span v-if="props.motor !== 'pronto'" class="muted">⏳ O motor de cálculo está {{ props.motor }}. Espere ele ficar pronto (rodapé à direita).</span>
+      <span v-if="props.motor === 'erro'" class="erro">O motor de cálculo não abriu: feche e abra o app. Se continuar, mande o arquivo app.log (Diagnóstico › Abrir pasta do registro).</span>
+      <span v-else-if="props.motor !== 'pronto'" class="muted">⏳ O motor de cálculo está {{ props.motor }}. Espere ele ficar pronto (rodapé à direita).</span>
+      <span v-else-if="props.reabrindo" class="muted">⏳ Abrindo a build da última vez…</span>
       <span v-else-if="props.temPersonagem">✓ Personagem carregado: <b>{{ props.personagem }}</b>. <a href="#" @click.prevent="emit('ir', 'personagem')">trocar</a></span>
       <span v-else>Nenhum personagem carregado ainda.</span>
     </p>
@@ -40,7 +42,7 @@ const emit = defineEmits<{ (e: 'ir', tab: string): void; (e: 'guia'): void }>()
         <ol>
           <li>Mobalytics: na página do guia, <b>Download Build File</b> (arquivo .build)</li>
           <li>Ou o código do PoB que o criador publicou</li>
-          <li><b>Abrir o guia (.build)</b> e depois <b>Seguir esta build</b></li>
+          <li><b>Abrir o guia (.build)</b> e depois <b>Seguir este guia</b></li>
         </ol>
         <button class="pri" @click="emit('guia')">Seguir um guia</button>
       </div>

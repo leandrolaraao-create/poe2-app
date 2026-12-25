@@ -198,12 +198,13 @@ export interface Hello {
 
 export interface EngineCommands {
   hello: { params: Record<string, never>; result: Hello }
-  load_xml: { params: { xml: string; name?: string }; result: BuildSummary }
+  load_xml: { params: { xml: string; name?: string; doZero?: boolean }; result: BuildSummary }
   load_character_json: { params: { json: string }; result: BuildSummary }
   summary: { params: Record<string, never>; result: BuildSummary }
   skills: { params: Record<string, never>; result: SkillList }
   set_main_skill: { params: { group: number; active?: number }; result: BuildSummary }
-  equipped: { params: Record<string, never>; result: EquippedSlot[] }
+  /** troca = inclui o segundo conjunto de armas */
+  equipped: { params: { troca?: boolean }; result: EquippedSlot[] }
   joias_na_arvore: { params: Record<string, never>; result: EquippedSlot[] }
   gem_catalog: { params: { supportLevel?: number }; result: GemCatalog }
   base_arma: { params: { type: string; level: number }; result: { name?: string } }
@@ -225,6 +226,8 @@ export interface EngineCommands {
   asc_list: { params: Record<string, never>; result: { current?: number; ascendancies: { id: number; name: string }[] | Record<string, never> } }
   gem_groups: { params: Record<string, never>; result: import('./montar').GemGroups }
   gem_group_set: { params: { group?: number; gems: import('./montar').GemEdit[] }; result: BuildSummary }
+  /** 0.1.107: guarda o grafo de condições no motor (não precisa de build aberta) */
+  grafo_condicoes: { params: { data: string }; result: { ok: boolean } }
   gem_group_remove: { params: { group: number }; result: BuildSummary }
   unequip: { params: { slot: string }; result: BuildSummary }
   export_xml: { params: Record<string, never>; result: { xml: string } }

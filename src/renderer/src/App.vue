@@ -14,7 +14,8 @@ import { hotKeyLabel } from '@shared/hotkeys'
 import { NOTA_DEFESAS, RESIST_PENALTIES, type NodeGainRow, type AppSettings, type Diagnostics, type EngineStatus, type EvaluationRecord, type ImportResult, type Result } from '@shared/ipc'
 import type { SkillList } from '@shared/engine'
 import { formatSource, formatStat } from './format'
-import { gameNum, setNumeroExato } from '@shared/numFormat'
+import { classeTxt } from '@shared/personagem'
+import { gameNum, numCasas, setNumeroExato } from '@shared/numFormat'
 import { danoPartesView } from '@shared/danoAlvo'
 import EvaluationCard from './EvaluationCard.vue'
 import SupportRanking from './SupportRanking.vue'
@@ -94,6 +95,8 @@ async function irParaGuia(): Promise<void> {
     Array.from(document.querySelectorAll('[data-aba="montar"] h3')).find((h) => /build de refer|seguir uma build/i.test(h.textContent ?? ''))?.closest('.card, section, div')
   alvo?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
+/** montada a partir de (ou por cima de) um personagem importado: dá para voltar a ele */
+const podeVoltar = computed(() => build.value?.source.kind !== 'montada' || build.value.source.importada === true)
 const linkColado = ref<LinkGuia>()
 /** fase 10: habilidades da build (uma por nome) e as escolhidas como X e Y */
 const skillOptions = computed<SkillRef[]>(() => {
@@ -115,7 +118,9 @@ const objetivoTxt = computed(() => {
   return (OBJETIVOS.find((o) => o.id === st.notaObjetivo)?.label ?? st.notaObjetivo).toLowerCase()
 })
 const explainReq = ref<ExplainRequest>()
-function ask(stat: ExplainStat, item?: { raw: string; slot: string }, contexto?: string): void { explainReq.value = { stat, item, contexto } }
+function ask(stat: ExplainStat, item?: { raw: string; slot: string }, contexto?: string, mostrado?: number): void {
+  explainReq.value = { stat, item, contexto, mostrado: mostrado ?? (stat === 'CombinedDPS' && !item ? build.value?.summary.stats.CombinedDPS : undefined) }
+}
 provide('ask', ask)
 const condRef = ref<InstanceType<typeof Conditions>>()
 const condCounts = ref<[number, number, number]>()
@@ -233,6 +238,23 @@ async function refreshStatus(): Promise<void> {
   // O resultado da procura por versão nova do PoB chega depois; para de perguntar depois de ~2 minutos.
   if (waiting && polls++ < 120) setTimeout(refreshStatus, 1000)
 }
+
+// a build de quando o app fechou volta sozinha; tela recarregada (idioma dos termos) mostra de novo a que o motor já tem
+const reabrindo = ref(true)
+watch(() => status.value.state, async (s) => {
+  if (s === 'erro') reabrindo.value = false
+  if (s !== 'pronto' || !reabrindo.value) return
+  if (!build.value) {
+    busy.value = true
+    const r = await window.app.reabrirBuild()
+    busy.value = false
+    if (!r.ok) error.value = r.error
+    else if (r.value && !build.value) await applyImport({ ok: true, value: r.value })
+  }
+  reabrindo.value = false
+})
+// quem já carregou ou montou uma build não é mais "primeira vez"
+watch(build, (b) => { if (b) assistenteFeito.value = true })
 
 async function voltarPersonagem(): Promise<void> {
   busy.value = true
@@ -379,7 +401,7 @@ async function saveSettings(): Promise<void> {
   const antes = gameTermsLang()
   settings.value = await window.app.setSettings(JSON.parse(JSON.stringify(settings.value)))
   // idioma dos termos do jogo mudou: a tela recarrega para todos os nomes saírem no idioma novo
-  if (settings.value.gameTerms !== antes) { location.reload(); return }
+  if (settings.value.gameTerms !== antes) { sessionStorage.setItem('abaAoRecarregar', tab.value); location.reload(); return }
   savedMsg.value = '✓ salvo'
   setTimeout(() => (savedMsg.value = ''), 1500)
 }
@@ -398,6 +420,9 @@ watch(settings, (v) => {
 }, { deep: true })
 
 onMounted(async () => {
+  const aba = sessionStorage.getItem('abaAoRecarregar')
+  sessionStorage.removeItem('abaAoRecarregar')
+  if (aba && TABS.some((t) => t.id === aba)) tab.value = aba as Tab
   void refreshStatus()
   settings.value = await window.app.getSettings()
   // skill trocada pela janela de análise no jogo: atualiza o resumo e o seletor daqui
@@ -434,21 +459,22 @@ onMounted(async () => {
     </header>
     <!-- U4: build montada no app × personagem importado, à vista em todas as abas -->
     <div v-if="build?.source.kind === 'montada'" class="selo-montada">
-      🛠 Você está vendo uma <b>build montada no app</b>, não o personagem importado: o Ctrl+C compara os itens com ela.
-      <button :disabled="busy" @click="voltarPersonagem">Voltar ao meu personagem</button>
+      🛠 Você está vendo uma <b>build montada no app</b><template v-if="podeVoltar">, não o personagem importado</template>: o Ctrl+C compara os itens com ela.
+      <button v-if="podeVoltar" :disabled="busy" @click="voltarPersonagem">Voltar ao meu personagem</button>
+      <button v-else @click="tab = 'personagem'">Carregar o meu personagem</button>
     </div>
     <p v-if="error" class="erro barra">{{ error }} <button class="x" @click="error = ''">✕</button></p>
     <div class="corpo">
     <div class="frame conteudo">
       <div v-show="tab === 'inicio'" class="pane" data-aba="inicio">
-        <PrimeiraVez v-if="!build && !assistenteFeito && status.state === 'pronto'" @build="(r) => { assistenteFeito = true; void applyImport(r) }" @fechar="assistenteFeito = true" @colar="tab = 'personagem'" />
-        <Inicio :tem-personagem="!!build" :personagem="build ? `${build.summary.className} ${build.summary.ascendancy ?? ''} · nível ${build.summary.level ?? 'sem dado'}` : undefined"
+        <PrimeiraVez v-if="!build && !assistenteFeito && !reabrindo && status.state === 'pronto'" @build="(r) => { assistenteFeito = true; void applyImport(r) }" @fechar="assistenteFeito = true" @colar="tab = 'personagem'" />
+        <Inicio :reabrindo="reabrindo" :tem-personagem="!!build" :personagem="build ? `${classeTxt(build.summary)} · nível ${build.summary.level ?? 'sem dado'}` : undefined"
           :motor="status.state" :tecla-janela="settings?.panelKey ? hotKeyLabel(settings.panelKey) : undefined" :ctrl-c="settings?.copyKeys.ctrlC !== false"
           @ir="(t) => (tab = t as Tab)" @guia="irParaGuia" />
         <Paralelo compacto @abrir="irParaGuia" />
       </div>
       <div v-show="tab === 'guiado'" class="pane" data-aba="guiado">
-        <CriarPassos :summary="build?.summary" :level="build?.summary.level" :source="build ? formatSource(build.source) : undefined" :skills="skillOptions" :main-sel="mainSel" :aberto="tab === 'guiado'" @build="(r) => applyImport({ ok: true, value: r })" @ir="(t) => (tab = t as Tab)" @penalidade="(v) => onPenalty(String(v))" />
+        <CriarPassos :summary="build?.summary" :level="build?.summary.level" :source="build ? formatSource(build.source) : undefined" :skills="skillOptions" :main-sel="mainSel" :pode-voltar="podeVoltar" :aberto="tab === 'guiado'" @build="(r) => applyImport({ ok: true, value: r })" @ir="(t) => (tab = t as Tab)" @penalidade="(v) => onPenalty(String(v))" />
       </div>
       <div v-show="tab === 'personagem'" class="pane" data-aba="personagem">
     <section>
@@ -563,7 +589,7 @@ onMounted(async () => {
         <Varredura v-if="build" :skills="otimSkills" :level="build.summary.level" />
       </div>
       <div v-show="tab === 'montar'" class="pane" data-aba="montar">
-        <Montar :skills="otimSkills" :pesos="pesosAgora" :foco="settings?.notaFoco" :has-build="!!build" :level="build?.summary.level" :source="build ? formatSource(build.source) : undefined" :tem-personagem="!!build && build.source.kind !== 'arquivo-build'" @build="(r) => applyImport({ ok: true, value: r })" />
+        <Montar :skills="otimSkills" :pesos="pesosAgora" :foco="settings?.notaFoco" :has-build="!!build" :level="build?.summary.level" :source="build ? formatSource(build.source) : undefined" :pode-voltar="podeVoltar" :tem-personagem="!!build && build.source.kind !== 'arquivo-build'" @build="(r) => applyImport({ ok: true, value: r })" />
       </div>
       <div v-show="tab === 'arvore'" class="pane" data-aba="arvore">
         <SemPersonagem v-if="!build" @ir="(t) => (tab = t as Tab)" />
@@ -607,7 +633,7 @@ onMounted(async () => {
         <DanoDefesa v-else :summary="build.summary" :escolhido="settings?.enemyType ?? null" :busy="alvoBusy" :pob-version="status.pobVersion" @alvo="onAlvo" />
       </div>
       <div v-show="tab === 'calibracao'" class="pane" data-aba="calibracao">
-        <Calibracao :ativo="tab === 'calibracao'" :summary="build?.summary" :skills="skillOptions" :main-sel="mainSel" @penalidade="(v) => onPenalty(String(v))" />
+        <Calibracao @ir="(t) => (tab = t as Tab)" :ativo="tab === 'calibracao'" :summary="build?.summary" :skills="skillOptions" :main-sel="mainSel" @penalidade="(v) => onPenalty(String(v))" />
       </div>
       <div v-show="tab === 'condicoes'" class="pane" data-aba="condicoes">
         <SemPersonagem v-if="!build" @ir="(t) => (tab = t as Tab)" />
@@ -732,7 +758,7 @@ onMounted(async () => {
       <p class="muted">Se algo parar de funcionar, mande o arquivo app.log dessa pasta. Ele não guarda o texto dos itens nem o que você digita.</p>
       <table v-if="diag" class="stats">
         <tr><th>Sistema</th><td>{{ diag.platform }}</td></tr>
-        <tr><th>Motor pronto em</th><td>{{ diag.engineBootMs !== undefined ? (diag.engineBootMs / 1000).toFixed(1) + ' s' : 'sem dado' }}</td></tr>
+        <tr><th>Motor pronto em</th><td>{{ diag.engineBootMs !== undefined ? numCasas(diag.engineBootMs / 1000, 1) + ' s' : 'sem dado' }}</td></tr>
         <tr><th>Memória do motor (conjunto de trabalho)</th><td>{{ mb(diag.engineRamMB) }}</td></tr>
         <tr><th>Memória do motor (privada)</th><td>{{ mb(diag.enginePrivateMB) }}</td></tr>
         <tr><th>Memória do app (conjunto de trabalho, soma)</th><td>{{ mb(diag.electronRamMB) }}</td></tr>
@@ -754,12 +780,12 @@ onMounted(async () => {
     <aside class="frame side">
       <div class="sidehead">Seu personagem</div>
       <template v-if="build">
-        <div class="cz nomep">{{ build.summary.className }} {{ build.summary.ascendancy }} · nível {{ build.summary.level ?? 'sem dado' }}</div>
+        <div class="cz nomep">{{ classeTxt(build.summary) }} · nível {{ build.summary.level ?? 'sem dado' }}</div>
         <div class="muted mini">{{ formatSource(build.source) }}</div>
         <div class="kvs">
           <div class="kv"><span class="k">Dano/s</span><span class="v why" title="por que esse número?" @click="ask('CombinedDPS')">{{ formatStat(build.summary.stats, 'CombinedDPS') }}</span></div>
           <div class="kv"><span class="k">Vida</span><span class="v why" title="por que esse número?" @click="ask('Life')">{{ formatStat(build.summary.stats, 'Life') }}</span></div>
-          <div v-if="build.summary.mana" class="kv" title="Lançando a skill principal sem parar: mana ÷ (custo por segundo − regeneração), números do PoB. Frasco e mana ao matar não entram."><span class="k">Mana sem parar</span><span class="v">{{ build.summary.mana.sustenta ? 'sustenta' : (build.summary.mana.segundos ?? 0).toFixed(1) + ' s' }}</span></div>
+          <div v-if="build.summary.mana" class="kv" title="Lançando a skill principal sem parar: mana ÷ (custo por segundo − regeneração), números do PoB. Frasco e mana ao matar não entram."><span class="k">Mana sem parar</span><span class="v">{{ build.summary.mana.sustenta ? 'sustenta' : numCasas(build.summary.mana.segundos ?? 0, 1) + ' s' }}</span></div>
           <div class="kv"><span class="k">Escudo</span><span class="v why" title="por que esse número?" @click="ask('EnergyShield')">{{ formatStat(build.summary.stats, 'EnergyShield') }}</span></div>
           <div class="kv"><span class="k">Mana</span><span class="v why" title="por que esse número?" @click="ask('Mana')">{{ formatStat(build.summary.stats, 'Mana') }}</span><span class="muted mini">livre {{ formatStat(build.summary.stats, 'ManaUnreserved') }}</span></div>
           <div class="kv" title="ManaRegenRecovery do PoB: o PoB não separa regeneração dentro e fora de combate"><span class="k">Regen. mana</span><span class="v why" title="por que esse número?" @click="ask('ManaRegenRecovery')">{{ formatStat(build.summary.stats, 'ManaRegenRecovery') }}/s</span></div>
@@ -815,10 +841,10 @@ onMounted(async () => {
       </label>
       <div v-if="build?.summary?.rajada" class="mini" title="Skill de segurar e soltar: cada projétil solto em sequência dá mais dano que o anterior (dado da gema; o PoB não aplica). Quantos você solta por rajada é escolha sua; 0 = o máximo da gema.">
         Lançamentos por rajada: <input type="number" min="0" :max="build.summary.rajada.maximo" :value="settings?.rajada || 0" style="width: 4em" @change="setRajada(Number(($event.target as HTMLInputElement).value))" />
-        (máximo {{ build.summary.rajada.maximo }}; +{{ build.summary.rajada.bonusPorAnterior }}% por projétil anterior; média ×{{ build.summary.rajada.fator.toFixed(3) }})
+        (máximo {{ build.summary.rajada.maximo }}; +{{ build.summary.rajada.bonusPorAnterior }}% por projétil anterior; média ×{{ numCasas(build.summary.rajada.fator, 3) }})
       </div>
       <div v-if="build?.summary?.mediaPorSegundo && !build.summary.mediaPorSegundo.comoMedia && build.summary.mediaPorSegundo.usosPorSeg" class="mini" title="O jogo marca esta skill para mostrar o golpe médio. Como ela é usada de novo e de novo, sem recarga, o app conta dano por segundo, como as outras.">
-        {{ build.summary.mediaPorSegundo.nome }}: golpe médio {{ gameNum(Math.round(build.summary.mediaPorSegundo.golpe || 0)) }} × {{ build.summary.mediaPorSegundo.usosPorSeg.toFixed(2) }} usos/s, contado como dano por segundo
+        {{ build.summary.mediaPorSegundo.nome }}: golpe médio {{ gameNum(Math.round(build.summary.mediaPorSegundo.golpe || 0)) }} × {{ numCasas(build.summary.mediaPorSegundo.usosPorSeg, 2) }} usos/s, contado como dano por segundo
       </div>
       <div v-else-if="build?.summary?.mediaPorSegundo?.comoMedia" class="mini muted">Esta skill tem {{ build.summary.mediaPorSegundo.motivo }}: o dano mostrado é o de um golpe, não por segundo.</div>
       <div v-if="build?.summary?.lacaio" class="mini">Dano dos lacaios: <b>{{ gameNum(Math.round(build.summary.lacaio.total)) }}/s</b> = {{ gameNum(Math.round(build.summary.lacaio.porLacaio)) }} por lacaio × {{ build.summary.lacaio.lacaios }} ativos (o teto: todos no alvo)</div>
@@ -833,7 +859,7 @@ onMounted(async () => {
         <div>Tudo ligado: <b>{{ potInfo.dpsTudoLigado !== undefined ? gameNum(Math.round(potInfo.dpsTudoLigado)) + '/s' : 'sem dado' }}</b> · piso (sem esses estados): <b>{{ potInfo.dpsPiso !== undefined ? gameNum(Math.round(potInfo.dpsPiso)) + '/s' : 'sem dado' }}</b>{{ potInfo.contraChefe ? ' · contra chefe: "matou há pouco" fica fora' : '' }}</div>
         <div v-if="build?.summary?.empalamento">Empalamento (regra do glossário do jogo, já no total):
           <b>{{ build.summary.empalamento.dps > 0 ? gameNum(Math.round(build.summary.empalamento.dps)) + '/s' : '0' }}</b>
-          <span v-if="build.summary.empalamento.dps > 0"> · {{ build.summary.empalamento.extracoesPorSeg?.toFixed(2) }} extrações/s
+          <span v-if="build.summary.empalamento.dps > 0"> · {{ numCasas(build.summary.empalamento.extracoesPorSeg ?? 0, 2) }} extrações/s
             ({{ (build.summary.empalamento.produtores || []).map((p: any) => p.nome + ': ' + p.motivo).join('; ') }} → {{ (build.summary.empalamento.extratores || []).map((x: any) => x.nome).join(', ') }})</span>
           <span v-else> · {{ build.summary.empalamento.motivo }}</span>
         </div>

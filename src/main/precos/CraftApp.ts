@@ -28,7 +28,7 @@ export class CraftApp {
   private c?: Craft
   private atual?: PlanoCraft
   private lido = false
-  private ids?: Set<string>
+  private textos?: Map<string, string>
   constructor(private readonly d: CraftDeps) {}
 
   craft(): Craft { return (this.c ??= new Craft(JSON.parse(readFileSync(this.d.dados(), 'utf8')) as CraftDados)) }
@@ -80,8 +80,8 @@ export class CraftApp {
     if (p.length) throw new Error(p[0])
     const liga = this.d.liga()
     if (!liga) throw new Error('escolha a liga na aba Preços')
-    this.ids ??= new Set((JSON.parse(readFileSync(this.d.statsTrade(), 'utf8')) as { result: { entries: { id: string }[] }[] }).result.flatMap((g) => g.entries.map((e) => e.id)))
-    const { filtros, fora } = filtrosPronto(this.craft(), a, (id) => this.ids!.has(id))
+    this.textos ??= new Map((JSON.parse(readFileSync(this.d.statsTrade(), 'utf8')) as { result: { entries: { id: string; text: string }[] }[] }).result.flatMap((g) => g.entries.map((e) => [e.id, e.text] as const)))
+    const { filtros, fora } = filtrosPronto(this.craft(), a, this.textos)
     const r = await this.d.trade().consultar({ lang: 'en', liga, rarity: 'RARE', base: a.base, filtros })
     this.d.log(`craft: item pronto ${r.ok ? `${r.total ?? 0} à venda` : r.erro}`)
     return { ...r, fora }

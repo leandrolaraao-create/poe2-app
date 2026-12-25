@@ -77,7 +77,12 @@ export function pecasDoFiltro(equipado: EquippedSlot[], rank: ModRankSlot[] | un
   const avisos: string[] = []
   for (const e of equipado) {
     if (!e.item) continue
-    const base = d.bases.find((b) => b.n === e.item!.baseName || b.p === e.item!.baseName)
+    const iguais = d.bases.filter((b) => b.n === e.item!.baseName || b.p === e.item!.baseName)
+    // o jogo tem bases diferentes com o mesmo nome (Runeforged Sacrificial Regalia existe com 4 defesas): vale a das
+    // defesas que o PoB calculou para a peça
+    const pr = e.item.props && !Array.isArray(e.item.props) ? e.item.props : undefined
+    const def = pr ? `${pr.armour ? 'A' : ''}${pr.evasion ? 'E' : ''}${pr.energyShield ? 'S' : ''}` : ''
+    const base = (def && iguais.length > 1 ? iguais.find((b) => b.d === def) : undefined) ?? iguais[0]
     if (!base) { avisos.push(`${e.item.baseName ?? e.item.name ?? e.slot}: base sem dado nos arquivos do jogo, fora do filtro.`); continue }
     const unico = /^(unique|relic)$/i.test(e.item.rarity ?? '')
     const p: FiltroPeca = { slot: e.slot, classe: base.c, bases: semRepetir(base.o ? [base.n, base.o] : [base.n]), unico, defesa: base.d, queda: base.q, mods: [], ambiguos: [] }
@@ -191,7 +196,7 @@ export function gerarFiltro(cab: { nome: string; nivel?: number }, pecas: Filtro
   }
   if (o.esconder !== 'nada') {
     const usadas = new Set(pecas.map((p) => p.classe))
-    if (!pecas.some((p) => p.slot === 'Weapon 1')) avisos.push('A build não tem arma equipada: nada foi escondido.')
+    if (!pecas.some((p) => /^Weapon 1/.test(p.slot))) avisos.push('A build não tem arma equipada: nada foi escondido.')
     else {
       const fora = CLASSES_ARMA.filter((c) => !usadas.has(c))
       cond.fim.push(bloco('armas e mão secundária que a build não usa', [`Rarity Normal Magic${o.esconder === 'raros' ? ' Rare' : ''}`, `Class == ${aspas(fora)}`]))

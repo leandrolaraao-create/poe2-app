@@ -183,7 +183,7 @@ const ganhou = computed(() => {
       </div>
       <div class="opts">
         <button :disabled="busy || !result.melhorou" @click="aplicar">Aplicar na build</button>
-        <span class="muted mini">Troca a árvore da build do app por esta (vale no app inteiro; "Voltar à build importada" desfaz).</span>
+        <span class="muted mini">Troca a árvore da build do app por esta (vale no app inteiro; "Voltar à build importada" desfaz, se você importou uma).</span>
       </div>
     </template>
   </div>

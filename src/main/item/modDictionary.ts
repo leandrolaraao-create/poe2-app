@@ -126,9 +126,24 @@ export class ModDictionary {
    * Fase 6b: o mod do trade oficial para uma linha do item (no idioma do cliente) e os valores dela.
    * Só com um id único no grupo certo (explícito, implícito, runa, encantamento); senão undefined (fica fora da busca).
    */
-  tradeStat(line: string, lang: 'pt' | 'en', grupos: string[], preferirLocal = false): { id: string; valores: number[] } | undefined {
-    const clean = line.trim()
-    let cands = (this.tradeIdx[lang].get(skeleton(clean)) ?? []).filter((t) => grupos.includes(t.group) && t.regex.test(clean))
+  tradeStat(line: string, lang: 'pt' | 'en', grupos: string[], preferirLocal = false, daBase?: ReadonlySet<string>): { id: string; valores: number[] } | undefined {
+    let clean = line.trim()
+    const achar = (l: string) => (this.tradeIdx[lang].get(skeleton(l)) ?? []).filter((t) => grupos.includes(t.group) && t.regex.test(l))
+    let cands = achar(clean)
+    let invertida = false
+    // "35% reduced Attribute Requirements": o trade só lista a forma "increased". O mod entra na busca, sem valor mínimo
+    if (!cands.length) for (const [re, troca] of lang === 'en' ? INVERSE_EN : INVERSE.map(([r, f]) => [r, f] as const)) {
+      if (!re.test(clean)) continue
+      const pos = clean.replace(re, troca)
+      const c = achar(pos)
+      if (c.length) { cands = c; clean = pos; invertida = true; break }
+    }
+    // mesmo texto em mais de um mod do trade: vale o que os arquivos do jogo deixam nascer nesta base (nas luvas,
+    // "increased Attack Speed" é o mod global; na arma, o local)
+    if (daBase && new Set(cands.map((c) => c.id)).size > 1) {
+      const pref = cands.filter((c) => daBase.has(c.id.replace(/^\w+\.stat_/, '')))
+      if (new Set(pref.map((c) => c.id)).size === 1) cands = pref
+    }
     // o mesmo texto local (arma/armadura) e global: o trade separa; vale o do tipo do item, se só um for desse tipo
     if (new Set(cands.map((c) => c.id)).size > 1) {
       const pref = cands.filter((c) => c.local === preferirLocal)
@@ -137,7 +152,7 @@ export class ModDictionary {
     const ids = [...new Set(cands.map((c) => c.id))]
     if (ids.length !== 1) return undefined
     const m = cands[0]!.regex.exec(clean)!
-    return { id: ids[0]!, valores: m.slice(1).map((v) => Number(v.replace(',', '.'))).filter((v) => isFinite(v)) }
+    return { id: ids[0]!, valores: invertida ? [] : m.slice(1).map((v) => Number(v.replace(',', '.'))).filter((v) => isFinite(v)) }
   }
 
   /** a linha é um mod da lista oficial do trade, no idioma do cliente? (para separar mods de texto solto no Ctrl+C simples) */
@@ -178,6 +193,11 @@ export class ModDictionary {
 const INVERSE: [RegExp, (w: string) => string, RegExp, string][] = [
   [/\breduzid([oa]s?)\b/i, (w) => w.replace(/reduzid/i, (m) => (m[0] === 'R' ? 'Aumentad' : 'aumentad')), /\bincreased\b/i, 'reduced'],
   [/\bmenos\b/i, (w) => (w[0] === 'M' ? 'Mais' : 'mais'), /\bmore\b/i, 'less']
+]
+
+const INVERSE_EN: (readonly [RegExp, (w: string) => string])[] = [
+  [/\breduced\b/i, () => 'increased'],
+  [/\bless\b/i, () => 'more']
 ]
 
 function fill(t: Template, line: string): string {

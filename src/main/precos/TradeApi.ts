@@ -108,6 +108,7 @@ export function somaDoAnuncio(a: AnuncioTrade | undefined): number | undefined {
 
 export class TradeApi {
   private emCurso = false
+  private fila: Promise<unknown> = Promise.resolve()
   readonly limite: LimiteTrade
   constructor(private readonly userAgent: string, private readonly fetchFn: typeof fetch = fetch, private readonly agora: () => number = Date.now, private readonly login?: LoginTrade) {
     this.limite = new LimiteTrade(agora)
@@ -127,7 +128,14 @@ export class TradeApi {
    * mínimo sobe até a metade do caminho para a maior soma; contagem com poucos = 1 a menos. Antes de cada pedido o
    * limite do site manda: até 5 s o app espera; mais que isso, para e devolve o que já tem. Mods sempre em inglês.
    */
-  async buscarPorPeso(liga: string, corpos: CorposBusca, max = 100, ajustar = true, aoPegar?: (n: number, de: number) => void): Promise<BuscaPesoResultado> {
+  buscarPorPeso(liga: string, corpos: CorposBusca, max = 100, ajustar = true, aoPegar?: (n: number, de: number) => void): Promise<BuscaPesoResultado> {
+    const busca = this.buscarPorPesoAgora(liga, corpos, max, ajustar, aoPegar)
+    // o item copiado durante a busca espera ela acabar
+    this.fila = Promise.all([this.fila, busca])
+    return busca
+  }
+
+  private async buscarPorPesoAgora(liga: string, corpos: CorposBusca, max: number, ajustar: boolean, aoPegar?: (n: number, de: number) => void): Promise<BuscaPesoResultado> {
     if (this.emCurso) return { ok: false, erro: 'uma consulta já está em andamento', anuncios: [] }
     const espera = this.limite.espera(2)
     if (espera > 0) return { ok: false, erro: `limite de pedidos do trade: espere ${Math.ceil(espera / 1000)} s`, anuncios: [], esperarAte: this.agora() + espera }
@@ -240,8 +248,14 @@ export class TradeApi {
     }
   }
 
-  /** Uma consulta: busca + primeira página (até 10 anúncios). */
-  async consultar(b: BuscaTrade): Promise<TradeResultado> {
+  /** Uma consulta: busca + primeira página (até 10 anúncios). Itens copiados em seguida esperam a vez, um por um. */
+  consultar(b: BuscaTrade): Promise<TradeResultado> {
+    const vez = this.fila.then(() => this.consultarAgora(b))
+    this.fila = vez
+    return vez
+  }
+
+  private async consultarAgora(b: BuscaTrade): Promise<TradeResultado> {
     if (this.emCurso) return { ok: false, erro: 'uma consulta já está em andamento', anuncios: [] }
     const espera = this.limite.espera(2)
     if (espera > 0) return { ok: false, erro: `limite de pedidos do trade: espere ${Math.ceil(espera / 1000)} s`, anuncios: [], esperarAte: this.agora() + espera }

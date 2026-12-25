@@ -46,5 +46,5 @@ export function sealContent(ev: ItemEvaluation, skippedLines: number): SealConte
   const vs = ev.slots.map((s) => s.verdict)
   let verdict: Verdict = vs[0] ?? 'sem-dado'
   if (multi) verdict = vs.every((v) => v === vs[0]) ? vs[0]! : 'misto'
-  return { verdict, title: multi ? undefined : `vs ${SLOT_PT[first!.slot] ?? first!.slot}${first!.nota ? ` · ${notaCurta(first!.nota)}` : ''}`, lines, ...palavraSelo(ev) }
+  return { verdict, title: multi ? undefined : `contra ${SLOT_PT[first!.slot] ?? first!.slot}${first!.nota ? ` · ${notaCurta(first!.nota)}` : ''}`, lines, ...palavraSelo(ev) }
 }

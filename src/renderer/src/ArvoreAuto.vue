@@ -175,7 +175,7 @@ const linhas = computed(() => {
       </ol>
       <div class="opts">
         <button :disabled="busy || !result.passos.length" @click="aplicar">Aplicar na build</button>
-        <span class="muted mini">Pega esses nós na build do app (vale no app inteiro; "Voltar à build importada" desfaz).</span>
+        <span class="muted mini">Pega esses nós na build do app (vale no app inteiro; "Voltar à build importada" desfaz, se você importou uma).</span>
       </div>
     </template>
   </div>

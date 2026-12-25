@@ -5,7 +5,7 @@ import { EngineProcess } from '../src/main/engine/EngineProcess'
 import { gemasDaPeca, juntarPacotesGrafo } from '../src/shared/pacotes'
 import { hasTestEngine, testEnginePaths } from './enginePaths'
 
-// 0.1.108: cartão "quem extrai o empalamento". Guia Raxx (Dreadfist: crítico empala) sem o Ravenous Swarm: a build empala e
+// 0.1.109: cartão "quem extrai o empalamento". Guia Raxx (Dreadfist: crítico empala) sem o Ravenous Swarm: a build empala e
 // nada extrai. O cartão traz uma gema que ataca (num grupo novo), com até 2 suportes que extraem mais; só aplica no clique.
 describe.skipIf(!hasTestEngine())('Pacote do empalamento (quem extrai)', () => {
   const e = new EngineProcess(testEnginePaths(), 600000)

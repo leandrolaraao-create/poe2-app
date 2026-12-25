@@ -5,11 +5,13 @@ import { computed, ref, watch } from 'vue'
 import type { BuildSummary } from '@shared/engine'
 import type { SkillRef } from '@shared/ascRank'
 import { calibrar, filaDeRegras, medidaDe, naoLidasPara, relatorio, CAMPOS, type CalibracaoRaw, type ChaveCal, type LinhaCal, type LinhaNaoLida, type MedidaCal } from '@shared/calibracao'
+import SemPersonagem from './SemPersonagem.vue'
 import { gemPt } from '@shared/gemNames'
+import { classeTxt } from '@shared/personagem'
 import { motivoPt } from '@shared/motivoPt'
 
 const props = defineProps<{ ativo: boolean; summary?: BuildSummary; skills: SkillRef[]; mainSel?: string; passo?: boolean }>()
-const emit = defineEmits<{ (e: 'penalidade', v: number): void }>()
+const emit = defineEmits<{ (e: 'penalidade', v: number): void; (e: 'ir', tab: string): void }>()
 
 const raw = ref<CalibracaoRaw>()
 const erro = ref('')
@@ -48,7 +50,7 @@ const num = (v: number | undefined, l: LinhaCal): string => (v === undefined ? '
 const nomes = (cs: ChaveCal[]): string => cs.map((c) => CAMPOS.find((x) => x.chave === c)?.nome ?? c).join(', ')
 const de = (n: LinhaNaoLida): string => (n.tipo === 'gema' ? `gema ${gemPt(n.onde ?? '') ?? n.onde}` : n.tipo === 'no' ? `nó ${n.onde}` : n.onde ?? 'item')
 
-const atual = () => medidaDe(raw.value!, view.value!, { personagem: [props.summary?.className, props.summary?.ascendancy].filter(Boolean).join(' ') || 'sem dado', nivel: props.summary?.level })
+const atual = () => medidaDe(raw.value!, view.value!, { personagem: classeTxt(props.summary) || 'sem dado', nivel: props.summary?.level })
 async function guardar(): Promise<void> {
   const r = await window.app.calibracaoSalvar(atual())
   if (r.ok) medidas.value = r.value
@@ -69,7 +71,7 @@ async function apagar(id: string): Promise<void> {
     <h2 v-if="!passo">Calibração com o jogo</h2>
     <h3 v-else>Conferir no jogo</h3>
     <p>Digite o que o jogo mostra, com o personagem parado na cidade. Preencha só o que quiser: o app compara e testa no PoB de onde vem cada diferença.</p>
-    <p v-if="!summary" class="muted">Carregue o seu personagem primeiro.</p>
+    <SemPersonagem v-if="!summary" @ir="(t) => emit('ir', t)" />
     <template v-else>
       <p>
         <label>Habilidade
@@ -100,7 +102,7 @@ async function apagar(id: string): Promise<void> {
               <tr v-for="l in g.linhas" :key="l.campo.chave">
                 <td>{{ l.campo.nome }}</td>
                 <td class="n">{{ num(l.app, l) }}</td>
-                <td><input v-model="jogo[l.campo.chave]" class="num" inputmode="decimal" :aria-label="`${l.campo.nome} no jogo`" /></td>
+                <td><input v-model="jogo[l.campo.chave]" type="text" class="num" inputmode="decimal" :aria-label="`${l.campo.nome} no jogo`" /></td>
                 <td class="mini sit">
                   <span v-if="l.estado === 'bate'" class="ganho">✓ bate</span>
                   <span v-else-if="l.estado === 'invalido'" class="perda">não entendi o número</span>
