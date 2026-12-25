@@ -6,6 +6,7 @@ const api: AppApi = {
   getDiagnostics: () => ipcRenderer.invoke('diagnostics'),
   importPobCode: (code) => ipcRenderer.invoke('build:importPobCode', code),
   choosePobFile: () => ipcRenderer.invoke('build:choosePobFile'),
+  reabrirBuild: () => ipcRenderer.invoke('build:reabrir'),
   refreshPobFile: () => ipcRenderer.invoke('build:refreshPobFile'),
   getSkills: () => ipcRenderer.invoke('build:skills'),
   historicoLista: () => ipcRenderer.invoke('historico:lista'),
@@ -139,6 +140,12 @@ const api: AppApi = {
   craftPlano: () => ipcRenderer.invoke('craft:plano'),
   craftSeguir: (p) => ipcRenderer.invoke('craft:seguir', p),
   craftPronto: (a) => ipcRenderer.invoke('craft:pronto', a),
+  craftMedir: (b) => ipcRenderer.invoke('craft:medir', b),
+  craftPararMedida: () => ipcRenderer.invoke('craft:pararMedida'),
+  onCraftProgresso: (cb) => {
+    ipcRenderer.removeAllListeners('craft:progresso')
+    ipcRenderer.on('craft:progresso', (_e, p) => cb(p))
+  },
   abrirTrade: (url) => ipcRenderer.invoke('trade:abrir', String(url)),
   consultarTrade: (at) => ipcRenderer.invoke('trade:consultar', String(at)),
   paraleloSkill: (nome) => ipcRenderer.invoke('paralelo:skill', nome ?? ''),

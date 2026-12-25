@@ -29,6 +29,8 @@ export interface ParaleloDeps {
   /** caixas da Configuração (mesma regra do app) num motor separado */
   condicoes: (w: EngineProcess, st: AppSettings) => Promise<void>
   enviar: (e: ParaleloEstado) => void
+  /** o guia seguido mudou (undefined = parou): fica guardado para a próxima abertura do app */
+  guardar: (g?: { fonte: FonteGuia; skill?: string }) => void
   log: (m: string) => void
   slotPt: (s: string) => string
   noPt: (id: number, en?: string) => string
@@ -64,9 +66,17 @@ export class Paralelo {
     return this.fonte && this.guiaXml ? { xml: this.guiaXml, nome: this.estado.guia?.etapa ?? this.fonte.nome } : undefined
   }
 
+  /** app aberto de novo: volta a seguir o guia de antes, com a habilidade que a pessoa tinha escolhido */
+  retomar(g: { fonte: FonteGuia; skill?: string }): void {
+    if (this.fonte) return // a pessoa já seguiu outro
+    this.skillEscolhida = g.skill
+    this.seguir(g.fonte)
+  }
+
   /** começa a seguir um guia (troca o anterior) */
   seguir(fonte: FonteGuia): void {
     this.fonte = fonte
+    this.d.guardar({ fonte, skill: this.skillEscolhida })
     this.nivelUsado = undefined
     this.guiaXml = this.varXml = undefined
     this.cmpTem = undefined
@@ -75,6 +85,7 @@ export class Paralelo {
 
   parar(): void {
     this.fonte = undefined
+    this.d.guardar()
     this.rodada++
     this.guiaXml = this.varXml = undefined
     this.estado = { fase: 'parado', temPersonagem: this.d.temPersonagem(), melhorias: [], motivos: [], passosGuia: [], proximos: [] }
@@ -89,7 +100,9 @@ export class Paralelo {
     this.skillEscolhida = nome || undefined
     this.publicar({ skillEscolhida: this.skillEscolhida })
     this.cmpTem = undefined
-    if (this.fonte) void this.rodar(false)
+    if (!this.fonte) return
+    this.d.guardar({ fonte: this.fonte, skill: this.skillEscolhida })
+    void this.rodar(false)
   }
 
   /** a build da pessoa mudou (importou, atualizou, equipou): refaz a procura um pouco depois (junta mudanças seguidas) */
@@ -273,9 +286,11 @@ export class Paralelo {
       return { slot: best.slot, nota: best.nota?.valor, dano: best.nota?.dano, defesa: best.nota?.defesa, quebra: best.breaks[0] && describeBreak(best.breaks[0]) }
     }
     try {
-      const guia = await nota('guia')
       const igual = !this.varXml
-      const variacao = igual ? guia : await nota('variacao')
+      // carregar a build é a parte cara: começa pela que já está no motor (uma carga por item em vez de duas)
+      let guia: NotaParalelo | undefined, variacao: NotaParalelo | undefined
+      if (!igual && this.cmpTem === 'variacao') { variacao = await nota('variacao'); guia = await nota('guia') }
+      else { guia = await nota('guia'); variacao = igual ? guia : await nota('variacao') }
       return { guia, variacao, variacaoIgual: igual, porque: igual ? undefined : porqueDiscordam(guia, variacao, this.estado.melhorias) }
     } catch (err) {
       this.d.log(`guia em paralelo: Ctrl+C sem nota (${(err as Error).message})`)

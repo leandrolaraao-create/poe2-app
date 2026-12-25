@@ -21,7 +21,7 @@ export type BuildSource =
   | { kind: 'arquivo-pob'; file: string; importedAt: string }
   | { kind: 'arquivo-build'; file: string; level: number; importedAt: string }
   /** fase 12a: montada no app (do zero ou editando a build importada) */
-  | { kind: 'montada'; base: string; importedAt: string }
+  | { kind: 'montada'; base: string; importedAt: string; /** há um personagem importado para onde voltar */ importada?: boolean }
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string }
 
@@ -297,6 +297,8 @@ export interface AppApi {
   /** escolhe o arquivo da build salvo pelo PoB (abre a janela de arquivos) e importa */
   choosePobFile(): Promise<Result<ImportResult> | undefined>
   /** relê o arquivo da build já escolhido */
+  /** a build de quando o app fechou (ou a que o motor já tem, se só a tela recarregou); undefined = nenhuma */
+  reabrirBuild(): Promise<Result<ImportResult | undefined>>
   refreshPobFile(): Promise<Result<ImportResult>>
   getSkills(): Promise<Result<SkillList>>
   /** fase 8: histórico de builds */
@@ -459,6 +461,10 @@ export interface AppApi {
   craftPlano(): Promise<import('./craft').PlanoCraft | undefined>
   craftSeguir(p?: import('./craft').PlanoCraft): Promise<Result<void>>
   craftPronto(a: import('./craft').AlvoCraft): Promise<Result<import('./tradeLink').TradeResultado & { fora: string[] }>>
+  /** quanto cada runa (ou mod de joia) rende na sua build, na peça que você usa hoje */
+  craftMedir(base: string): Promise<Result<import('./craft').MedidaCraft>>
+  craftPararMedida(): Promise<void>
+  onCraftProgresso(cb: (p: import('./modRank').ModRankProgress) => void): void
   /** fase 6b: abre a busca no site oficial do trade no navegador */
   abrirTrade(url: string): Promise<boolean>
   /** fase 6c: consulta o trade para um item avaliado (um clique = uma consulta) */

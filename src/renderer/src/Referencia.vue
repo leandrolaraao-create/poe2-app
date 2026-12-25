@@ -45,6 +45,7 @@ async function atualizarMinha(): Promise<void> {
 async function carregar(): Promise<void> {
   const r = await run(window.app.refCarregar(code.value))
   if (!r) return
+  guia.value = undefined // o código abriu: toma o lugar do guia .build
   sets.value = r.sets
   sel.value = { ...r.sets.active }
   perfil.value = r.profile
@@ -140,7 +141,7 @@ function usarMetas(): void {
     <details class="mini">
       <summary>Tenho o código do PoB</summary>
       <textarea v-model="code" rows="2" placeholder="Código do PoB da build de referência" :disabled="busy"></textarea>
-      <div class="opts"><button :disabled="busy || !code.trim()" @click="guia = undefined; carregar()">Carregar código</button></div>
+      <div class="opts"><button :disabled="busy || !code.trim()" @click="carregar">Carregar código</button></div>
     </details>
     <p v-if="erro" class="erro">{{ erro }}</p>
     <div v-if="guia" class="guia">
@@ -161,7 +162,7 @@ function usarMetas(): void {
         <template v-if="outras.length"><br />Outras com dano: {{ outras.map((x) => nomeSk(x.nome)).join(', ') }}.</template>
       </p>
       <div class="opts">
-        <button class="primario" :disabled="busy" @click="seguirParalelo">{{ props.temPersonagem ? 'Seguir este guia' : 'Seguir esta build' }}</button>
+        <button class="primario" :disabled="busy" @click="seguirParalelo">Seguir este guia</button>
         <span class="muted mini">{{ props.temPersonagem
           ? 'O seu personagem continua como a sua build. O app monta a etapa do guia que cabe no seu nível, procura trocas que superam o guia e o Ctrl+C dá a nota contra você, contra o guia e contra a melhor variação.'
           : 'Ela vira a sua build no app e o app procura trocas que superam o guia. Carregue o seu personagem depois para comparar com ele.' }}</span>
@@ -194,7 +195,7 @@ function usarMetas(): void {
           <select v-model="sel.configSet" :disabled="busy" @change="etapa"><option v-for="s in sets.configSets" :key="s.id" :value="s.id">{{ titulo(s.title) }}</option></select></label>
       </div>
       <p class="muted mini">Referência: {{ perfil.summary.className ?? 'sem dado' }}{{ perfil.summary.ascendancy && perfil.summary.ascendancy !== 'None' ? ` ${perfil.summary.ascendancy}` : '' }}{{ enTag() }}, nível {{ perfil.summary.level ?? 'sem dado' }} (o PoB guarda um nível só para todas as etapas da build). {{ gameTermsEn() ? '' : 'Nomes de habilidade em português pela lista oficial; ' }}Dano comparado só entre habilidades com o mesmo nome.</p>
-      <p v-if="!props.hasBuild" class="muted mini">Ainda não há build no app para comparar. Com um guia aberto, "Seguir esta build" põe a build do guia no app.</p>
+      <p v-if="!props.hasBuild" class="muted mini">Ainda não há build no app para comparar. Com um guia aberto, "Seguir este guia" põe a build do guia no app.</p>
       <template v-if="props.hasBuild">
       <table class="cmp">
         <tr><th></th><th>Referência</th><th>Sua build</th><th></th></tr>

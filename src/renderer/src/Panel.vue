@@ -48,7 +48,7 @@ function close(keys: string[]): void {
   window.overlay.removeItems(keys)
 }
 function sendHitAreas(): void {
-  const els = panel.value.editing ? Array.from(document.querySelectorAll('.panel')) : Array.from(document.querySelectorAll('.panel .tools, .panel .close'))
+  const els = panel.value.editing ? Array.from(document.querySelectorAll('.panel')) : Array.from(document.querySelectorAll('.panel .tools, .panel .close, .panel .teclas .x'))
   // botão ✕ fora da parte visível da lista (rolagem) não pega clique
   const box = document.querySelector('.panel .list')?.getBoundingClientRect()
   const rects = els.map((el) => ({ el, r: el.getBoundingClientRect() }))
@@ -328,7 +328,7 @@ function stop(): void {
 .marker.d-base { background: #7fb8e8; border-color: #cfe6f8; }
 .marker.d-vender { background: var(--ouro); border-color: var(--ouro-claro); }
 .marker.d-lixo { background: var(--perda); border-color: #ffc2a0; }
-.marker.d-sem-dado, .marker.d-pendente { background: var(--cinza); border-color: var(--pergaminho); }
+.marker.d-sem-preco, .marker.d-sem-dado, .marker.d-pendente { background: var(--cinza); border-color: var(--pergaminho); }
 
 .panel {
   position: absolute; box-sizing: border-box; overflow: hidden; pointer-events: none; display: flex; flex-direction: column;

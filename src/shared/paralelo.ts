@@ -4,7 +4,7 @@
 //   3. A melhor variação: o guia com trocas que a pessoa pode fazer (itens que ela TEM equipados, trocas de nós da
 //      árvore com os mesmos pontos, pontos que o guia ainda não usa no nível dela e os suportes da habilidade principal).
 //      Uma troca só entra se, medida no PoB, sobe a nota sobre o guia e não piora o resto: as metas tiradas do guia
-//      (vida, mana e escudo dele, resistência no limite onde ele está no limite, 80% do dano e 90% do tempo de
+//      (vida, mana e escudo dele, resistência no limite onde ele está no limite, 100% do dano e 100% do tempo de
 //      sobrevivência, padrão da E4) continuam batidas.
 // Nenhum número novo: tudo vem do PoB (tree_measure, compare). Aqui ficam só a ordem das trocas e as contas de leitura.
 import { metasDe } from './treeSolver'
@@ -327,7 +327,9 @@ export interface DiferencasGuia {
  */
 export async function runPassosGuia(req: PassosReq, p: { tracks: Track[]; pesos: Pesos; metas: TreeMetas; dif: DiferencasGuia; slotPt?: (s: string) => string; gemaPt?: (x: string) => string }, cancelado?: () => boolean): Promise<PassoGuia[]> {
   const slotPt = p.slotPt ?? ((s: string) => s), gemaPt = p.gemaPt ?? ((x: string) => x)
-  const base = await req('tree_measure', { tracks: p.tracks, pesos: p.pesos, metas: p.metas })
+  // como na variação: passo que deixa gema ou item sem o atributo pedido não aproxima (não dá para usar)
+  const metasReq = { ...p.metas, req: true }
+  const base = await req('tree_measure', { tracks: p.tracks, pesos: p.pesos, metas: metasReq })
   const ref = { Foco: base.Foco, Defesa: base.Defesa }
   const b0 = metasBatidas(p.metas, base)
   const xml0 = (await req('export_xml', {})).xml
@@ -336,14 +338,14 @@ export async function runPassosGuia(req: PassosReq, p: { tracks: Track[]; pesos:
     if (cancelado?.()) return
     try {
       await fazer()
-      const m = await req('tree_measure', { tracks: p.tracks, pesos: p.pesos, metas: p.metas, ref })
+      const m = await req('tree_measure', { tracks: p.tracks, pesos: p.pesos, metas: metasReq, ref })
       const b = metasBatidas(p.metas, m)
       out.push({ id, tipo, titulo, detalhe, metasAntes: b0.batidas, metasDepois: b.batidas, metasTotal: b0.total, nota: fin(m.nota), aproxima: (base.falta ?? 0) - (m.falta ?? 0) })
     } catch (err) {
       out.push({ id, tipo, titulo, detalhe, metasAntes: b0.batidas, metasDepois: b0.batidas, metasTotal: b0.total, aproxima: 0, erro: limpo((err as Error).message) })
     } finally { await req('load_xml', { xml: xml0 }) }
   }
-  for (const it of p.dif.itens) await medir(`guia-item:${it.slot}`, 'item', `${slotPt(it.slot)}: ${it.name} (do guia)`, [it.meu ? `no lugar do seu ${it.meu}` : 'você não tem item nesse lugar'], () => req('equip', { raw: it.raw, slot: it.slot }))
+  for (const it of p.dif.itens) await medir(`guia-item:${it.slot}`, 'item', `${slotPt(it.slot)}: ${it.name.replace(/^Item do guia, /, '')} (do guia)`, [it.meu ? `no lugar do seu ${it.meu}` : 'você não tem item nesse lugar'], () => req('equip', { raw: it.raw, slot: it.slot }))
   if (p.dif.arvore) {
     const a = p.dif.arvore
     await medir('guia-arvore', 'arvore', 'Árvore do guia desta etapa', [`${a.entram} nó(s) entram e ${a.saem} saem (respec)`], () => req('tree_set', { nodes: a.nodes }))
@@ -375,8 +377,8 @@ export function juntarProximos(passos: PassoGuia[], melhorias: Melhoria[]): Prox
 /** linhas do selo do Ctrl+C: nota contra o guia e contra a variação; uma linha de porquê quando discordam */
 export function linhasParalelo(r: ParaleloItem, slotPt: (s: string) => string = (s) => s): string[] {
   const n = (x?: NotaParalelo) => (x && x.nota !== undefined ? `nota ${pctTxt(x.nota)}${x.slot ? ` (${slotPt(x.slot)})` : ''}` : 'sem dado')
-  const out = [`vs guia: ${n(r.guia)}`]
-  out.push(r.variacaoIgual ? 'vs variação: igual ao guia (nenhuma melhoria achada)' : `vs variação: ${n(r.variacao)}`)
+  const out = [`contra o guia: ${n(r.guia)}`]
+  out.push(r.variacaoIgual ? 'contra a variação: igual ao guia (nenhuma melhoria achada)' : `contra a variação: ${n(r.variacao)}`)
   if (r.porque) out.push(r.porque)
   return out
 }

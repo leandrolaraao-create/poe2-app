@@ -1,6 +1,6 @@
 {
   "name": "poe2-app",
-  "version": "0.1.103",
+  "version": "0.1.109",
   "private": true,
   "description": "App desktop PoE2: avaliação de item contra a sua build com o motor do Path of Building",
   "main": "out/main/index.js",
@@ -17,6 +17,7 @@
     "engine:win": "bash scripts/build-luajit-exe.sh && node scripts/stage-engine.mjs",
     "dist:win": "electron-vite build && electron-builder --win",
     "banco": "vitest run --config bench/vitest.config.ts bench/banco-provas.bench-test.ts",
+    "tempo": "vitest run --config bench/vitest.config.ts bench/ctrlc-tempo.bench-test.ts",
     "cobertura": "vitest run --config bench/vitest.config.ts bench/cobertura.bench-test.ts"
   },
   "devDependencies": {

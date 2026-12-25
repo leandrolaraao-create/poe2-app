@@ -20,7 +20,7 @@ import type { ImportResult, Result } from '@shared/ipc'
 import { gemPt } from '@shared/gemNames'
 import { SLOT_PT } from '@shared/sealFormat'
 
-const props = defineProps<{ hasBuild: boolean; level?: number; source?: string; skills: SkillRef[]; pesos: Pesos; foco?: string; temPersonagem?: boolean }>()
+const props = defineProps<{ hasBuild: boolean; level?: number; source?: string; skills: SkillRef[]; pesos: Pesos; foco?: string; temPersonagem?: boolean; podeVoltar?: boolean }>()
 const emit = defineEmits<{ (e: 'build', r: ImportResult): void }>()
 
 const busy = ref(false)
@@ -79,6 +79,8 @@ async function call<T>(p: Promise<Result<T>>, msg?: string): Promise<T | undefin
 }
 async function reload(): Promise<void> {
   if (!props.hasBuild) return
+  // a classe da build de agora fica escolhida em "Começar" (antes ficava a de quando o app abriu)
+  void window.app.montarClasses().then((r) => { if (r.ok) { classes.value = r.value; classId.value = r.value.current.classId ?? classId.value; ascId.value = 0 } })
   const [g, c, i, t] = await Promise.all([window.app.montarGemas(), window.app.gemCatalog(), window.app.montarItens(), window.app.montarArvore()])
   if (t.ok) tree.value = t.value
   ganhos.value = undefined
@@ -172,9 +174,11 @@ const porNo = computed(() => {
 const pegos = computed(() => (tree.value?.nodes ?? []).filter((n) => n.alloc))
 const pegosGrandes = computed(() => pegos.value.filter((n) => n.type === 'Notable' || n.type === 'Keystone' || n.ascendancy || n.type === 'Socket'))
 const pegosAtributo = computed(() => pegos.value.filter((n) => n.attribute))
-const contaAttr = computed(() => [1, 2, 3].map((i) => ({ i, c: pegosAtributo.value.filter((n) => n.attr === i).length })).filter((x) => x.c).map((x) => `${attrNome(x.i)} ×${x.c}`).join(', '))
+const contaAttr = computed(() => [1, 2, 3, 4, 5, 6].map((i) => ({ i, c: pegosAtributo.value.filter((n) => n.attr === i).length })).filter((x) => x.c).map((x) => `${attrNome(x.i)} ×${x.c}`).join(', '))
 const pegosPequenos = computed(() => pegos.value.filter((n) => !pegosGrandes.value.includes(n) && !n.attribute))
 const skillNome = (s?: SkillRef) => (s ? gemPt(s.name) ?? s.name : '')
+// opções do nó de atributo que dá para escolher agora (1 a 3 sempre; 4 a 6 da 1.0.1 só com o nó que libera)
+const attrIdx = computed(() => { const a = tree.value?.attributes ?? []; const l = a.map((x, k) => (x.liberada === false ? 0 : k + 1)).filter((k) => k); return l.length ? l : [1, 2, 3] })
 const attrNome = (i: number) => tree.value?.attributes[i - 1]?.stats.join(' · ') ?? `opção ${i}`
 const efeitos = (n: TreeNode) => (n.statsPt?.length ? n.statsPt : n.stats)
 const plainSkills = () => props.skills.map((s) => ({ group: s.group, active: s.active }))
@@ -211,7 +215,7 @@ function alternar(t: string): void {
     <h2>Montar build</h2>
     <p class="destaque">
       Monte uma build do zero ou mude a build atual: gemas, itens e nível. Cada mudança é calculada pelo PoB e passa a
-      valer no <b>app inteiro</b> (selo, rankings, otimizador) até você importar de novo ou voltar à build importada.
+      valer no <b>app inteiro</b> (selo, rankings, otimizador) até você importar de novo{{ props.podeVoltar ? ' ou voltar à build importada' : '' }}.
     </p>
     <p class="muted">Foco do dano nas funções automáticas: <b>{{ focoNome(props.foco) }}</b> (muda na aba Critérios).</p>
     <p v-if="error" class="erro">{{ error }}</p>
@@ -234,10 +238,10 @@ function alternar(t: string): void {
         <label>Nível <input v-model.number="newLevel" type="number" min="1" max="100" :disabled="busy" /></label>
         <button :disabled="busy || classId === undefined" @click="criar">Criar build nova</button>
       </div>
-      <p class="muted mini">A build nova substitui a atual no app. "Voltar à build importada" desfaz. Nome da classe em português só quando o jogo tem a tradução oficial; as ascensões ficam em inglês (sem fonte oficial).</p>
+      <p class="muted mini">A build nova substitui a atual no app. <template v-if="props.podeVoltar">"Voltar à build importada" desfaz. </template>Nome da classe em português só quando o jogo tem a tradução oficial; as ascensões ficam em inglês (sem fonte oficial).</p>
       <div v-if="props.hasBuild" class="opts">
         <span class="muted">Agora: {{ props.source }}</span>
-        <button :disabled="busy" @click="voltar">Voltar à build importada</button>
+        <button v-if="props.podeVoltar" :disabled="busy" @click="voltar">Voltar à build importada</button>
       </div>
     </div>
 
@@ -276,7 +280,7 @@ function alternar(t: string): void {
         </p>
         <p class="muted mini">Os limites são os do aviso do PoB. O app pega nós na árvore normal (não no conjunto de armas). Pegar um nó pega o caminho mais curto até ele, como no PoB; tirar um nó tira junto o que só se liga por ele.</p>
         <div class="opts">
-          <input v-model="busca" class="busca" placeholder="Buscar nó: nome ou efeito (ex.: mana, raio, atributo)" :disabled="busy" />
+          <input v-model="busca" type="text" class="busca" placeholder="Buscar nó: nome ou efeito (ex.: mana, raio, atributo)" :disabled="busy" />
           <select v-model="filtro" :disabled="busy">
             <option value="pegar">dá para pegar</option><option value="pegos">já pegos</option><option value="todos">todos</option>
           </select>
@@ -293,7 +297,7 @@ function alternar(t: string): void {
               <td>
                 <template v-if="n.alloc"><button :disabled="busy" class="perda" @click="tirarNo(n)">Tirar</button></template>
                 <template v-else-if="n.dist !== undefined && n.attribute">
-                  <button v-for="i in [1, 2, 3]" :key="i" :disabled="busy" @click="pegar(n, i)">Pegar {{ attrNome(i) }}</button>
+                  <button v-for="i in attrIdx" :key="i" :disabled="busy" @click="pegar(n, i)">Pegar {{ attrNome(i) }}</button>
                 </template>
                 <button v-else-if="n.dist !== undefined" :disabled="busy" @click="pegar(n)">Pegar</button>
               </td>
@@ -324,7 +328,7 @@ function alternar(t: string): void {
             <summary>Nós de atributo ({{ pegosAtributo.length }}: {{ contaAttr }})</summary>
             <div v-for="n in pegosAtributo" :key="n.id" class="opts mini">
               <select :value="n.attr" :disabled="busy" @change="trocaAttr(n, Number(($event.target as HTMLSelectElement).value))">
-                <option v-for="i in [1, 2, 3]" :key="i" :value="i">{{ attrNome(i) }}</option>
+                <option v-for="i in attrIdx" :key="i" :value="i">{{ attrNome(i) }}</option>
               </select>
               <a href="#" title="tirar" @click.prevent="!busy && tirarNo(n)">✕</a>
             </div>

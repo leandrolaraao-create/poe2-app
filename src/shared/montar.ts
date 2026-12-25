@@ -28,7 +28,7 @@ export interface TreeNode {
   /** simplificação 24/12: posição no desenho da árvore e ligações (ids maiores, sem repetir) */
   x?: number; y?: number; links?: number[]
 }
-export interface TreeState { points: TreePoints; nodes: TreeNode[]; attributes: { name: string; stats: string[] }[] }
+export interface TreeState { points: TreePoints; nodes: TreeNode[]; attributes: { name: string; stats: string[]; /** o PoB deixa escolher agora (Dano/Defesas/Eficiência de custo da 1.0.1 pedem o nó que libera) */ liberada?: boolean }[] }
 export interface TreeGain {
   id: number; op: 'add' | 'remove'; attr?: number; cost?: number; /** ids dos nós do caminho antes do nó */ path?: number[]; /** escolha dos nós de atributo do caminho */ pathAttr?: number
   refund?: number; refundAsc?: number; /** ids dos nós que saem junto */ dependents?: number[]

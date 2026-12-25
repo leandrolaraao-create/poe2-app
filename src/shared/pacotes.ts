@@ -1,14 +1,33 @@
 /** 0.1.91 (P3): pacote do grafo (quem produz um estado + quem consome), até 3 peças */
 export interface PacoteGrafoPeca { tipo: 'no' | 'suporte' | 'gema' | 'unico'; slot?: string; raw?: string; sai?: string; id: number | string; nome: string; nivel?: number; custo?: number; motivo?: string; suportesDepois?: { id: string; level?: number }[] }
-export interface PacoteGrafoMedida { dps?: number; defesa?: number; spiritLivre?: number; manaLivre?: number }
+/** dps e defesa: variação em % contra a build de agora; dpsSeg e golpes: o número medido (dano por segundo da skill e golpes aguentados) */
+export interface PacoteGrafoMedida { dps?: number; defesa?: number; dpsSeg?: number; golpes?: number; /** pontos de atributo que faltam com as peças (soma de Força, Destreza e Inteligência) */ faltaAtributo?: number; spiritLivre?: number; manaLivre?: number }
 export interface PacoteGrafo {
   estado: string; var: string; rotulo: string; pecas: PacoteGrafoPeca[]; pontos: number; encaixes: number
   real: PacoteGrafoMedida; tudoLigado?: PacoteGrafoMedida; porCusto: number
   alternativas?: { tipo: string; id: number | string; nome: string; dps?: number }[] | Record<string, never>
 }
 export interface PacotesGrafoResult {
-  skill?: string; pacotes: PacoteGrafo[] | Record<string, never>; cortados: { dano: number; defesa: number }
+  skill?: string; pacotes: PacoteGrafo[] | Record<string, never>; cortados: { dano: number; defesa: number; /** as peças deixariam o spirit negativo ou a mana menor que o custo */ recurso?: number }
+  /** pontos da árvore que a build ainda tem pelo nível */
+  pontosLivres?: number
   minDano: number; minDefesa: number; medidas: number; limiteMedidas?: boolean; estadosOlhados: number
+}
+/** "3 caminhos": os 3 melhores de estados diferentes, pelo ganho por custo. Só os que melhoram a build de agora (dano ou
+ *  defesa sobe e nenhum dos dois cai mais de 10%); real.dps e real.defesa já são a variação em %, medida pelo motor. */
+export function tresCaminhos(res: PacotesGrafoResult | undefined): PacoteGrafo[] {
+  const l = (Array.isArray(res?.pacotes) ? [...res.pacotes] : []).filter((p) => {
+    const d = p.real.dps, f = p.real.defesa
+    if (d === undefined && f === undefined) return false
+    return (d ?? 0) > -10 && (f ?? 0) > -10 && ((d ?? 0) > 0.5 || (f ?? 0) > 0.5)
+  })
+  // primeiro o que cabe nos pontos que o nível dá
+  const cabe = (p: PacoteGrafo) => res?.pontosLivres === undefined || p.pontos <= res.pontosLivres
+  l.sort((a, b) => Number(cabe(b)) - Number(cabe(a)) || b.porCusto - a.porCusto)
+  const vistos = new Set<string>()
+  const out: PacoteGrafo[] = []
+  for (const p of l) { if (vistos.has(p.estado)) continue; vistos.add(p.estado); out.push(p); if (out.length === 3) break }
+  return out
 }
 // E5a (plano de evolução; desenho em planejamento-evolucao/e4-desenho-criador.md): detector de pacotes, só leitura.
 // O motor lê os papéis das etiquetas que o PoB pôs em cada efeito: escalonador (cresce com um recurso, ex. Archmage

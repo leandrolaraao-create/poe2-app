@@ -8,6 +8,7 @@ import { gunzipSync, gzipSync } from 'node:zlib'
 import type { EngineProcess } from '../engine/EngineProcess'
 import type { BuildSummary } from '@shared/engine'
 import type { BuildSource } from '@shared/ipc'
+import { classeTxt } from '@shared/personagem'
 import { assinatura, conteudoDe, hashPersonagem, medidaDe, type FotoConteudo, type FotoContexto, type FotoMedida, type FotoPersonagem, type FotoResumo, type FotoTipo } from '@shared/historico'
 
 export const sha1 = (s: string): string => createHash('sha1').update(s).digest('hex')
@@ -36,7 +37,7 @@ export async function fotografar(e: EngineProcess, ctx: Omit<FotoContexto, 'alvo
  * então os dois caminhos caem no mesmo histórico. Sem isso: o arquivo, e por último a classe.
  */
 export function personagemDe(source: BuildSource, xml: string, s: BuildSummary): FotoPersonagem {
-  const quem = [s.className, s.ascendancy].filter(Boolean).join(' ') || 'classe sem dado'
+  const quem = classeTxt(s) || 'classe sem dado'
   const arq = (f: string): string => (f.split(/[\\/]/).pop() ?? f).replace(/\.(xml|build)$/i, '')
   if (source.kind === 'api-ggg') return { chave: sha1(source.characterName), nome: source.characterName }
   if (source.kind === 'arquivo-build') return { chave: `guia:${source.file}`, nome: `guia ${arq(source.file)}` }

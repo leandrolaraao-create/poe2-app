@@ -14,7 +14,7 @@ import { gameNum } from '@shared/numFormat'
 import { nodeLabel } from '@shared/treeRank'
 import { motivoPt } from '@shared/motivoPt'
 
-const props = defineProps<{ hasBuild: boolean; level?: number; source?: string }>()
+const props = defineProps<{ hasBuild: boolean; level?: number; source?: string; podeVoltar?: boolean }>()
 const emit = defineEmits<{ (e: 'build', r: ImportResult): void; (e: 'avancado'): void }>()
 
 const modo = ref<'carregado' | 'novo'>(props.hasBuild ? 'carregado' : 'novo')
@@ -216,7 +216,7 @@ async function montar(): Promise<void> {
       <p><b>Pontos da árvore</b>, na ordem para pegar:</p>
       <ol v-if="saida.arvore.length"><li v-for="(l, i) in saida.arvore" :key="'a' + i">{{ l.o }}: {{ l.porque }}</li></ol>
       <p v-else class="muted mini">nenhum ponto livre para gastar</p>
-      <p class="muted mini">Tudo já foi aplicado na build do app. Para desfazer, use "Voltar" na aba Montar build.</p>
+      <p class="muted mini">Tudo já foi aplicado na build do app. {{ props.podeVoltar ? 'Para desfazer, use "Voltar ao meu personagem" no alto da tela.' : 'Para recomeçar, escolha "começar um novo" e clique em Começar.' }}</p>
     </div>
   </div>
 </template>

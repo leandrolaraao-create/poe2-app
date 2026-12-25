@@ -21,6 +21,8 @@ const prioridade = ref<'dano' | 'equilibrio' | 'defesa'>('equilibrio')
 const PESO = { dano: 0.8, equilibrio: 0.5, defesa: 0.2 } as const
 const LETRAS = 'ABCDEFGH'
 
+// pontos que o nível dá (conta do PoB, com as missões), não o teto do jogo: no nível 12 aparecia "112 livres"
+const livres = computed(() => (tree.value ? Math.max(0, tree.value.points.levelMax - tree.value.points.used) : undefined))
 const porId = computed(() => new Map((tree.value?.nodes ?? []).map((n) => [n.id, n])))
 const pct = (a?: number, b?: number) => (typeof a === 'number' && typeof b === 'number' && a > 0 ? ((b - a) / a) * 100 : undefined)
 const pctTxt = (v?: number) => (v === undefined ? 'sem dado' : Math.abs(v) < 0.05 ? '±0%' : `${v > 0 ? '+' : '−'}${Math.abs(v).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`)
@@ -106,7 +108,7 @@ async function pegar(o: Opcao): Promise<void> {
       <label><input v-model="prioridade" type="radio" value="dano" /> dano</label>
       <label><input v-model="prioridade" type="radio" value="equilibrio" /> equilíbrio</label>
       <label><input v-model="prioridade" type="radio" value="defesa" /> defesa</label>
-      <span v-if="tree" class="muted mini">{{ tree.points.usedMax - tree.points.used }} ponto(s) livre(s)</span>
+      <span v-if="livres !== undefined" class="mini" :class="livres > 0 ? 'muted' : 'perda'">{{ livres > 0 ? `${livres} ponto(s) livre(s) no seu nível` : 'nenhum ponto livre no seu nível: o que você pegar aqui fica para os próximos' }}</span>
     </p>
     <p v-if="error" class="erro">{{ error }}</p>
     <div v-if="desenho" class="grade">
@@ -125,6 +127,7 @@ async function pegar(o: Opcao): Promise<void> {
           <span class="nome">
             <b>{{ nodeLabel(o.n, tree) }}</b>
             <span class="muted mini"> · {{ o.g.cost }} ponto{{ (o.g.cost ?? 1) > 1 ? 's' : '' }}{{ (o.g.path?.length ?? 0) ? ` (${o.g.path!.length} de caminho)` : '' }}</span>
+            <span v-if="livres && (o.g.cost ?? 1) > livres" class="perda mini"> · passa dos pontos livres</span>
             <div v-if="o.n.type === 'Notable' || o.n.type === 'Keystone'" class="mini muted">{{ (o.n.statsPt?.length ? o.n.statsPt : o.n.stats).join(' · ') }}</div>
           </span>
           <span class="num"><span class="mini muted">dano</span> <span :class="cls(o.dano)">{{ pctTxt(o.dano) }}</span><br /><span class="mini muted">defesa</span> <span :class="cls(o.defesa)">{{ pctTxt(o.defesa) }}</span></span>

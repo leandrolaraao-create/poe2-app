@@ -89,8 +89,9 @@ export interface BuildSummary {
   inimigoAndando?: boolean
   /** 0.1.91 (P4 regra 3): segurar e soltar */
   rajada?: { porRajada: number; maximo: number; bonusPorAnterior: number; fator: number; dps: number; escolhido?: boolean }
-  /** PoB 0.28: recompensas de missão da build antiga convertidas (nós da árvore 1_0, ou linhas na conta em árvore antiga) */
-  missoesConvertidas?: { modo: 'nos' | 'linhas'; nos?: { id: number; nome?: string; linha?: string }[]; semNo?: string[]; linhas?: string[]; motivo?: string }
+  /** PoB 0.28: recompensas de missão da build antiga convertidas (nós da árvore 1_0, ou linhas na conta em árvore antiga).
+   * linhas = escolhas sem nó equivalente, postas na Configuração. 'nenhuma' = build salva no PoB 0.28 sem recompensa marcada. */
+  missoesConvertidas?: { modo: 'nos' | 'linhas' | 'nenhuma'; entradas?: { chave: string; linha: string }[]; nos?: { id: number; nome?: string; linha?: string }[]; semNo?: string[]; linhas?: string[]; motivo?: string }
   /** 0.1.91 (P7): skill que o PoB mostra como golpe médio. Usada à mão sem recarga = dano por segundo (golpe × usos/s);
    * com recarga, disparada ou canalizada segue como golpe (comoMedia + motivo). */
   mediaPorSegundo?: { golpe?: number; usosPorSeg?: number; dps?: number; nome?: string; comoMedia?: boolean; motivo?: string }
@@ -137,6 +138,8 @@ export interface SkillGroup {
     TotalDPS?: number
     AverageHit?: number
     TotalDotDPS?: number
+    /** o PoB mostra como golpe médio: o CombinedDPS é o de um golpe, não por segundo */
+    golpe?: boolean
     Speed?: number
     /** 0.1.79: o que o painel de habilidade do jogo mostra: sem o inimigo e sem dano contínuo */
     painel?: { golpe: number; dps?: number }
@@ -195,12 +198,14 @@ export interface Hello {
 
 export interface EngineCommands {
   hello: { params: Record<string, never>; result: Hello }
-  load_xml: { params: { xml: string; name?: string }; result: BuildSummary }
+  load_xml: { params: { xml: string; name?: string; doZero?: boolean }; result: BuildSummary }
   load_character_json: { params: { json: string }; result: BuildSummary }
   summary: { params: Record<string, never>; result: BuildSummary }
   skills: { params: Record<string, never>; result: SkillList }
   set_main_skill: { params: { group: number; active?: number }; result: BuildSummary }
-  equipped: { params: Record<string, never>; result: EquippedSlot[] }
+  /** troca = inclui o segundo conjunto de armas */
+  equipped: { params: { troca?: boolean }; result: EquippedSlot[] }
+  joias_na_arvore: { params: Record<string, never>; result: EquippedSlot[] }
   gem_catalog: { params: { supportLevel?: number }; result: GemCatalog }
   base_arma: { params: { type: string; level: number }; result: { name?: string } }
   from_planner: { params: Record<string, unknown> & { level?: number }; result: PlannerConv }
@@ -221,6 +226,8 @@ export interface EngineCommands {
   asc_list: { params: Record<string, never>; result: { current?: number; ascendancies: { id: number; name: string }[] | Record<string, never> } }
   gem_groups: { params: Record<string, never>; result: import('./montar').GemGroups }
   gem_group_set: { params: { group?: number; gems: import('./montar').GemEdit[] }; result: BuildSummary }
+  /** 0.1.107: guarda o grafo de condições no motor (não precisa de build aberta) */
+  grafo_condicoes: { params: { data: string }; result: { ok: boolean } }
   gem_group_remove: { params: { group: number }; result: BuildSummary }
   unequip: { params: { slot: string }; result: BuildSummary }
   export_xml: { params: Record<string, never>; result: { xml: string } }
@@ -312,6 +319,8 @@ export interface EngineCommands {
   /** fase 11: pesos por mod (busca por peso do PoB2) num lugar; raw = a peça da pessoa (base de reserva e soma atual) */
   peso_mods: { params: { slot: string; raw?: string; corrompidos?: boolean }; result: import('./compraAlvo').PesoModsResult }
   /** fase 11: vários itens no mesmo lugar, números do PoB antes e com cada um */
+  /** linhas do item que não mudam nenhum número mostrado: sem[i] = o item sem aquela linha (linha conta a partir de 1) */
+  compare_linhas: { params: { raw: string; track?: { group: number; active: number }[]; sem: string[]; mostrados: StatKey[] }; result: { iguais: { linha: number; slot: string }[] | Record<string, never> } }
   compare_lista: { params: { slot: string; raws: string[] }; result: { slot: string; before: Stats; itens: ({ name?: string; baseName?: string; after?: Stats; unsupported?: string[] | Record<string, never>; error?: string } | null)[] | Record<string, never> } }
   /** caixas liga/desliga do grafo de condições só ficam liberadas depois de um `conditions` */
   set_config: { params: { name: 'resistancePenalty'; value: number | null } | { name: 'enemyIsBoss'; value: EnemyType | null } | { name: string; value: boolean | null }; result: BuildSummary }

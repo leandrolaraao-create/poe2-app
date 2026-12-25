@@ -19,15 +19,16 @@ export interface CraftDeps {
 
 const alvoValido = (v: unknown): AlvoCraft => {
   const x = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
-  if (typeof x.base !== 'string' || typeof x.ilvl !== 'number' || !(x.ilvl >= 1 && x.ilvl <= 100) || !Array.isArray(x.mods) || x.mods.length > 6 || !x.mods.every((m) => typeof m === 'string')) throw new Error('alvo do craft inválido')
-  return { base: x.base, ilvl: Math.floor(x.ilvl), mods: x.mods as string[] }
+  if (typeof x.base !== 'string' || typeof x.ilvl !== 'number' || !(x.ilvl >= 1 && x.ilvl <= 100) || !Array.isArray(x.mods) || x.mods.length > 6 || !x.mods.every((m) => typeof m === 'string')
+    || (x.runas !== undefined && (!Array.isArray(x.runas) || x.runas.length > 6 || !x.runas.every((m) => typeof m === 'string')))) throw new Error('alvo do craft inválido')
+  return { base: x.base, ilvl: Math.floor(x.ilvl), mods: x.mods as string[], ...((x.runas as string[] | undefined)?.length ? { runas: x.runas as string[] } : {}) }
 }
 
 export class CraftApp {
   private c?: Craft
   private atual?: PlanoCraft
   private lido = false
-  private ids?: Set<string>
+  private textos?: Map<string, string>
   constructor(private readonly d: CraftDeps) {}
 
   craft(): Craft { return (this.c ??= new Craft(JSON.parse(readFileSync(this.d.dados(), 'utf8')) as CraftDados)) }
@@ -79,8 +80,8 @@ export class CraftApp {
     if (p.length) throw new Error(p[0])
     const liga = this.d.liga()
     if (!liga) throw new Error('escolha a liga na aba Preços')
-    this.ids ??= new Set((JSON.parse(readFileSync(this.d.statsTrade(), 'utf8')) as { result: { entries: { id: string }[] }[] }).result.flatMap((g) => g.entries.map((e) => e.id)))
-    const { filtros, fora } = filtrosPronto(this.craft(), a, (id) => this.ids!.has(id))
+    this.textos ??= new Map((JSON.parse(readFileSync(this.d.statsTrade(), 'utf8')) as { result: { entries: { id: string; text: string }[] }[] }).result.flatMap((g) => g.entries.map((e) => [e.id, e.text] as const)))
+    const { filtros, fora } = filtrosPronto(this.craft(), a, this.textos)
     const r = await this.d.trade().consultar({ lang: 'en', liga, rarity: 'RARE', base: a.base, filtros })
     this.d.log(`craft: item pronto ${r.ok ? `${r.total ?? 0} à venda` : r.erro}`)
     return { ...r, fora }

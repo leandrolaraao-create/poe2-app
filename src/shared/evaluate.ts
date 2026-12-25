@@ -118,11 +118,6 @@ const EPS = 1e-6
 /** números que o app mostra (para saber se um mod do item mexe em algum) */
 export const SHOWN_STATS: StatKey[] = ['CombinedDPS', 'Life', 'EnergyShield', 'FireResist', 'ColdResist', 'LightningResist', 'ChaosResist']
 
-/** true se nenhum número mostrado muda entre a e b */
-export function sameShown(a: Stats, b: Stats): boolean {
-  return [...SHOWN_STATS, ...EXTRA_STATS.map((x) => x.key)].every((k) => (a[k] === undefined && b[k] === undefined) || (typeof a[k] === 'number' && typeof b[k] === 'number' && Math.abs(a[k]! - b[k]!) <= EPS))
-}
-
 function findBreaks(r: CompareResult, s: SlotComparison): Breakage[] {
   const out: Breakage[] = []
   const before = r.before
@@ -318,6 +313,9 @@ export const EXTRA_STATS: { key: StatKey; label: string; lowerIsBetter?: boolean
   { key: 'Dex', label: 'Destreza' },
   { key: 'Int', label: 'Inteligência' }
 ]
+
+/** todos os números que a tela mostra: o motor compara estes para achar o mod que não muda nada (compare_linhas) */
+export const MOSTRADOS: StatKey[] = [...SHOWN_STATS, ...EXTRA_STATS.map((x) => x.key)]
 
 function extraDeltas(before: Stats, after: Stats): ExtraDelta[] {
   return EXTRA_STATS
