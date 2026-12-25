@@ -3445,7 +3445,8 @@ function commands.tree_state()
 	local attrs = {}
 	for _, n in pairs(spec.nodes) do
 		if n.isAttribute and n.options then
-			for i, o in ipairs(n.options) do attrs[i] = { name = o.dn or o.name, stats = o.sd or {} } end
+			-- liberada = o PoB deixa escolher agora (as 3 da 1.0.1 pedem o nó que libera)
+			for i, o in ipairs(n.options) do attrs[i] = { name = o.dn or o.name, stats = o.sd or {}, liberada = attrOptionUnlocked(spec, o) } end
 			break
 		end
 	end
@@ -3566,7 +3567,11 @@ function commands.tree_gains(p)
 				res.nodes[#res.nodes + 1] = { id = id, op = "remove", refund = n, refundAsc = nAsc, dependents = dep,
 					after = pickStats(runCalc(ov).player.output), dps = dpsPorSkill(tracks, ov) }
 			elseif node.path and node.pathDist then
-				local opts = node.isAttribute and { 1, 2, 3 } or { false }
+				local opts = { false }
+				if node.isAttribute and node.options then
+					opts = {}
+					for i2, o in ipairs(node.options) do if attrOptionUnlocked(spec, o) then opts[#opts + 1] = i2 end end
+				end
 				for _, idx in ipairs(opts) do
 					local add, path = {}, {}
 					for _, n in ipairs(node.path) do
@@ -3600,7 +3605,7 @@ function commands.tree_alloc(p)
 	end
 	-- a escolha também vale para os nós de atributo do caminho (o PoB usa spec.attributeIndex ao pegar)
 	if idx then
-		assert(idx >= 1 and idx <= 3, "atributo desconhecido")
+		assert(idx >= 1 and idx <= 6, "atributo desconhecido")
 		spec.attributeIndex = idx
 	end
 	spec:AllocNode(node)
@@ -3781,7 +3786,8 @@ function commands.tree_auto_step(p)
 	table.sort(comAttr, function(a, b) local sa, sb = score(a), score(b); return sa > sb or (sa == sb and a.id < b.id) end)
 	for i = 1, math.min(20, #comAttr) do
 		local c = comAttr[i]
-		for idx = 1, 3 do if idx ~= cur then eval(c.id, spec.nodes[c.id], idx) end end
+		-- as 6 opções da 1.0.1 (Dano/Defesas/Eficiência de custo só com o nó que libera, ex.: Traveller's Wisdom)
+		for idx, o in ipairs(spec.nodes[c.id].options or {}) do if idx ~= cur and attrOptionUnlocked(spec, o) then eval(c.id, spec.nodes[c.id], idx) end end
 	end
 	local pick, modo = bestMeta, "meta"
 	if not pick then
@@ -6406,7 +6412,12 @@ function commands.tree_model(p)
 					if not fixos[id] and not e.ws then e.sem = med(calcComX(tracks, { removeNodes = { [node] = true } }).player.output) end
 				elseif node.isAttribute and node.options then
 					e.opcoes = {}
-					for idx = 1, 3 do e.opcoes[idx] = med(calcComX(tracks, { addNodes = { [attrCopy(node, idx)] = true } }).player.output) end
+					-- opções liberadas, em ordem (as travadas da 1.0.1 ficam no fim da lista do PoB: para no 1º travado,
+					-- a lista segue sem buraco)
+					for idx, o in ipairs(node.options) do
+						if not attrOptionUnlocked(spec, o) then break end
+						e.opcoes[idx] = med(calcComX(tracks, { addNodes = { [attrCopy(node, idx)] = true } }).player.output)
+					end
 				elseif node.sd and #node.sd > 0 then
 					e.com = med(calcComX(tracks, { addNodes = { [node] = true } }).player.output)
 				end
