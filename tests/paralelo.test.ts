@@ -112,7 +112,7 @@ describe.skipIf(!hasTestEngine())('Paralelo (orquestrador)', () => {
     const p = new Paralelo({
       paths: () => testEnginePaths(), principal: () => eu, temPersonagem: () => true,
       settings: () => ({ notaFoco: FOCOS[0]!.id, notaDefesa: 'tempo', enemyType: null, notaObjetivo: 'equilibrio', notaPesoDano: 50 }) as never,
-      condicoes: async () => {}, enviar: (e) => estados.push(e.fase), log: () => {},
+      condicoes: async () => {}, guardar: () => undefined, enviar: (e) => estados.push(e.fase), log: () => {},
       slotPt: (s) => s, noPt: (id, en) => en ?? String(id), gemaPt: (x) => x
     })
     p.seguir({ tipo: 'etapas', nome: 'Plant Oracle', etapas: [{ nome: 'Ato 1', dados: ler('paralelo-ato1.build') }, { nome: 'Ato 2', dados: ler('paralelo-ato2.build') }], escolhida: 0 })

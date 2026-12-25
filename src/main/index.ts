@@ -45,6 +45,7 @@ import { BuildService } from './build/BuildService'
 import { UltimaBuild } from './build/UltimaBuild'
 import { classeTxt } from '@shared/personagem'
 import { Paralelo } from './build/Paralelo'
+import { GuiaSeguido } from './build/GuiaSeguido'
 import { linhasParalelo } from '@shared/paralelo'
 import { gemPt } from '@shared/gemNames'
 import { BolsaSessao } from './item/BolsaSessao'
@@ -121,6 +122,7 @@ const paralelo = new Paralelo({
   settings: () => settings.get(),
   condicoes: (w, st) => condWorker(w, st),
   enviar: (e) => { bolsaVigiaGuia(); if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('paralelo', e) },
+  guardar: (g) => { try { guiaSeguido().guardar(g) } catch (err) { log(`não deu para guardar o guia seguido para a próxima abertura: ${(err as Error).message}`) } },
   log: (m) => log(m),
   slotPt: (x) => SLOT_PT[x] ?? x,
   noPt: (id, en) => (en ? nodePt(id, en) ?? (gameTermsEn() ? en : `${en} (en)`) : String(id)),
@@ -778,6 +780,17 @@ async function loadPobFile(file: string, keepRanking: boolean): Promise<ImportRe
   return out
 }
 
+const guiaSeguido = () => new GuiaSeguido(join(app.getPath('userData'), 'guia-seguido.json'))
+/** o guia que a pessoa seguia quando fechou o app: só depois da build dela, para a etapa sair no nível certo; uma vez por abertura */
+let guiaRetomado = false
+function retomarGuia(): void {
+  if (guiaRetomado || !enginePaths) return
+  guiaRetomado = true
+  const g = guiaSeguido().ler()
+  if (!g || paralelo.ativo) return
+  paralelo.retomar(g)
+  log('guia em paralelo: retomado')
+}
 const ultimaBuild = () => new UltimaBuild(join(app.getPath('userData'), 'ultima-build.json'))
 /**
  * A build que a tela deve mostrar ao abrir. Tela recarregada (idioma dos termos): a que o motor já tem. App aberto de novo: a
@@ -2203,7 +2216,7 @@ if (firstInstance) app.whenReady().then(() => {
     try { return { ok: true, value: await reabrindo } } catch (err) {
       log(`ERRO reabrir a última build: ${(err as Error).message}`)
       return { ok: false, error: `não deu para reabrir a última build: ${(err as Error).message}` }
-    }
+    } finally { retomarGuia() }
   })
   ipcMain.handle('build:refreshPobFile', () => refreshPobFile())
   // U3 (assistente da primeira vez): os arquivos de build mais novos da pasta padrão do PoB (PoE2), para escolher sem procurar

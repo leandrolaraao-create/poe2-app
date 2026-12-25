@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { UltimaBuild } from '../src/main/build/UltimaBuild'
+import { GuiaSeguido } from '../src/main/build/GuiaSeguido'
 import { estadoNome } from '../src/shared/danoAlvo'
 import { gameNumPar, numCasas, setNumeroExato } from '../src/shared/numFormat'
 import { ascensaoDe, classeTxt } from '../src/shared/personagem'
@@ -18,6 +19,19 @@ describe('telas 0.1.105', () => {
     expect(new UltimaBuild(f).ler()).toEqual(g)
     writeFileSync(f, '{"xml":')
     expect(new UltimaBuild(f).ler()).toBeUndefined()
+  })
+  it('guarda o guia seguido, apaga ao parar e ignora arquivo estragado', () => {
+    const f = join(mkdtempSync(join(tmpdir(), 'gs-')), 'guia-seguido.json')
+    const s = new GuiaSeguido(f)
+    expect(s.ler()).toBeUndefined()
+    const g = { fonte: { tipo: 'etapas' as const, nome: 'Guia', etapas: [{ nome: 'ACT 1', dados: { passives: [] } }], escolhida: 0, nivel: 12 }, skill: 'Entangle' }
+    s.guardar(g)
+    expect(new GuiaSeguido(f).ler()).toEqual(g)
+    s.guardar()
+    s.guardar() // parar de novo não dá erro
+    expect(s.ler()).toBeUndefined()
+    writeFileSync(f, '{"fonte":{"tipo":"etapas","nome":"x","etapas":[]}}')
+    expect(s.ler()).toBeUndefined()
   })
   it('classe sem ascensão não mostra "None"', () => {
     expect(classeTxt({ className: 'Druid', ascendancy: 'None' })).toBe('Druid')
