@@ -678,9 +678,50 @@ do
 		end
 		return 1
 	end
+	-- 0.1.106: extrações por acerto. Stats oficiais das gemas (dados do jogo no PoB, que não os lê):
+	-- "extract_up_to_X_additional_impale_stacks_on_hit" (Excision +1, Eternal Screams +2, na skill ou num suporte dela) e
+	-- "spells_can_extract_impale" (feitiço que extrai). Linhas de item/nó "Extract an additional Impale on Hit" /
+	-- "Extract up to N additional Impales on Hit" valem para os ataques do próprio personagem.
+	function Imp.statsDaSkill(ms)
+		local extra, feitico = 0, false
+		for _, ef in ipairs(ms.effectList or {}) do
+			local ge = ef.grantedEffect
+			local maior = 0
+			for _, ss in ipairs(ge and ge.statSets or {}) do
+				for _, cs in ipairs(ss.constantStats or {}) do
+					if cs[1] == "extract_up_to_X_additional_impale_stacks_on_hit" and tonumber(cs[2]) then maior = math.max(maior, tonumber(cs[2])) end
+				end
+				for _, st in ipairs(ss.stats or {}) do if st == "spells_can_extract_impale" then feitico = true end end
+			end
+			extra = extra + maior
+		end
+		return extra, feitico
+	end
+	local function extraDeTexto()
+		local n = 0
+		local function olha(l)
+			l = l:lower()
+			if l:find("^extract an additional impale on hit") then n = n + 1
+			else local x = tonumber(l:match("^extract up to (%d+) additional impales on hit")); if x then n = n + x end end
+		end
+		for _, node in pairs(build.spec.allocNodes) do for _, l in ipairs(node.sd or {}) do olha(l) end end
+		for _, slot in ipairs(build.itemsTab.orderedSlots) do
+			local item = not slot.slotName:match("Swap") and build.itemsTab.items[slot.selItemId]
+			if item then
+				for _, g in ipairs({ item.enchantModLines, item.runeModLines, item.implicitModLines, item.explicitModLines }) do
+					for _, ml in ipairs(g or {}) do olha(ml.line) end
+				end
+			end
+		end
+		return n
+	end
 	function Imp.noEnv(env, override)
 		if Imp.rodando then return end
+		-- 0.1.106: o empalamento só entra na conta de uma skill que participa dele (empala ou extrai). Antes, toda skill
+		-- calculada como principal ganhava o mesmo valor (na lista de skills, Thorns com 125 mil).
+		local principal = (override and override.mainSocketGroup) or build.mainSocketGroup
 		local txt = regrasDeTexto()
+		local extraTexto = extraDeTexto()
 		local temTexto = #txt.crit + #txt.critMagia > 0
 		local groups = build.skillsTab.socketGroupList
 		local produtores, extratores = {}, {}
@@ -695,7 +736,8 @@ do
 				if g.enabled ~= false and #(g.gemList or {}) > 0 then
 					local okc, genv = pcall(C2.rap.grupo, override, gi)
 					local ms = okc and genv.player.mainSkill
-					if ms and not ms.disableReason then
+					-- explosão na morte (explodeCorpse): sem ritmo próprio, não entra como quem empala nem extrai
+					if ms and not ms.disableReason and not (ms.skillData and ms.skillData.explodeCorpse) then
 						local o = genv.player.output
 						local ge = ms.activeEffect and ms.activeEffect.grantedEffect
 						local nome = ge and ge.name or ("grupo " .. gi)
@@ -714,18 +756,22 @@ do
 							porque = string.format("crítico %.0f%% (%s)", crit * 100, fonte)
 						end
 						local inc = ms.skillModList:Sum("INC", ms.skillCfg, "ImpaleEffect") / 100
+						local extra, feitico = Imp.statsDaSkill(ms)
+						-- quem pode empalar não extrai (glossário); extrai: acerto de ataque, ou feitiço com "spells_can_extract_impale"
 						if chance > 0 and numOk(guardado) and hits > 0 then
 							produtores[#produtores + 1] = { nome = nome, porSeg = hits * chance, guardado = GUARDA * guardado * (1 + inc), motivo = porque, grupo = gi }
-						elseif hits > 0 and st[SkillType.Attack] then
+						elseif hits > 0 and (st[SkillType.Attack] or (feitico and st[SkillType.Spell])) then
 							local ef = (numOk(o.PhysicalHitAverage) and numOk(o.PhysicalStoredCombinedAvg)) and (o.PhysicalHitAverage / o.PhysicalStoredCombinedAvg) or nil
-							extratores[#extratores + 1] = { nome = nome, porSeg = hits, mitig = ef, grupo = gi }
+							local porAcerto = 1 + extra + (st[SkillType.Attack] and extraTexto or 0)
+							extratores[#extratores + 1] = { nome = nome, porSeg = hits * porAcerto, porAcerto = porAcerto, mitig = ef, grupo = gi }
 						end
-						-- lacaios que atacam (ex.: Ravenous Swarm): ataques por segundo × lacaios ativos (PoB)
+						-- lacaios que atacam (ex.: Ravenous Swarm): ataques por segundo × lacaios ativos (PoB); os suportes da
+						-- skill (Excision) valem para o ataque dos lacaios
 						local mo = genv.minion and genv.minion.output
 						local mst = ge and ge.minionSkillTypes
 						if mo and mst and mst[SkillType.Attack] and numOk(mo.Speed) then
 							local n = numOk(o.ActiveMinionLimit) and o.ActiveMinionLimit or Imp.contagemDaGema(ms)
-							extratores[#extratores + 1] = { nome = nome .. " (lacaios)", porSeg = mo.Speed * n, lacaios = n, grupo = gi }
+							extratores[#extratores + 1] = { nome = nome .. " (lacaios)", porSeg = mo.Speed * n * (1 + extra), porAcerto = 1 + extra, lacaios = n, grupo = gi }
 						end
 					end
 				end
@@ -764,7 +810,11 @@ do
 		local dps = extr * medio * (1 + (envenenado and ERUPCAO or 0)) * mitig
 		o.Empalamento = { dps = dps, extracoesPorSeg = extr, criadosPorSeg = criados, ataquesPorSeg = ataques, guardadoMedio = medio,
 			mitigacao = mitig, erupcao = envenenado and true or false, produtores = produtores, extratores = extratores }
-		if numOk(dps) and numOk(o.CombinedDPS) then
+		local participa = false
+		for _, x in ipairs(produtores) do if x.grupo == principal then participa = true end end
+		for _, x in ipairs(extratores) do if x.grupo == principal then participa = true end end
+		o.Empalamento.participa = participa
+		if participa and numOk(dps) and numOk(o.CombinedDPS) then
 			o.CombinedDPSSemEmpalamento = o.CombinedDPS
 			o.CombinedDPS = o.CombinedDPS + dps
 		end
@@ -813,6 +863,9 @@ do
 		-- golpe médio, não dano por segundo (ex.: Heart of Ice, que no PoB 0.28 passou a mostrar o golpe): o PoB guarda a
 		-- marca no skillData; na skill de lacaio o número já é o dano por segundo dos lacaios
 		if ms.skillData and ms.skillData.showAverage and not genv.player.output.Lacaio then return nil end
+		-- 0.1.106: explosão na morte do alvo (skill de dado "explodeCorpse", ex.: Bone Shrapnel Explosion, que usa a vida
+		-- do inimigo morto): o dano é por morte, não por segundo. Quantas mortes por segundo = sem dado; fora da soma.
+		if ms.skillData and ms.skillData.explodeCorpse then return nil end
 		local v = genv.player.output.CombinedDPS
 		if type(v) ~= "number" or v ~= v or v == math.huge or v <= 0 then return nil end
 		local ge = ms.activeEffect and ms.activeEffect.grantedEffect
@@ -3624,6 +3677,37 @@ function commands.from_planner(p)
 		avisos[#avisos + 1] = "Únicos montados pelo nome com os valores no meio da faixa (o guia não diz os valores): " .. table.concat(unicosNoMeio, ", ")
 	end
 	buildLoaded = true
+	-- skill que um item equipado já dá (ex.: Eternal Screams da Screamcatcher): o arquivo lista a skill com os suportes,
+	-- e o app criava um 2º grupo com a mesma gema. No jogo os suportes vão na skill do item. Os suportes do arquivo
+	-- passam para o grupo do item, e o grupo repetido sai (senão a build inteira e o empalamento contam a skill 2 vezes).
+	refresh()
+	do
+		local groups = build.skillsTab.socketGroupList
+		local doItem = {}
+		for _, g in ipairs(groups) do
+			local a = g.sourceItem and g.gemList and g.gemList[1]
+			if a and a.skillId and not doItem[a.skillId] then doItem[a.skillId] = g end
+		end
+		local movidas = {}
+		for gi = #groups, 1, -1 do
+			local g = groups[gi]
+			local a = not g.source and g.gemList and g.gemList[1]
+			local gd = a and a.gemId and data.gems[a.gemId]
+			local alvo = gd and doItem[gd.grantedEffectId]
+			if alvo and not alvo.noSupports then
+				for i = 2, #g.gemList do alvo.gemList[#alvo.gemList + 1] = g.gemList[i] end
+				build.skillsTab:ProcessSocketGroup(alvo)
+				table.remove(groups, gi)
+				if build.mainSocketGroup > gi then build.mainSocketGroup = build.mainSocketGroup - 1
+				elseif build.mainSocketGroup == gi then build.mainSocketGroup = 1 end
+				movidas[#movidas + 1] = gd.name
+			end
+		end
+		if #movidas > 0 then
+			refresh()
+			avisos[#avisos + 1] = "Skill que o item já dá (" .. table.concat(movidas, ", ") .. "): os suportes do guia foram para a skill do item, sem grupo repetido."
+		end
+	end
 	local conta, nAttr = escolherAtributos()
 	if nAttr > 0 then
 		avisos[#avisos + 1] = string.format("O guia não diz o atributo dos %d nós de atributo; o app escolheu pelo que falta para os requisitos de gemas e itens: Força %d, Destreza %d, Inteligência %d.", nAttr, conta.Str, conta.Dex, conta.Int)
