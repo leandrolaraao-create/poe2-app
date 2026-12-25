@@ -74,6 +74,8 @@ async function seguir(c: PacoteGrafo): Promise<void> {
           <span>Defesa (golpes)</span><b>{{ c.real.golpes === undefined ? 'sem dado' : gameNum(c.real.golpes) }} <small>{{ pct(c.real.defesa) }}</small></b>
           <span>Custo</span><b>{{ c.pontos }} ponto(s) · {{ c.encaixes }} encaixe(s)</b>
         </div>
+        <p v-if="c.pontos > (res?.pontosLivres ?? c.pontos)" class="mini erro">Pelo nível, você tem {{ res?.pontosLivres }} ponto(s) livre(s): vai precisar tirar outros nós.</p>
+        <p v-if="c.real.faltaAtributo" class="mini erro">Com essas peças faltam {{ c.real.faltaAtributo }} ponto(s) de atributo: complete na árvore ou nos itens.</p>
         <p v-if="c.tudoLigado?.dpsSeg !== undefined && c.tudoLigado.dpsSeg !== c.real.dpsSeg" class="mini muted">Com todas as condições ligadas: {{ gameNum(c.tudoLigado.dpsSeg) }}/s (depende de ligar o estado no jogo).</p>
         <button :class="{ pri: i === 0 }" :disabled="busy" @click="seguir(c)">Seguir este</button>
       </div>

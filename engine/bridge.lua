@@ -5859,9 +5859,14 @@ do
 					if as.disableReason then for _, g in ipairs(novos) do if as.socketGroup == g then return nil end end end
 				end
 				local o = env.player.output
-				return { dpsSeg = finito(dpsOf(env)), golpes = finito(defesaDe(o)), dps = pctOf(tudo and bDT or bD, dpsOf(env)), defesa = pctOf(bF, defesaDe(o)), spiritLivre = finito(o.SpiritUnreserved), manaLivre = finito(o.ManaUnreserved) }
+				-- o que a build não consegue manter no jogo por causa das peças: spirit negativo ou mana menor que o custo (o que já
+				-- faltava antes delas não conta). Atributo que falta não corta: árvore e itens tapam, então fica marcado
+				local faltaAtr = C2.faltaAtributo(o)
+				local semRecurso = (finito(o.SpiritUnreserved) or 0) < math.min(0, finito(bOut.SpiritUnreserved) or 0)
+					or ((finito(o.ManaCost) or 0) > (finito(o.ManaUnreserved) or math.huge) and (finito(bOut.ManaCost) or 0) <= (finito(bOut.ManaUnreserved) or math.huge))
+				return { semRecurso = semRecurso or nil, faltaAtributo = faltaAtr > C2.faltaAtributo(bOut) and faltaAtr or nil, dpsSeg = finito(dpsOf(env)), golpes = finito(defesaDe(o)), dps = pctOf(tudo and bDT or bD, dpsOf(env)), defesa = pctOf(bF, defesaDe(o)), spiritLivre = finito(o.SpiritUnreserved), manaLivre = finito(o.ManaUnreserved) }
 			end
-			local cards, cortados, vistos = {}, { dano = 0, defesa = 0 }, {}
+			local cards, cortados, vistos = {}, { dano = 0, defesa = 0, recurso = 0 }, {}
 			local vars = {}
 			for var in pairs(cons) do if porVar[var] and prod[var] and not (fontesJa[porVar[var].estado]) then vars[#vars + 1] = var end end
 			table.sort(vars)
@@ -5900,7 +5905,8 @@ do
 						vistos[k] = true
 						local real = medir(pecas, var, false)
 						if real and real.dps then
-							if (100 + real.dps) < minDano then cortados.dano = cortados.dano + 1
+							if real.semRecurso then cortados.recurso = cortados.recurso + 1
+							elseif (100 + real.dps) < minDano then cortados.dano = cortados.dano + 1
 							elseif real.defesa and (100 + real.defesa) < minDefesa then cortados.defesa = cortados.defesa + 1
 							elseif real.dps > 0 then
 								local tudo = medir(pecas, var, true)
@@ -5951,7 +5957,7 @@ do
 			while #cards > maxCards do table.remove(cards) end
 			return { skill = ms and ms.activeEffect and ms.activeEffect.grantedEffect.name, pacotes = cards, cortados = cortados,
 				minDano = minDano, minDefesa = minDefesa, medidas = medidas, limiteMedidas = medidas >= maxMedidas or nil,
-				estadosOlhados = #vars }
+				estadosOlhados = #vars, pontosLivres = math.max(0, treePoints().levelMax - treePoints().used) }
 		end)
 		Pot.on = potAntes
 		Inteira.rodando = inteiraAntes

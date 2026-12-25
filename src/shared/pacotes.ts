@@ -1,14 +1,16 @@
 /** 0.1.91 (P3): pacote do grafo (quem produz um estado + quem consome), até 3 peças */
 export interface PacoteGrafoPeca { tipo: 'no' | 'suporte' | 'gema' | 'unico'; slot?: string; raw?: string; sai?: string; id: number | string; nome: string; nivel?: number; custo?: number; motivo?: string; suportesDepois?: { id: string; level?: number }[] }
 /** dps e defesa: variação em % contra a build de agora; dpsSeg e golpes: o número medido (dano por segundo da skill e golpes aguentados) */
-export interface PacoteGrafoMedida { dps?: number; defesa?: number; dpsSeg?: number; golpes?: number; spiritLivre?: number; manaLivre?: number }
+export interface PacoteGrafoMedida { dps?: number; defesa?: number; dpsSeg?: number; golpes?: number; /** pontos de atributo que faltam com as peças (soma de Força, Destreza e Inteligência) */ faltaAtributo?: number; spiritLivre?: number; manaLivre?: number }
 export interface PacoteGrafo {
   estado: string; var: string; rotulo: string; pecas: PacoteGrafoPeca[]; pontos: number; encaixes: number
   real: PacoteGrafoMedida; tudoLigado?: PacoteGrafoMedida; porCusto: number
   alternativas?: { tipo: string; id: number | string; nome: string; dps?: number }[] | Record<string, never>
 }
 export interface PacotesGrafoResult {
-  skill?: string; pacotes: PacoteGrafo[] | Record<string, never>; cortados: { dano: number; defesa: number }
+  skill?: string; pacotes: PacoteGrafo[] | Record<string, never>; cortados: { dano: number; defesa: number; /** as peças deixariam o spirit negativo ou a mana menor que o custo */ recurso?: number }
+  /** pontos da árvore que a build ainda tem pelo nível */
+  pontosLivres?: number
   minDano: number; minDefesa: number; medidas: number; limiteMedidas?: boolean; estadosOlhados: number
 }
 /** "3 caminhos": os 3 melhores de estados diferentes, pelo ganho por custo. Só os que melhoram a build de agora (dano ou
