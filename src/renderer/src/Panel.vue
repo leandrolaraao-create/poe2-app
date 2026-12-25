@@ -48,7 +48,7 @@ function close(keys: string[]): void {
   window.overlay.removeItems(keys)
 }
 function sendHitAreas(): void {
-  const els = panel.value.editing ? Array.from(document.querySelectorAll('.panel')) : Array.from(document.querySelectorAll('.panel .tools, .panel .close'))
+  const els = panel.value.editing ? Array.from(document.querySelectorAll('.panel')) : Array.from(document.querySelectorAll('.panel .tools, .panel .close, .panel .teclas .x'))
   // botão ✕ fora da parte visível da lista (rolagem) não pega clique
   const box = document.querySelector('.panel .list')?.getBoundingClientRect()
   const rects = els.map((el) => ({ el, r: el.getBoundingClientRect() }))

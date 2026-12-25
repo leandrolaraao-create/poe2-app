@@ -250,7 +250,7 @@ const lista = (l: 'prefixes' | 'suffixes') => (l === 'prefixes' ? 'prefixo' : 's
         <label v-if="modoUni !== 'livre'"><input v-model="medirCusto" type="checkbox" :disabled="busy || !fazUni" /> Mostrar quanto a restrição custa (mede os únicos de fora, sem trocar nada; mais lento)</label>
       </div>
       <div v-if="modoUni === 'proibidos'" class="opts">
-        <input v-model="novoProib" placeholder="Buscar único pelo nome (en)" :disabled="busy || !fazUni" @keydown.enter="addProib()" />
+        <input v-model="novoProib" type="text" placeholder="Buscar único pelo nome (en)" :disabled="busy || !fazUni" @keydown.enter="addProib()" />
         <span class="muted mini">{{ erroNomes ? `Erro: ${erroNomes}` : nomesUni.length ? `${nomesUni.length} únicos; clique para proibir` : 'lendo a lista…' }}</span>
         <div class="lista-uni"><button v-for="n in achadosUni" :key="n" class="chip" :disabled="busy || !fazUni" @click="addProib(n)">+ {{ n }}</button></div>
         <span v-for="n in proibidos" :key="n" class="chip">{{ n }} <button class="x" :disabled="busy" @click="proibidos = proibidos.filter((x) => x !== n)">×</button></span>

@@ -25,7 +25,7 @@ describe('paralelo: regras puras', () => {
     expect(p).toContain('o seu Anel X')
     expect(porqueDiscordam({ nota: 4 }, { nota: 3 })).toBeUndefined()
     const l = linhasParalelo({ guia: { nota: 4, slot: 'Ring 1' }, variacaoIgual: true }, (s) => (s === 'Ring 1' ? 'Anel 1' : s))
-    expect(l[0]).toBe('vs guia: nota +4% (Anel 1)')
+    expect(l[0]).toBe('contra o guia: nota +4% (Anel 1)')
     expect(l[1]).toContain('igual ao guia')
   })
   it('próximos passos: mistura guia e melhorias; passo que não aproxima fica de fora', () => {

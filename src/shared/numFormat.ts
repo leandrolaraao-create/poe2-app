@@ -11,6 +11,17 @@ const dec = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFr
 let exato = true
 export function setNumeroExato(v: boolean): void { exato = v }
 
+/** número com casas fixas e vírgula ("0,9"), para tempo, multiplicador e usos por segundo */
+export function numCasas(v: number, casas: number): string {
+  return v.toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas }).replace('-', '−')
+}
+
+/** "antes" e "depois" de uma comparação: se os dois arredondam para o mesmo inteiro mas mudaram, mostra as casas ("3,10 → 2,51"; antes saía "3 → 3 (−19%)") */
+export function gameNumPar(a: number, b: number): [string, string] {
+  const [x, y] = [gameNum(a), gameNum(b)]
+  return x === y && Math.abs(a - b) >= 0.005 ? [numCasas(a, 2), numCasas(b, 2)] : [x, y]
+}
+
 /** "1.234 [1.234,47]"; sem parte decimal (até 0,005) = só o inteiro; ausente = "sem dado" */
 export function gameNum(v: number | undefined, signed = false): string {
   if (v === undefined || !Number.isFinite(v)) return 'sem dado'

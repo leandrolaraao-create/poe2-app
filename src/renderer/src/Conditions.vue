@@ -73,7 +73,7 @@ defineExpose({ run })
     <template v-if="view">
       <p v-if="!total" class="muted">Nenhuma linha da sua build depende de um estado que o catálogo conhece.</p>
       <div class="resumo">
-        <span v-for="g in GROUPS" :key="g.status" class="chip" :class="g.cls">{{ view.counts[g.status] }} · {{ g.title.toLowerCase() }}</span>
+        <span v-for="g in GROUPS" :key="g.status" class="chip" :class="g.cls">{{ view.counts[g.status] }} · {{ g.title.charAt(0).toLowerCase() + g.title.slice(1) }}</span>
       </div>
 
       <div class="card">

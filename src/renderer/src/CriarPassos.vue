@@ -14,7 +14,7 @@ import Propagacao from './Propagacao.vue'
 import TreeMapa from './TreeMapa.vue'
 import TresCaminhos from './TresCaminhos.vue'
 
-const props = defineProps<{ summary?: BuildSummary; level?: number; source?: string; skills: SkillRef[]; mainSel?: string; aberto?: boolean }>()
+const props = defineProps<{ summary?: BuildSummary; level?: number; source?: string; skills: SkillRef[]; mainSel?: string; aberto?: boolean; podeVoltar?: boolean }>()
 const emit = defineEmits<{ (e: 'build', r: ImportResult): void; (e: 'ir', tab: string): void; (e: 'penalidade', v: number): void }>()
 
 const PASSOS = ['Classe e habilidade', 'Suportes', 'Árvore e ascensão', 'Itens', 'Requisitos', 'Conferir no jogo'] as const
@@ -38,7 +38,7 @@ const faltas = computed(() => reqs.value.filter((r) => r.falta > 0))
     </nav>
 
     <section v-show="passo === 0">
-      <Guiado :has-build="temBuild" :level="level" :source="source" @build="(r) => emit('build', r)" @avancado="emit('ir', 'montar')" />
+      <Guiado :has-build="temBuild" :level="level" :source="source" :pode-voltar="podeVoltar" @build="(r) => emit('build', r)" @avancado="emit('ir', 'montar')" />
       <TresCaminhos v-if="temBuild && skills.length" :skills="skills" :summary="summary" @build="(r) => emit('build', r)" @proximo="passo = 1" />
     </section>
 
@@ -90,7 +90,7 @@ const faltas = computed(() => reqs.value.filter((r) => r.falta > 0))
     </section>
 
     <section v-show="passo === 5">
-      <Calibracao passo :ativo="aberto === true && passo === 5" :summary="summary" :skills="skills" :main-sel="mainSel" @penalidade="(v) => emit('penalidade', v)" />
+      <Calibracao passo @ir="(t) => emit('ir', t)" :ativo="aberto === true && passo === 5" :summary="summary" :skills="skills" :main-sel="mainSel" @penalidade="(v) => emit('penalidade', v)" />
       <button class="link" @click="emit('ir', 'calibracao')">Medidas guardadas e fila de regras (aba Calibração)</button>
     </section>
 

@@ -1,11 +1,11 @@
 <script setup lang="ts">
 // "Por que esse número?" (fase 2): a conta do PoB e de onde vem cada parte. Nada calculado aqui.
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { gameNum } from '@shared/numFormat'
 import type { ExplainStat } from '@shared/engine'
 import type { ExplainView } from '@shared/explain'
 
-export interface ExplainRequest { stat: ExplainStat; item?: { raw: string; slot: string }; contexto?: string }
+export interface ExplainRequest { stat: ExplainStat; item?: { raw: string; slot: string }; contexto?: string; /** o número em que a pessoa clicou, quando pode ser outro (build inteira) */ mostrado?: number }
 const props = defineProps<{ req?: ExplainRequest }>()
 const emit = defineEmits<{ close: [] }>()
 const view = ref<ExplainView>()
@@ -15,6 +15,16 @@ const variosMods = computed(() => new Set(view.value?.grupos.flatMap((g) => g.li
 const busy = ref(false)
 const pf = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2, signDisplay: 'always' })
 const sig = (v: number, pct: boolean) => pf.format(v).replace('-', '−') + (pct ? '%' : '')
+
+// Esc fecha, como em qualquer janela por cima da tela
+const tecla = (ev: KeyboardEvent): void => { if (ev.key === 'Escape' && props.req) emit('close') }
+onMounted(() => window.addEventListener('keydown', tecla))
+onBeforeUnmount(() => window.removeEventListener('keydown', tecla))
+/** a conta é da habilidade principal; o número clicado pode somar as outras skills (chave "Build inteira") */
+const outras = computed(() => {
+  const [m, v] = [props.req?.mostrado, view.value?.valor]
+  return m !== undefined && v !== undefined && m - v >= 0.5 ? m - v : undefined
+})
 
 watch(() => props.req, async (r) => {
   view.value = undefined
@@ -42,6 +52,7 @@ watch(() => props.req, async (r) => {
           <span class="nome">{{ view.titulo }}</span>
           <span class="valor">{{ gameNum(view.valor) }}</span>
           <span v-if="view.skill" class="muted"> · habilidade principal: {{ view.skill }}</span>
+          <div v-if="outras !== undefined" class="ctx">Você clicou em {{ gameNum(req.mostrado) }}: são {{ gameNum(view.valor) }} da habilidade principal, explicados aqui, mais {{ gameNum(outras) }} das outras skills que o app soma (chave "Build inteira", em Ajustes das contas).</div>
           <div v-if="req.contexto" class="ctx">{{ req.contexto }}</div>
         </div>
 

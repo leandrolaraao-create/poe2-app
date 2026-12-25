@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Fase 10: otimizador para as skills X e Y (escopo do Leandro, 10/12/2026: ascensão atual + skills X e Y).
 // Ascensão: pegar, tirar e trocar nós, tudo calculado pelo PoB num motor separado.
+import { ascensaoDe } from '@shared/personagem'
 import { computed, ref, watch } from 'vue'
 import { ascRows, type AscGains, type AscRow, type SkillRef } from '@shared/ascRank'
 import { pctTxt, type Pesos } from '@shared/nota'
@@ -106,7 +107,7 @@ function pts(r: AscRow): string {
     <p v-if="error" class="erro">{{ error }}</p>
 
     <template v-if="result && rows && !busy">
-      <p v-if="!result.ascendancy" class="aviso">Este personagem não tem ascensão no PoB: sem dado.</p>
+      <p v-if="!ascensaoDe(result.ascendancy)" class="aviso">Este personagem não tem ascensão no PoB: sem dado.</p>
       <template v-else>
         <p class="muted">
           <b>{{ result.ascendancy }}</b> (en) · {{ result.pointsUsed ?? '?' }} de {{ result.pointsMax ?? 8 }} pontos usados

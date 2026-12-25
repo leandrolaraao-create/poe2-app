@@ -10,6 +10,7 @@ import type { BuildSummary } from '@shared/engine'
 import type { PacoteGrafo, PacotesGrafoResult } from '@shared/pacotes'
 import { gemPt } from '@shared/gemNames'
 import { nodePt } from '@shared/nodeNames'
+import { estadoNome } from '@shared/danoAlvo'
 import { gameNum } from '@shared/numFormat'
 
 const props = defineProps<{ skills: SkillRef[]; summary?: BuildSummary }>()
@@ -20,6 +21,12 @@ const error = ref('')
 const feito = ref('')
 const res = ref<PacotesGrafoResult>()
 
+/** pontos livres da árvore no nível da build, na hora da procura */
+const livres = ref<number>()
+const cabe = (p: PacoteGrafo) => livres.value === undefined || p.pontos <= livres.value
+/** a caixa do PoB vem como pergunta em inglês ("Is the enemy Frozen?"): vale o nome do estado */
+const titulo = (p: PacoteGrafo) => (/\?\s*$/.test(p.rotulo) ? `Estado: ${estadoNome(p.estado) ?? p.rotulo}` : p.rotulo)
+
 const caminhos = computed<PacoteGrafo[]>(() => {
   // só caminhos que melhoram a build de agora (dano ou defesa sobe e nenhum dos dois cai mais de 10%), pelo ganho por custo
   const sobe = (a?: number, b?: number) => (a && b !== undefined && a > 0 ? (b - a) / a : undefined)
@@ -28,7 +35,8 @@ const caminhos = computed<PacoteGrafo[]>(() => {
     if (d === undefined && f === undefined) return false
     return (d ?? 0) > -0.1 && (f ?? 0) > -0.1 && ((d ?? 0) > 0.005 || (f ?? 0) > 0.005)
   })
-  l.sort((a, b) => b.porCusto - a.porCusto)
+  // primeiro o que cabe nos pontos que o nível dá
+  l.sort((a, b) => Number(cabe(b)) - Number(cabe(a)) || b.porCusto - a.porCusto)
   const vistos = new Set<string>()
   const out: PacoteGrafo[] = []
   for (const p of l) { if (vistos.has(p.estado)) continue; vistos.add(p.estado); out.push(p); if (out.length === 3) break }
@@ -46,6 +54,8 @@ async function buscar(): Promise<void> {
   try {
     const r = await window.app.pacotesGrafo(props.skills.slice(0, 1).map((s) => ({ group: s.group, active: s.active })))
     if (!r.ok) { error.value = r.error; return }
+    const t = await window.app.montarArvore()
+    livres.value = t.ok ? Math.max(0, t.value.points.levelMax - t.value.points.used) : undefined
     res.value = r.value
   } finally { busy.value = false }
 }
@@ -66,7 +76,7 @@ async function seguir(c: PacoteGrafo): Promise<void> {
   } finally { busy.value = false }
   if (ultimo) {
     emit('build', ultimo)
-    feito.value = `Caminho "${c.rotulo}" posto na build. Agora ajuste os suportes, a árvore e os itens nos próximos passos.`
+    feito.value = `Caminho "${titulo(c)}" posto na build. Agora ajuste os suportes, a árvore e os itens nos próximos passos.`
     res.value = undefined
   }
 }
@@ -83,7 +93,7 @@ async function seguir(c: PacoteGrafo): Promise<void> {
     <p v-if="res && !caminhos.length" class="muted">Nenhum caminho passou das metas para esta habilidade ({{ res.estadosOlhados }} estilo(s) olhados, {{ res.medidas }} medidas no PoB).</p>
     <div v-if="caminhos.length" class="tres">
       <div v-for="(c, i) in caminhos" :key="c.estado + c.var" class="cam" :class="{ sug: i === 0 }">
-        <div class="estilo">{{ 'ABC'[i] }} · {{ c.rotulo }}</div>
+        <div class="estilo">{{ 'ABC'[i] }} · {{ titulo(c) }}</div>
         <ul><li v-for="x in c.pecas" :key="String(x.id)">{{ nomePeca(x) }}</li></ul>
         <div class="num">
           <span>Dano por segundo</span><b>{{ gameNum(c.real.dps) }} <small>{{ pct(d0, c.real.dps) }}</small></b>
@@ -91,6 +101,7 @@ async function seguir(c: PacoteGrafo): Promise<void> {
           <span>Custo</span><b>{{ c.pontos }} ponto(s) · {{ c.encaixes }} encaixe(s)</b>
         </div>
         <p v-if="c.tudoLigado?.dps !== undefined && c.tudoLigado.dps !== c.real.dps" class="mini muted">Com todas as condições ligadas: {{ gameNum(c.tudoLigado.dps) }}/s (depende de ligar o estado no jogo).</p>
+        <p v-if="!cabe(c)" class="mini perda">Pede {{ c.pontos }} ponto(s) da árvore e o seu nível tem {{ livres }} livre(s): serve de rumo, ainda não dá para fazer inteiro no jogo.</p>
         <button :class="{ pri: i === 0 }" :disabled="busy" @click="seguir(c)">Seguir este</button>
       </div>
     </div>
@@ -110,4 +121,5 @@ async function seguir(c: PacoteGrafo): Promise<void> {
 .num small { color: var(--ganho); }
 .cam button { align-self: flex-start; }
 .ganho { color: var(--ganho); }
+.perda { color: var(--perda); }
 </style>

@@ -6,6 +6,7 @@ const api: AppApi = {
   getDiagnostics: () => ipcRenderer.invoke('diagnostics'),
   importPobCode: (code) => ipcRenderer.invoke('build:importPobCode', code),
   choosePobFile: () => ipcRenderer.invoke('build:choosePobFile'),
+  reabrirBuild: () => ipcRenderer.invoke('build:reabrir'),
   refreshPobFile: () => ipcRenderer.invoke('build:refreshPobFile'),
   getSkills: () => ipcRenderer.invoke('build:skills'),
   historicoLista: () => ipcRenderer.invoke('historico:lista'),
