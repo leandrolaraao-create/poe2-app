@@ -278,7 +278,7 @@ const missoesTexto = computed(() => {
   const n = lista(m.nos).length + lista(m.entradas).length + lista(m.linhas).length
   if (!n) return ''
   return build.value!.source.kind === 'montada' && build.value!.source.base === 'do zero'
-    ? `O app contou ${n} recompensa(s) de missão que o nível desta build já alcança.`
+    ? `O app contou ${n} recompensa(s) de missão que o nível desta build já alcança (nível da área de cada missão no jogo). Se você ainda não fez alguma, o jogo mostra menos.`
     : `Recompensas de missão: o app passou ${n} para o formato novo do PoB (0.28), com os mesmos efeitos de antes.`
 })
 const arvoreNome = (v?: string) => (v ?? '').replace('_', '.')

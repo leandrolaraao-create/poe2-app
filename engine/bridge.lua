@@ -1032,22 +1032,28 @@ end
 -- a build não tem nenhum nó de missão): pega os nós que repetem o que o PoB 0.26 aplicava. Fonte: Data/QuestRewards.lua
 -- do PoB 0.26 (missões com linha fixa vinham LIGADAS por padrão; as de escolha vinham em "Nothing" e valem o texto que a
 -- build guardou). Missão sem nó equivalente na árvore 0.28 vira linha dos Custom Modifiers, como na árvore antiga.
--- nivel = AreaLevel da missão no mesmo arquivo: a build montada no app (do zero ou do .build) só ganha as que o nível
--- dela alcança (no nível 22 o jogo deu 30 de espírito, não 100). Build salva no PoB segue o que o PoB dela aplicava.
+-- nivel = nível da área onde o jogo 1.0.1.2.2 dá a recompensa (tabelas oficiais MapPins/QuestStates + WorldAreas.AreaLevel;
+-- como tirar: docs/FONTES.md item 20). O AreaLevel do PoB 0.26 é de antes da 1.0 em 4 delas (Azak Bog 36, Eye of Hinekora
+-- 51 e os interlúdios 61, que no jogo de hoje são o Ato 5). A build montada no app (do zero ou do .build) só ganha as que
+-- o nível dela alcança. Build salva no PoB segue o que o PoB dela aplicava.
 C2.MISSOES_026 = {
 	{ chave = "questAct 1ClearfellBeira", nivel = 2, stat = "+10% to Cold Resistance" },
 	{ chave = "questAct 1FreythornKing In The Mists", nivel = 11, stat = "+30 to Spirit" },
 	{ chave = "questAct 1Ogham ManorCandlemass", nivel = 15, stat = "+20 to maximum Life" },
 	{ chave = "questAct 2Spires of DesharSisters of Garukhan Shrine", nivel = 30, stat = "+10% to Lightning Resistance" },
-	{ chave = "questAct 3Azak BogIgnagduk", nivel = 36, stat = "+30 to Spirit" },
+	{ chave = "questAct 3Azak BogIgnagduk", nivel = 40, stat = "+30 to Spirit" },
 	{ chave = "questAct 3Jiquani's MachinariumBlackjaw", nivel = 37, stat = "+10% to Fire Resistance" },
-	{ chave = "questAct 4Eye of HinekoraSilent Hall", nivel = 51, stat = "5% increased Maximum Mana" },
-	{ chave = "questInterlude 2Khari CrossingMolten Shrine", nivel = 61, stat = "5% increased maximum Life" },
-	{ chave = "questInterlude 3Kriar VillageLythara", nivel = 61, stat = "+40 to Spirit" },
+	{ chave = "questAct 4Eye of HinekoraSilent Hall", nivel = 46, stat = "5% increased Maximum Mana" },
+	{ chave = "questInterlude 2Khari CrossingMolten Shrine", nivel = 55, stat = "5% increased maximum Life" }, -- 1.0: Mysterious Vial, The Cisterns (Ato 5)
+	{ chave = "questInterlude 3Kriar VillageLythara", nivel = 58, stat = "+40 to Spirit" }, -- 1.0: Gemcrust Skull, Blighted Crypt (Ato 5)
 }
--- missões novas da 1.0.1: as runas (Metadata/Items/QuestItems/Gallows/Endgame/LogbookQuestRune1-4) vêm dos diários de
--- missão da mesma pasta (Vorana's, Uhtred's Logbook...), que caem a partir do nível 65 (BaseItemTypes.DropLevel 1.0.1.2.2)
-C2.MISSOES_101_NIVEL = 65
+-- missões novas da 1.0.1, pelo stringId do nó: nível da área do chefe que dá nome à recompensa, na missão The Grand
+-- Expedition (WorldAreas 1.0.1.2.2: ExpeditionSubArea_VoranaBoss, _UhtredBoss e _MedvedBoss, AreaLevel 65)
+C2.MISSOES_101 = {
+	QuestFlagRewardPassiveLogbookQuestRune2Used = 65, -- Vorana's Boon
+	QuestFlagRewardPassiveLogbookQuestRune3Used = 65, -- Uhtred's Boon
+	QuestFlagRewardPassiveLogbookQuestRune4Used = 65, -- Medved's Boon
+}
 -- missões de escolha do PoB 0.26 (o valor guardado na build é o texto da escolha; "None" = nada)
 C2.MISSOES_026_ESCOLHA = {
 	["questAct 2Valley of the TitansMedallion"] = true,
@@ -1187,12 +1193,13 @@ function C2.missoes.converter(teto)
 		end
 	end
 	-- 3) missões que a 1.0.1 trouxe (Uhtred's Boon, Medved's Boon, Vorana's Boon): só na build montada no app, e só a
-	-- partir do nível C2.MISSOES_101_NIVEL. Build salva antes não ganha essas (o autor não tinha). A árvore não diz o
+	-- partir do nível em C2.MISSOES_101. Build salva antes não ganha essas (o autor não tinha). A árvore não diz o
 	-- ato: a calibração conta como da última parte.
-	if montadaNoApp and teto >= C2.MISSOES_101_NIVEL then
+	if montadaNoApp then
 		for _, id in ipairs(qr) do
 			local tn = spec.tree.nodes[id]
-			if not usados[id] and tn and not tn.isMultipleChoiceVariant and tn.stats and #tn.stats > 0 and tostring(tn.stringId):find("LogbookQuestRune", 1, true) then
+			local nivel = tn and C2.MISSOES_101[(tostring(tn.stringId):gsub("_+$", ""))]
+			if nivel and nivel <= teto and not usados[id] and tn.stats and #tn.stats > 0 then
 				pegar(id, nil, table.concat(tn.stats, " / "), "questNova " .. tostring(tn.name))
 			end
 		end

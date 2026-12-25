@@ -230,6 +230,18 @@ POESESSID, poe.ninja, poe.re (AGPL), poe2db, Client.txt, leitura da tela e leitu
 | Quem usa | Aba Patch do jogo e o aviso na lateral (`src/shared/patch.ts`, `src/main/patch/PatchApp.ts`) |
 | Atualizar | 1) `bash scripts/patch/gerar.sh <pasta> <versão do jogo> <commit do PoB com o export dela>`. 2) A versão velha: descompacte a de `/mnt/project-files/patches/`. 3) `python3 -I scripts/patch/comparar.py <velha> <nova> src/shared/data/patches/<de>-<para>.json <relatorio.md>`. 4) Leia o relatório inteiro; linha do grafo lida errado entra em `revisao-manual.json`. 5) Acrescente o arquivo no fim da lista do `index.ts`, guarde a versão nova em `/mnt/project-files/patches/` e rode `npm test`. |
 
+## 20. Nível das recompensas de missão
+
+| | |
+|---|---|
+| O que é | Nível da área onde o jogo dá cada recompensa de missão permanente. A build montada no app só ganha as que o nível dela alcança |
+| De onde | Tabelas oficiais do jogo (`patch-poe2.poecdn.com`, `pathofexile-dat` 16.1.1): marca da missão no `stringId` do nó → `MapPins` → `WorldAreas.AreaLevel`. Sem pino com a marca: área citada nos passos da missão (`QuestStates`) |
+| Versão | 1.0.1.2.2, conferido em 25/12/2026 |
+| Valores | Clearfell 2, Freythorn 11, Ogham Manor 15, Spires of Deshar 30, Jiquani's Machinarium 37, Azak Bog 40, Eye of Hinekora 46, The Cisterns 55, Blighted Crypt 58, ilhas de Vorana, Uhtred e Medved 65 |
+| Limite | As três da 1.0.1 (Vorana's, Uhtred's e Medved's Boon): o jogo liga a recompensa ao chefe pelo nome e o chefe à área (`Bosses`), e nenhuma tabela diz "este chefe dá este item". Alcançar o nível não prova que a pessoa fez a missão, e a tela avisa |
+| Onde | `C2.MISSOES_026` e `C2.MISSOES_101` em `engine/bridge.lua` |
+| Atualizar | `bash scripts/missoes/gerar.sh <pasta> <versão do jogo>` e compare com as duas tabelas |
+
 ## Checklist depois de um patch do jogo
 
 0. Rode `fontes-atualizacao/verificar-atualizacoes.sh` (item 16) e abra as notas oficiais no navegador.
