@@ -225,6 +225,8 @@ export interface EngineCommands {
   asc_list: { params: Record<string, never>; result: { current?: number; ascendancies: { id: number; name: string }[] | Record<string, never> } }
   gem_groups: { params: Record<string, never>; result: import('./montar').GemGroups }
   gem_group_set: { params: { group?: number; gems: import('./montar').GemEdit[] }; result: BuildSummary }
+  /** 0.1.107: guarda o grafo de condições no motor (não precisa de build aberta) */
+  grafo_condicoes: { params: { data: string }; result: { ok: boolean } }
   gem_group_remove: { params: { group: number }; result: BuildSummary }
   unequip: { params: { slot: string }; result: BuildSummary }
   export_xml: { params: Record<string, never>; result: { xml: string } }

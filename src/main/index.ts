@@ -1007,6 +1007,7 @@ if (firstInstance) app.whenReady().then(() => {
   EngineProcess.rajada = settings.get().rajada
   EngineProcess.missoes = true
   EngineProcess.log = log
+  EngineProcess.grafoCondicoes = COND_TEXT
   EngineProcess.unicosComplemento = join(app.getPath('userData'), 'unicos-complemento.json')
   setGameTermsLang(settings.get().gameTerms)
   applyMarkerMode()

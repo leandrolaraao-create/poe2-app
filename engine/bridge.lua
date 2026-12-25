@@ -566,6 +566,35 @@ function C2.Media.depois(env)
 	end
 	C2.Media.ultimo = nil
 end
+do
+	-- pairs em ordem fixa: o pairs do Lua muda a ordem a cada abertura do motor, e a lista que sai dele mudava junto
+	function C2.pares(t)
+		local ks = {}
+		for k in pairs(t) do ks[#ks + 1] = k end
+		table.sort(ks, function(a, b) if type(a) == type(b) and type(a) ~= "table" then return a < b end return tostring(a) < tostring(b) end)
+		local i = 0
+		return function() i = i + 1; if ks[i] ~= nil then return ks[i], t[ks[i]] end end
+	end
+	-- Suporte posto agora num grupo: o PoB só liga a gema ao efeito dela (supportEffect) no cálculo da tela, e é por essa
+	-- ligação que ele soma 5 de atributo por suporte, conta suportes por cor e reserva por skill apoiada. O candidato
+	-- medido antes disso saía sem essa parte, e a build terminava faltando atributo. Aqui a ligação é feita na própria
+	-- conta (processGrantedEffect passa cada suporte por validateGemLevel); gema já ligada não muda.
+	local original = calcLib.validateGemLevel
+	function calcLib.validateGemLevel(efeito)
+		local gema = efeito.srcInstance
+		if gema and gema.supportEffect == nil and efeito.isSupporting and efeito.grantedEffect and efeito.grantedEffect.support then gema.supportEffect = efeito end
+		return original(efeito)
+	end
+	-- quanto falta de atributo para os requisitos, em pontos (itens, gemas e suportes, pela conta do PoB)
+	function C2.faltaAtributo(out)
+		local f = 0
+		for _, a in ipairs({ "Str", "Dex", "Int" }) do
+			local req, v = out["Req" .. a], out[a]
+			if type(req) == "number" and type(v) == "number" and v < req then f = f + req - v end
+		end
+		return f
+	end
+end
 local painelModo = false
 -- semEhp = sem as estimativas de vida efetiva (calcs.perform do próprio PoB aceita; o "Full DPS" dele usa assim): só para
 -- as contas de que o app lê apenas dano e velocidade. O dano não lê nada dessas estimativas.
@@ -802,9 +831,8 @@ do
 		return v, nome, tipos, flags
 	end
 	-- quantas skills ativas o grupo tem (ex.: Cast on Elemental Ailment + Snap + Comet = 3; cada uma é uma conta)
-	local function ativasDoGrupo(gi)
-		local g = build.skillsTab.socketGroupList[gi]
-		return math.max(1, #(g.displaySkillList or {}))
+	local function ativasDoGrupo(override, gi)
+		return math.max(1, C2.grupos.ativas(C2.rap.grupo(override, gi), gi))
 	end
 	function Inteira.dpsUm(override, gi)
 		local ok, genv = pcall(C2.rap.grupo, override, gi)
@@ -836,7 +864,7 @@ do
 		local lista = {}
 		for gi, g in ipairs(build.skillsTab.socketGroupList) do
 			if g.enabled ~= false and #(g.gemList or {}) > 0 and (gi == principal or not soMarcados or g.includeInFullDPS) then
-				for idx = 1, ativasDoGrupo(gi) do
+				for idx = 1, ativasDoGrupo(override, gi) do
 					if gi ~= principal or idx ~= (g.mainActiveSkill or 1) then
 						local v, _, tipos, flags = dpsGrupo(override, gi, idx)
 						if v then lista[#lista + 1] = { gi, idx, ehPropria(tipos, flags) } end
@@ -1563,6 +1591,7 @@ function commands.node_gains(p)
 			out[#out + 1] = { id = id, name = node.dn, type = node.type, dist = node.pathDist, stats = node.sd, after = cache[k] }
 		end
 	end
+	table.sort(out, function(a, b) return a.id < b.id or (a.id == b.id and tostring(a.name) < tostring(b.name)) end)
 	return { before = base, nodes = out }
 end
 
@@ -1616,6 +1645,14 @@ end
 -- quando a árvore muda e o número do grupo anda. O app guarda o número que leu; aqui o número lido vira o grupo
 -- de hoje com a mesma origem (global: vale para toda faixa de skills e para a skill principal).
 C2.grupos = { vistos = {} }
+-- Quantas skills ativas o grupo tem nesta conta (a conta tem de ser a dele: mainSocketGroup = gi). A lista que o PoB
+-- guarda no grupo (displaySkillList) só é refeita quando o conjunto de armas do grupo é o da skill principal: no outro
+-- conjunto ela fica vazia ou velha, e as skills do grupo sumiam da lista e da build inteira conforme a ordem dos cliques.
+function C2.grupos.ativas(env, gi)
+	local g, n = build.skillsTab.socketGroupList[gi], 0
+	for _, as in ipairs(env.player.activeSkillList or {}) do if as.socketGroup == g then n = n + 1 end end
+	return n
+end
 function C2.grupos.anotar()
 	local v = {}
 	local mg = build.skillsTab.socketGroupList[build.mainSocketGroup or 0]
@@ -1640,9 +1677,7 @@ function commands.skills()
 		local entry = { index = gi, label = (g.label ~= "" and g.label) or groupLabel(g), enabled = g.enabled ~= false, slot = g.slot, mainActive = g.mainActiveSkill, actives = {} }
 		if entry.enabled then
 			local old = g.mainActiveSkill
-			-- Garante que displaySkillList exista.
-			runCalc({ mainSocketGroup = gi })
-			for k = 1, #(g.displaySkillList or {}) do
+			for k = 1, C2.grupos.ativas(runCalc({ mainSocketGroup = gi }), gi) do
 				g.mainActiveSkill = k
 				local env = runCalc({ mainSocketGroup = gi })
 				local ms = mainSkillInfo(env) or {}
@@ -2306,6 +2341,8 @@ local function loadCondData(p)
 	return d
 end
 
+commands.grafo_condicoes = function(p) loadCondData(p); return { ok = true } end
+
 -- O que está na build: nós pegos, linhas dos itens equipados (e joias da árvore), habilidades e suportes ativos.
 local function buildSources(env)
 	local src = {}
@@ -2328,7 +2365,7 @@ local function buildSources(env)
 		local item = build.itemsTab.items[slot.selItemId]
 		if item then addItem(item, slot.slotName) end
 	end
-	for nodeId, itemId in pairs(build.spec.jewels or {}) do
+	for nodeId, itemId in C2.pares(build.spec.jewels or {}) do
 		local item = build.itemsTab.items[itemId]
 		if item and build.spec.allocNodes[nodeId] then addItem(item, "Jewel") end
 	end
@@ -2370,7 +2407,7 @@ local function aplicadoresDe(d, src)
 		aplicadores[estado] = aplicadores[estado] or {}
 		table.insert(aplicadores[estado], entry)
 	end
-	for key, origem in pairs(src) do
+	for key, origem in C2.pares(src) do
 		for _, a in ipairs(d.aplPorChave[key] or {}) do addApl(a.estado, { texto = a.texto, origem = origem }) end
 	end
 	-- a parte que o PoB calcula por grupo só depende da build: fica guardada junto com o "antes" da comparação
@@ -2387,7 +2424,7 @@ local function aplicadoresDe(d, src)
 				local o = genv.player.output
 				local nome = mainSkillInfo(genv).name
 				-- ataques com arma guardam a chance por mão (output.MainHand / OffHand)
-				for estado, keys in pairs(SAIDAS_APLICA) do
+				for estado, keys in C2.pares(SAIDAS_APLICA) do
 					local achou = false
 					for _, out in ipairs({ o, o.MainHand or {}, o.OffHand or {} }) do
 						for _, k in ipairs(keys) do
@@ -2878,7 +2915,7 @@ do
 		local function add(estado, x) f[estado] = f[estado] or {}; f[estado][#f[estado] + 1] = x end
 		if condData then
 			local ok, ap = pcall(function() return aplicadoresDe(condData, (buildSources(env))) end)
-			for estado, lista in pairs(ok and ap or {}) do
+			for estado, lista in C2.pares(ok and ap or {}) do
 				for _, a in ipairs(lista) do add(estado, { nome = a.origem and a.origem.nome or "?", motivo = a.texto or a.pob }) end
 			end
 		end
@@ -3341,6 +3378,20 @@ function commands.gem_group_set(p)
 		groups[#groups + 1] = g
 	end
 	local list = {}
+	-- a gema que já estava no grupo continua com o que a build trouxe dela (parte da skill, estágios, lacaio escolhido,
+	-- corrupção, conjunto de números); a tela só muda nível, qualidade e ligada. Antes tudo isso voltava ao padrão e o
+	-- dano mudava só de regravar o grupo.
+	local usadas = {}
+	local function daBuild(id)
+		for i, gem in ipairs(g.gemList or {}) do
+			if gem.gemId == id and not usadas[i] then
+				usadas[i] = true
+				local c = {}
+				for k, v in pairs(gem) do if k ~= "displayEffect" and k ~= "supportEffect" then c[k] = v end end
+				return c
+			end
+		end
+	end
 	for _, x in ipairs(p.gems or {}) do
 		local gd = data.gems[x.id]
 		assert(gd, "gema desconhecida: " .. tostring(x.id))
@@ -3348,8 +3399,14 @@ function commands.gem_group_set(p)
 		local lvl = math.floor(tonumber(x.level) or 1)
 		assert(lvl >= 1 and lvl <= maxL, "nível da gema " .. gd.name .. " de 1 a " .. maxL)
 		local q = math.floor(tonumber(x.quality) or 0)
-		assert(q >= 0 and q <= 20, "qualidade de 0 a 20")
-		list[#list + 1] = { nameSpec = gd.name, gemId = x.id, skillId = gd.grantedEffectId, level = lvl, quality = q, enabled = x.enabled ~= false, enableGlobal1 = true, enableGlobal2 = true, count = 1 }
+		local gem = daBuild(x.id)
+		-- acima de 20 só a gema que já veio assim (corrompida)
+		local maxQ = math.max(20, gem and gem.quality or 0)
+		assert(q >= 0 and q <= maxQ, "qualidade de 0 a " .. maxQ)
+		gem = gem or { nameSpec = gd.name, gemId = x.id, skillId = gd.grantedEffectId, enableGlobal1 = true, enableGlobal2 = true, count = 1 }
+		gem.level, gem.quality = lvl, q
+		if x.enabled ~= nil or gem.enabled == nil then gem.enabled = x.enabled ~= false end
+		list[#list + 1] = gem
 	end
 	g.gemList = list
 	if p.enabled ~= nil then g.enabled = p.enabled and true or false end
@@ -4029,7 +4086,7 @@ function commands.tree_auto_step(p)
 		if nota and (not best or nota / c.cost > best.nota / best.cost or (nota / c.cost == best.nota / best.cost and id < best.id)) then best = c end
 		if bFalta > 0 and bFalta - c.falta > 1e-9 then
 			local sc, bsc = metaSc(c), metaSc(bestMeta)
-			if not bestMeta or sc > bsc or (sc == bsc and (c.nota or -1e9) > (bestMeta.nota or -1e9)) then bestMeta = c end
+			if not bestMeta or sc > bsc or (sc == bsc and ((c.nota or -1e9) > (bestMeta.nota or -1e9) or ((c.nota or -1e9) == (bestMeta.nota or -1e9) and c.id < bestMeta.id))) then bestMeta = c end
 		end
 		return c
 	end
@@ -4085,7 +4142,10 @@ function commands.tree_auto_step(p)
 	for i = 1, math.min(20, #comAttr) do
 		local c = comAttr[i]
 		-- as 6 opções da 1.0.1 (Dano/Defesas/Eficiência de custo só com o nó que libera, ex.: Traveller's Wisdom)
-		for idx, o in ipairs(spec.nodes[c.id].options or {}) do if idx ~= cur and attrOptionUnlocked(spec, o) then eval(c.id, spec.nodes[c.id], idx) end end
+		-- as opções são as do nó de atributo do caminho (o destino quase nunca é um deles)
+		local opcoes = {}
+		for _, n in ipairs(spec.nodes[c.id].path) do if n.isAttribute and n.options then opcoes = n.options; break end end
+		for idx, o in ipairs(opcoes) do if idx ~= cur and attrOptionUnlocked(spec, o) then eval(c.id, spec.nodes[c.id], idx) end end
 	end
 	local pick, modo = bestMeta, "meta"
 	if not pick then
@@ -4310,7 +4370,10 @@ function commands.tree_swap_step(p)
 			end
 		end
 		-- não melhorou de fato (ou o caminho mudou): volta ao que era
+		local estado = { originalConfig, C2.missoes.ultima, C2.missoes.nova, C2.grupos.vistos, C2.grupos.principal }
 		commands.load_xml({ xml = snap })
+		-- é a mesma build: o que o app lembra dela (missões da build do zero, Configuração de antes, grupos) continua
+		originalConfig, C2.missoes.ultima, C2.missoes.nova, C2.grupos.vistos, C2.grupos.principal = estado[1], estado[2], estado[3], estado[4], estado[5]
 		spec = build.spec
 	end
 	return { done = true, reason = "as trocas previstas não melhoraram no cálculo real" }
@@ -4464,6 +4527,7 @@ function commands.support_auto_step(p)
 	local attrs = { Str = bOut.Str, Dex = bOut.Dex, Int = bOut.Int }
 	local manaOk = not (type(bOut.ManaCost) == "number" and type(bOut.ManaUnreserved) == "number" and bOut.ManaCost > bOut.ManaUnreserved)
 	local spiritOk = not (type(bOut.SpiritUnreserved) == "number" and bOut.SpiritUnreserved < 0)
+	local faltaAtr = C2.faltaAtributo(bOut)
 	local cands = {}
 	-- E5c: suportes que este passo não pode pôr (ex.: a segunda tentativa sem a linhagem que bloqueia os outros)
 	local proib = {}
@@ -4509,6 +4573,7 @@ function commands.support_auto_step(p)
 		local quebra = info.disableReason
 			or (manaOk and type(out.ManaCost) == "number" and type(out.ManaUnreserved) == "number" and out.ManaCost > out.ManaUnreserved and "mana")
 			or (spiritOk and type(out.SpiritUnreserved) == "number" and out.SpiritUnreserved < 0 and "spirit")
+			or (C2.faltaAtributo(out) > faltaAtr and "atributo")
 		if quebra then c.r = nil; return end
 		c.r = resultado15d(out, metas, bFalta, bF, bHits, pesos)
 	end
@@ -4575,10 +4640,11 @@ function commands.support_upgrade(p)
 							local quebra = inf.disableReason
 								or (manaOk and type(out.ManaCost) == "number" and type(out.ManaUnreserved) == "number" and out.ManaCost > out.ManaUnreserved)
 								or (spiritMin and type(out.SpiritUnreserved) == "number" and out.SpiritUnreserved < spiritMin)
+								or C2.faltaAtributo(out) > C2.faltaAtributo(bOut)
 							if not quebra then
 								local r = resultado15d(out, metas, bFalta, bF, bHits, pesos)
 								local vale = not r.piora and ((r.ganhoMeta or 0) > 1e-9 or (r.nota or 0) > 1e-9)
-								if vale and (not bestR or (r.nota or 0) > (bestR.nota or 0)) then best, bestR = { id = id, gd = gd, level = info.level }, r end
+								if vale and (not bestR or (r.nota or 0) > (bestR.nota or 0) or ((r.nota or 0) == (bestR.nota or 0) and id < best.id)) then best, bestR = { id = id, gd = gd, level = info.level }, r end
 							end
 						end
 					end
@@ -4796,6 +4862,7 @@ function commands.buff_auto_step(p)
 		local quebra = info.disableReason or off
 			or (manaOk and type(out.ManaCost) == "number" and type(out.ManaUnreserved) == "number" and out.ManaCost > out.ManaUnreserved and "mana")
 			or (spiritMin and type(out.SpiritUnreserved) == "number" and out.SpiritUnreserved < spiritMin and "spirit")
+			or (C2.faltaAtributo(out) > C2.faltaAtributo(bOut) and "atributo")
 		if quebra then buffAuto.cache[c.key] = false; return end
 		c.r = resultado15d(out, metas, bFalta, bF, bHits, pesos)
 		buffAuto.cache[c.key] = c.r
@@ -5601,7 +5668,12 @@ function commands.pacotes(p)
 			end
 		end
 	end
-	table.sort(pacotes, function(a, b) return (a.junto.dps or -1e9) > (b.junto.dps or -1e9) end)
+	table.sort(pacotes, function(a, b)
+		local x, y = a.junto.dps or -1e9, b.junto.dps or -1e9
+		if x ~= y then return x > y end
+		if a.escalonador.nome ~= b.escalonador.nome then return a.escalonador.nome < b.escalonador.nome end
+		return tostring(a.conversor.nome) .. tostring(a.conversor.id) < tostring(b.conversor.nome) .. tostring(b.conversor.id)
+	end)
 	local function so(l) local out = {} for _, x in ipairs(l) do out[#out + 1] = { peca = x.peca, recurso = x.recurso, de = x.de, para = x.para, mod = x.mod, sozinho = x.sozinho } end return out end
 	return { skill = base.player.mainSkill and base.player.mainSkill.activeEffect.grantedEffect.name, escalonadores = so(esc), conversores = so(conv), pacotes = pacotes }
 end
@@ -5648,8 +5720,12 @@ do
 		local input = build.configTab.input
 		local potAntes = Pot.on
 		local medidas = 0
+		-- o pacote é medido no dano da X: com a build inteira somada, o dano próprio do produtor (ex.: uma armadilha) entrava
+		-- como se fosse ganho da X (Contagion com Freezing Trap: +20.924%)
+		local inteiraAntes = Inteira.rodando
 		local ok, res = pcall(function()
 			Pot.on = false
+			Inteira.rodando = true
 			local base = calcComX(tracks)
 			local bOut = base.player.output
 			local bD, bF = dpsOf(base), defesaDe(bOut)
@@ -5765,11 +5841,11 @@ do
 					for _ = 1, supAdd do table.remove(gX.gemList) end
 					if supAdd > 0 then build.skillsTab:ProcessSocketGroup(gX) end
 					for i = #groups, 1, -1 do for _, g in ipairs(novos) do if groups[i] == g then table.remove(groups, i) end end end
-				end
+				end, novos
 			end
 			local function medir(pecas, var, tudo)
 				medidas = medidas + 1
-				local ov, desfaz = aplicar(pecas)
+				local ov, desfaz, novos = aplicar(pecas)
 				local old = input[var]
 				if var and old == nil then input[var] = true; build.configTab:BuildModList() end
 				Pot.on = tudo and true or false
@@ -5778,8 +5854,12 @@ do
 				if var and old == nil then input[var] = nil; build.configTab:BuildModList() end
 				desfaz()
 				if not okM then return nil end
+				-- gema do pacote que o PoB desliga na build (ex.: Escape Shot sem arco) não produz nada: pacote impossível
+				for _, as in ipairs(env.player.activeSkillList or {}) do
+					if as.disableReason then for _, g in ipairs(novos) do if as.socketGroup == g then return nil end end end
+				end
 				local o = env.player.output
-				return { dps = pctOf(tudo and bDT or bD, dpsOf(env)), defesa = pctOf(bF, defesaDe(o)), spiritLivre = finito(o.SpiritUnreserved), manaLivre = finito(o.ManaUnreserved) }
+				return { dpsSeg = finito(dpsOf(env)), golpes = finito(defesaDe(o)), dps = pctOf(tudo and bDT or bD, dpsOf(env)), defesa = pctOf(bF, defesaDe(o)), spiritLivre = finito(o.SpiritUnreserved), manaLivre = finito(o.ManaUnreserved) }
 			end
 			local cards, cortados, vistos = {}, { dano = 0, defesa = 0 }, {}
 			local vars = {}
@@ -5874,6 +5954,7 @@ do
 				estadosOlhados = #vars }
 		end)
 		Pot.on = potAntes
+		Inteira.rodando = inteiraAntes
 		build.configTab:BuildModList()
 		if not ok then error(res, 0) end
 		return res
@@ -6486,7 +6567,7 @@ local function paresDoGrafo(d, X, porId)
 		return nil
 	end
 	local pares, visto = {}, {}
-	for key, origem in pairs(src) do
+	for key, origem in C2.pares(src) do
 		for _, c in ipairs(d.consPorChave[key] or {}) do
 			local b = pecaDe(origem)
 			for _, a in ipairs(aplicadores[c.estado] or {}) do
@@ -6965,7 +7046,7 @@ function commands.roteiro_ref(p)
 				nivel = (item.requirements and (item.requirements.level or 0) > 0 and item.requirements.level) or (item.base and item.base.req and (item.base.req.level or 0) > 0 and item.base.req.level) or nil }
 		end
 	end
-	for nodeId, itemId in pairs(build.spec.jewels or {}) do
+	for nodeId, itemId in C2.pares(build.spec.jewels or {}) do
 		local item = build.itemsTab.items[itemId]
 		if item and build.spec.allocNodes[nodeId] then
 			itens[#itens + 1] = { slot = "Jewel " .. nodeId, name = item.name, base = item.baseName, rarity = item.rarity, nivel = item.requirements and (item.requirements.level or 0) > 0 and item.requirements.level or nil }
@@ -7088,7 +7169,13 @@ function commands.explain(p)
 	requireBuild()
 	local stat = p.stat
 	assert(EXPLAIN_MODS[stat], "número sem explicação: " .. tostring(stat))
-	local env = explainEnv(p)
+	-- a explicação usa a aba Calcs do PoB; a escolha que a build trouxe nela volta depois (ela vai no .xml exportado)
+	local g = build.skillsTab.socketGroupList[build.mainSocketGroup]
+	local calcAntes, ativaAntes = build.calcsTab.input.skill_number, g and g.mainActiveSkillCalcs
+	local okE, env = pcall(explainEnv, p)
+	build.calcsTab.input.skill_number = calcAntes
+	if g then g.mainActiveSkillCalcs = ativaAntes end
+	if not okE then error(env, 0) end
 	local o, bd = env.player.output, env.player.breakdown or {}
 	local res = { stat = stat, value = o[stat], pobVersion = readPobVersion(), conta = {}, partes = {}, fontes = {} }
 	if stat == "CombinedDPS" then
@@ -7534,7 +7621,7 @@ end
 			local item = build.itemsTab.items[slot.selItemId]
 			if item then for _, l in ipairs(unsupportedLines(item)) do out[#out + 1] = { tipo = "item", onde = item.name, slot = slot.slotName, linha = l } end end
 		end
-		for _, node in pairs(build.spec.allocNodes) do
+		for _, node in C2.pares(build.spec.allocNodes) do
 			for i, m in ipairs(node.mods or {}) do
 				if not m.combined and (m.extra or not m.list) and node.sd and node.sd[i] then
 					out[#out + 1] = { tipo = "no", onde = node.dn, id = node.id, linha = node.sd[i] }
@@ -7636,6 +7723,12 @@ end
 					local fora2 = {}
 					for _, m in ipairs(lista2) do if m.ato > ate then fora2[#fora2 + 1] = m.e end end
 					if #fora2 > 1 then
+						-- nó de missão com escolha: tirar apaga a opção escolhida; ela volta junto com o nó
+						local escolha = {}
+						for _, e2 in ipairs(conv.modo == "nos" and fora2 or {}) do
+							local troca = build.spec.hashOverrides[e2.id]
+							escolha[e2.id] = troca and troca.variantEffectId
+						end
 						testar({ tipo = "missoes", valor = ate, quantas = #fora2 }, function()
 							if conv.modo == "nos" then
 								for _, e2 in ipairs(fora2) do local nd = build.spec.nodes[e2.id]; if nd and nd.alloc then build.spec:DeallocSingleNode(nd) end end
@@ -7651,7 +7744,11 @@ end
 							end
 						end, function()
 							if conv.modo == "nos" then
-								for _, e2 in ipairs(fora2) do local nd = build.spec.nodes[e2.id]; if nd and not nd.alloc then build.spec:AllocNode(nd) end end
+								for _, e2 in ipairs(fora2) do 
+									if escolha[e2.id] then build.spec:SwitchVariantNode(e2.id, escolha[e2.id]) end
+									local nd = build.spec.nodes[e2.id]
+									if nd and not nd.alloc then build.spec:AllocNode(nd) end
+								end
 								build.spec:BuildAllDependsAndPaths()
 							else
 								local g = C2.missoes.grupo()

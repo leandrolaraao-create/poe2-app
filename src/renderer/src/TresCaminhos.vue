@@ -6,13 +6,12 @@
 import { computed, ref } from 'vue'
 import type { SkillRef } from '@shared/ascRank'
 import type { ImportResult } from '@shared/ipc'
-import type { BuildSummary } from '@shared/engine'
-import type { PacoteGrafo, PacotesGrafoResult } from '@shared/pacotes'
+import { tresCaminhos, type PacoteGrafo, type PacotesGrafoResult } from '@shared/pacotes'
 import { gemPt } from '@shared/gemNames'
 import { nodePt } from '@shared/nodeNames'
 import { gameNum } from '@shared/numFormat'
 
-const props = defineProps<{ skills: SkillRef[]; summary?: BuildSummary }>()
+const props = defineProps<{ skills: SkillRef[] }>()
 const emit = defineEmits<{ (e: 'build', r: ImportResult): void; (e: 'proximo'): void }>()
 
 const busy = ref(false)
@@ -20,23 +19,8 @@ const error = ref('')
 const feito = ref('')
 const res = ref<PacotesGrafoResult>()
 
-const caminhos = computed<PacoteGrafo[]>(() => {
-  // só caminhos que melhoram a build de agora (dano ou defesa sobe e nenhum dos dois cai mais de 10%), pelo ganho por custo
-  const sobe = (a?: number, b?: number) => (a && b !== undefined && a > 0 ? (b - a) / a : undefined)
-  const l = (Array.isArray(res.value?.pacotes) ? [...res.value!.pacotes] : []).filter((p) => {
-    const d = sobe(d0.value, p.real.dps), f = sobe(f0.value, p.real.defesa)
-    if (d === undefined && f === undefined) return false
-    return (d ?? 0) > -0.1 && (f ?? 0) > -0.1 && ((d ?? 0) > 0.005 || (f ?? 0) > 0.005)
-  })
-  l.sort((a, b) => b.porCusto - a.porCusto)
-  const vistos = new Set<string>()
-  const out: PacoteGrafo[] = []
-  for (const p of l) { if (vistos.has(p.estado)) continue; vistos.add(p.estado); out.push(p); if (out.length === 3) break }
-  return out
-})
-const d0 = computed(() => props.summary?.stats.CombinedDPS)
-const f0 = computed(() => (props.summary?.stats as Record<string, number | undefined> | undefined)?.Defesa)
-const pct = (a?: number, b?: number) => (a && b !== undefined && a > 0 ? `${b >= a ? '+' : '−'}${Math.abs(Math.round(((b - a) / a) * 100))}%` : '')
+const caminhos = computed<PacoteGrafo[]>(() => tresCaminhos(res.value))
+const pct = (v?: number) => (v === undefined ? '' : `${v >= 0 ? '+' : '−'}${gameNum(Math.abs(Math.round(v)))}%`)
 const nomePeca = (x: PacoteGrafo['pecas'][number]) => (x.tipo === 'no' ? `${nodePt(x.id as number, x.nome) ?? x.nome} (árvore, ${x.custo ?? 1} ponto(s))` : `${gemPt(x.nome) ?? x.nome} (${x.tipo === 'suporte' ? 'suporte' : 'gema'})`)
 
 async function buscar(): Promise<void> {
@@ -86,11 +70,11 @@ async function seguir(c: PacoteGrafo): Promise<void> {
         <div class="estilo">{{ 'ABC'[i] }} · {{ c.rotulo }}</div>
         <ul><li v-for="x in c.pecas" :key="String(x.id)">{{ nomePeca(x) }}</li></ul>
         <div class="num">
-          <span>Dano por segundo</span><b>{{ gameNum(c.real.dps) }} <small>{{ pct(d0, c.real.dps) }}</small></b>
-          <span>Defesa (golpes)</span><b>{{ c.real.defesa === undefined ? 'sem dado' : gameNum(c.real.defesa) }} <small>{{ pct(f0, c.real.defesa) }}</small></b>
+          <span>Dano por segundo da habilidade</span><b>{{ c.real.dpsSeg === undefined ? 'sem dado' : gameNum(c.real.dpsSeg) }} <small>{{ pct(c.real.dps) }}</small></b>
+          <span>Defesa (golpes)</span><b>{{ c.real.golpes === undefined ? 'sem dado' : gameNum(c.real.golpes) }} <small>{{ pct(c.real.defesa) }}</small></b>
           <span>Custo</span><b>{{ c.pontos }} ponto(s) · {{ c.encaixes }} encaixe(s)</b>
         </div>
-        <p v-if="c.tudoLigado?.dps !== undefined && c.tudoLigado.dps !== c.real.dps" class="mini muted">Com todas as condições ligadas: {{ gameNum(c.tudoLigado.dps) }}/s (depende de ligar o estado no jogo).</p>
+        <p v-if="c.tudoLigado?.dpsSeg !== undefined && c.tudoLigado.dpsSeg !== c.real.dpsSeg" class="mini muted">Com todas as condições ligadas: {{ gameNum(c.tudoLigado.dpsSeg) }}/s (depende de ligar o estado no jogo).</p>
         <button :class="{ pri: i === 0 }" :disabled="busy" @click="seguir(c)">Seguir este</button>
       </div>
     </div>

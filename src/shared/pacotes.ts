@@ -1,6 +1,7 @@
 /** 0.1.91 (P3): pacote do grafo (quem produz um estado + quem consome), até 3 peças */
 export interface PacoteGrafoPeca { tipo: 'no' | 'suporte' | 'gema' | 'unico'; slot?: string; raw?: string; sai?: string; id: number | string; nome: string; nivel?: number; custo?: number; motivo?: string; suportesDepois?: { id: string; level?: number }[] }
-export interface PacoteGrafoMedida { dps?: number; defesa?: number; spiritLivre?: number; manaLivre?: number }
+/** dps e defesa: variação em % contra a build de agora; dpsSeg e golpes: o número medido (dano por segundo da skill e golpes aguentados) */
+export interface PacoteGrafoMedida { dps?: number; defesa?: number; dpsSeg?: number; golpes?: number; spiritLivre?: number; manaLivre?: number }
 export interface PacoteGrafo {
   estado: string; var: string; rotulo: string; pecas: PacoteGrafoPeca[]; pontos: number; encaixes: number
   real: PacoteGrafoMedida; tudoLigado?: PacoteGrafoMedida; porCusto: number
@@ -9,6 +10,20 @@ export interface PacoteGrafo {
 export interface PacotesGrafoResult {
   skill?: string; pacotes: PacoteGrafo[] | Record<string, never>; cortados: { dano: number; defesa: number }
   minDano: number; minDefesa: number; medidas: number; limiteMedidas?: boolean; estadosOlhados: number
+}
+/** "3 caminhos": os 3 melhores de estados diferentes, pelo ganho por custo. Só os que melhoram a build de agora (dano ou
+ *  defesa sobe e nenhum dos dois cai mais de 10%); real.dps e real.defesa já são a variação em %, medida pelo motor. */
+export function tresCaminhos(res: PacotesGrafoResult | undefined): PacoteGrafo[] {
+  const l = (Array.isArray(res?.pacotes) ? [...res.pacotes] : []).filter((p) => {
+    const d = p.real.dps, f = p.real.defesa
+    if (d === undefined && f === undefined) return false
+    return (d ?? 0) > -10 && (f ?? 0) > -10 && ((d ?? 0) > 0.5 || (f ?? 0) > 0.5)
+  })
+  l.sort((a, b) => b.porCusto - a.porCusto)
+  const vistos = new Set<string>()
+  const out: PacoteGrafo[] = []
+  for (const p of l) { if (vistos.has(p.estado)) continue; vistos.add(p.estado); out.push(p); if (out.length === 3) break }
+  return out
 }
 // E5a (plano de evolução; desenho em planejamento-evolucao/e4-desenho-criador.md): detector de pacotes, só leitura.
 // O motor lê os papéis das etiquetas que o PoB pôs em cada efeito: escalonador (cresce com um recurso, ex. Archmage
